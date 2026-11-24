@@ -77,6 +77,7 @@
 - 设置页统一管理游戏账号、自动化策略、运行环境、管理员密码和下线提醒
 - 在「系统设置 → 通知设置」中可同时启用多个推送渠道、单独测试各渠道，并设置离线自动清理时间
 - 检测上游新版本：侧栏徽标 + 更新弹窗 + 一键更新（需安装可选的宿主机更新器，见 [docs/updater.md](docs/updater.md)）
+- 「系统设置 → QQ 机器人推送」用 QQ 机器人单聊推送出售、收获、任务、神秘商人等重要动态，带物品图标与好友头像，掉线时可直接在 QQ 里重新登录微信账号
 
 ## 技术栈
 
@@ -409,6 +410,7 @@ pnpm -C core exec tsx ../tools/audit-capture-compatibility.js <capture-dir>
 - [TSDK Node.js 运行约定](docs/tsdk-runtime.md)
 - [配置存储、迁移与缓存](docs/config-storage.md)
 - [好友宠物缓存与每日同步](docs/friend-pet-cache.md)
+- [QQ 机器人单聊推送](docs/qq-bot-push.md)
 
 ## 免责声明
 
