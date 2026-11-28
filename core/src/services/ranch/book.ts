@@ -73,6 +73,7 @@ async function getBook(): Promise<any> {
             const animal = animalByProduct.get(Number(item.id));
             const giantItem = giantId ? itemDto({ id: giantId, count: 1 }) : null;
             if (giantItem && giantItem.image === item.image) giantItem.image = '';
+            const cfg = animalByProduct.get(Number(item.id));
             return {
                 ...item, rarity: entry.rarity, layer: entry.layer, unlocked: entry.unlocked, progress: entry.progress,
                 animalId: animal?.id ?? null, animalName: animal?.name ?? item.name,

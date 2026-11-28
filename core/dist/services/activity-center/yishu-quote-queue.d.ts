@@ -10,7 +10,7 @@ export interface YishuQuoteRow extends YishuQuoteTarget {
     own?: boolean;
     unlimited?: boolean;
     quotePending?: boolean;
-    quoteShareExpired?: boolean;
+    quoteBlocked?: boolean;
     price: string;
     bonus: string;
     totalPrice: string;
@@ -43,7 +43,7 @@ export declare function createYishuQuoteQueue(deps: {
             own?: boolean;
             unlimited?: boolean;
             quotePending?: boolean;
-            quoteShareExpired?: boolean;
+            quoteBlocked?: boolean;
             price: string;
             bonus: string;
             totalPrice: string;
@@ -61,7 +61,7 @@ export declare function createYishuQuoteQueue(deps: {
             quota: string;
             quotaCap: string;
             quotaUsed: string;
-            quoteShareExpired: boolean;
+            quoteBlocked: boolean;
             canSell: any;
             sharedToday: boolean;
             quotedAt: number;
@@ -82,7 +82,7 @@ export declare function createYishuQuoteQueue(deps: {
             own?: boolean;
             unlimited?: boolean;
             quotePending?: boolean;
-            quoteShareExpired?: boolean;
+            quoteBlocked?: boolean;
             price: string;
             bonus: string;
             totalPrice: string;
@@ -100,7 +100,11 @@ export declare function createYishuQuoteQueue(deps: {
         failed: number;
         candidateCount: number;
         friendCount: number;
-        shareExpiredCount: number;
+        blockedShops: {
+            gid: string;
+            name: string;
+        }[];
+        blockedKeyCount: number;
         pendingCount: number;
         panelFriendCount: number;
         panelScannedCount: number;
@@ -122,7 +126,7 @@ export declare function createYishuQuoteQueue(deps: {
             own?: boolean;
             unlimited?: boolean;
             quotePending?: boolean;
-            quoteShareExpired?: boolean;
+            quoteBlocked?: boolean;
             price: string;
             bonus: string;
             totalPrice: string;
@@ -140,7 +144,7 @@ export declare function createYishuQuoteQueue(deps: {
             quota: string;
             quotaCap: string;
             quotaUsed: string;
-            quoteShareExpired: boolean;
+            quoteBlocked: boolean;
             canSell: any;
             sharedToday: boolean;
             quotedAt: number;
@@ -161,7 +165,7 @@ export declare function createYishuQuoteQueue(deps: {
             own?: boolean;
             unlimited?: boolean;
             quotePending?: boolean;
-            quoteShareExpired?: boolean;
+            quoteBlocked?: boolean;
             price: string;
             bonus: string;
             totalPrice: string;
@@ -179,7 +183,11 @@ export declare function createYishuQuoteQueue(deps: {
         failed: number;
         candidateCount: number;
         friendCount: number;
-        shareExpiredCount: number;
+        blockedShops: {
+            gid: string;
+            name: string;
+        }[];
+        blockedKeyCount: number;
         pendingCount: number;
         panelFriendCount: number;
         panelScannedCount: number;
@@ -199,5 +207,7 @@ export declare function createYishuQuoteQueue(deps: {
     }) => Promise<void>;
     updateQuota: (saleDay: string, gid: string, quota: string) => void;
     setOnlineTargets: (targets: YishuQuoteTarget[]) => void;
+    addTarget: (target: YishuQuoteTarget) => void;
+    removeTarget: (gid: string) => void;
 };
 //# sourceMappingURL=yishu-quote-queue.d.ts.map

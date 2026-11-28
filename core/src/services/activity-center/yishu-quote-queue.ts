@@ -11,7 +11,7 @@ export interface YishuQuoteRow extends YishuQuoteTarget {
     own?: boolean;
     unlimited?: boolean;
     quotePending?: boolean;
-    quoteShareExpired?: boolean;
+    quoteBlocked?: boolean;
     price: string;
     bonus: string;
     totalPrice: string;
@@ -46,8 +46,10 @@ export function createYishuQuoteQueue(deps: {
     let lastError = '';
     let manualNote = '';
     let limit = 0;
+    let roundBlockedCount = 0;
     const rows = new Map<string, YishuQuoteRow>();
     const failures = new Map<string, string>();
+    const blockedShops = new Map<string, { gid: string; name: string }>();
     const attempts = new Map<string, number>();
     let onlineTargets = new Map<string, YishuQuoteTarget>();
     let priority = new Set<string>();
@@ -64,6 +66,8 @@ export function createYishuQuoteQueue(deps: {
         rows.clear();
         for (const row of deps.restore(day)) rows.set(row.gid, row);
         failures.clear();
+        blockedShops.clear();
+        roundBlockedCount = 0;
         attempts.clear();
         priority = new Set([...onlineTargets.keys()].filter(gid => !rows.has(gid)));
         targets = [];
@@ -83,16 +87,18 @@ export function createYishuQuoteQueue(deps: {
             return delta < 0n ? -1 : delta > 0n ? 1 : 0;
         });
         const known = new Set(activeDay ? [...rows.keys(), ...targets.map(target => target.gid), ...onlineTargets.keys()] : []);
-        const unquoted = activeDay ? [...onlineTargets.values()].filter(target => !rows.has(target.gid)).map(target => ({
+        const candidates = new Map([...targets.map(target => [target.gid, target] as const), ...onlineTargets]);
+        const unquoted = activeDay ? [...candidates.values()].filter(target => !rows.has(target.gid)).map(target => ({
             ...target, quotePending: true, price: '0', bonus: '0', totalPrice: '0', quota: '0', quotaCap: '0', quotaUsed: '0',
-            quoteShareExpired: failures.get(target.gid) === 'YSHF_SHOP_SHARE_EXPIRED',
+            quoteBlocked: blockedShops.has(target.gid),
             canSell: null, sharedToday: false, quotedAt: 0,
         })) : [];
-        const shareExpiredCount = activeDay ? [...failures.values()].filter(code => code === 'YSHF_SHOP_SHARE_EXPIRED').length : 0;
         return {
             shops: [...quoted, ...unquoted], best: quoted[0] || null, ownShop: null, cached: true, paced: true,
-            scanned: quoted.length, failed: activeDay ? failures.size : 0, candidateCount: known.size, friendCount: known.size,
-            shareExpiredCount,
+            scanned: quoted.length, failed: activeDay ? failures.size - blockedShops.size : 0,
+            candidateCount: known.size, friendCount: known.size,
+            blockedShops: activeDay ? [...blockedShops.values()] : [],
+            blockedKeyCount: activeDay ? blockedShops.size : 0,
             pendingCount: [...known].filter(gid => !rows.has(gid) && !failures.has(gid)).length,
             panelFriendCount: activeDay ? targets.filter(target => target.via === 'panel').length : 0,
             panelScannedCount: quoted.filter(shop => shop.via === 'panel').length,
@@ -135,6 +141,22 @@ export function createYishuQuoteQueue(deps: {
         return aTime === bTime ? 0 : aTime - bTime;
     }
 
+    function addTarget(target: YishuQuoteTarget) {
+        currentDay();
+        targets = [...targets.filter(entry => entry.gid !== target.gid), target];
+    }
+
+    function removeTarget(gid: string) {
+        targets = targets.filter(target => target.gid !== gid);
+        manual = manual.filter(target => target.gid !== gid);
+        background = background.filter(target => target.gid !== gid);
+        onlineTargets.delete(gid);
+        priority.delete(gid);
+        failures.delete(gid);
+        blockedShops.delete(gid);
+        if (rows.delete(gid)) deps.save(day, [...rows.values()]);
+    }
+
     async function tick(options: {
         limit: number; intervalMs: number; enabled: () => boolean; manualEnabled?: () => boolean; ready: () => boolean;
     }) {
@@ -160,6 +182,7 @@ export function createYishuQuoteQueue(deps: {
             const prepareBackground = !manual.length && !priority.size && !background.length
                 && options.enabled() && now - roundStartedAt >= options.intervalMs;
             if (prepareManual || prepareBackground) {
+                roundBlockedCount = 0;
                 if (prepareManual) {
                     manualRoundRequested = false;
                     manualInFlightDay = startedDay;
@@ -199,13 +222,26 @@ export function createYishuQuoteQueue(deps: {
                 if (currentDay() !== startedDay || !options.ready()) return;
                 rows.set(target.gid, quote);
                 failures.delete(target.gid);
+                blockedShops.delete(target.gid);
                 manualNote = '';
                 deps.save(day, [...rows.values()]);
             } catch (error: any) {
                 if (currentDay() !== startedDay || !options.ready()) return;
                 const code = String(error?.code || '');
                 failures.set(target.gid, code);
-                if (['YSHF_SHOP_CLOSED', 'YSHF_SHOP_SHARE_EXPIRED'].includes(code) && rows.delete(target.gid)) {
+                if (code === 'YSHF_SHOP_LOOKUP_BLOCKED') {
+                    blockedShops.set(target.gid, { gid: target.gid, name: rows.get(target.gid)?.name || target.name });
+                    if (++roundBlockedCount >= 3) {
+                        manual = [];
+                        background = [];
+                        priority.clear();
+                        roundStartedAt = deps.now();
+                        manualNote = '本账号查价暂时受限，已停止本轮比价';
+                    }
+                } else {
+                    blockedShops.delete(target.gid);
+                }
+                if (['YSHF_SHOP_CLOSED', 'YSHF_SHARE_KEY_MISSING', 'YSHF_SHOP_LOOKUP_BLOCKED'].includes(code) && rows.delete(target.gid)) {
                     deps.save(day, [...rows.values()]);
                 }
             }
@@ -223,5 +259,5 @@ export function createYishuQuoteQueue(deps: {
         deps.save(day, [...rows.values()]);
     }
 
-    return { currentDay, snapshot, refreshQuotes, tick, updateQuota, setOnlineTargets };
+    return { currentDay, snapshot, refreshQuotes, tick, updateQuota, setOnlineTargets, addTarget, removeTarget };
 }

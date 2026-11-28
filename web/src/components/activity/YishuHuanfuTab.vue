@@ -15,12 +15,16 @@ const props = defineProps<{
   friendScanNote: string
   manualPending: number
   quoteMode: ReturnType<typeof yishuSellMode> | null
+  pendingShareKey?: boolean
+  blockedShops?: { gid: string, name: string }[]
 }>()
 
 const emit = defineEmits<{
   sell: [shop: YishuHuanfuFriendShopDto]
   exchange: [index: number, count: number]
   scanFriends: [force: boolean]
+  share: []
+  editShop: [gid: string, key?: string]
 }>()
 
 const busy = computed(() => props.pendingSell || props.pendingExchange)
@@ -36,13 +40,27 @@ const comparedCount = computed(() => props.friendShops.filter(shop => !shop.quot
 // 点开弹窗再填数量（参考同类工具的做法：避免误触一换就是多份）。
 const exchangeTarget = ref<YishuHuanfuCatalogEntryDto | null>(null)
 const exchangeQty = ref(1)
+const showShopForm = ref(false)
+const shopGid = ref('')
+const shopKey = ref('')
+
+function addShop() {
+  if (!/^[1-9]\d*$/.test(shopGid.value.trim()) || !shopKey.value.trim())
+    return
+  emit('editShop', shopGid.value.trim(), shopKey.value.trim())
+}
+
+function removeShop(shop: YishuHuanfuFriendShopDto) {
+  if (!shop.own && window.confirm(`把「${shop.name || shop.gid}」移出比价？`))
+    emit('editShop', shop.gid)
+}
 
 // 上限取「本档剩余可兑」和「福气币够买几次」的较小值；余额为 0 时仍然允许 1，交给服务端裁决。
-function maxCountOf(entry: { index: number, price: string, limit: string }) {
+function maxCountOf(entry: YishuHuanfuCatalogEntryDto) {
   const price = Number(entry.price || '0')
   const limit = Number(entry.limit || '0')
   const byBalance = price > 0 ? Math.floor(luckCoin.value / price) : 1
-  const byLimit = limit > 0 ? limit : Number.POSITIVE_INFINITY
+  const byLimit = limit > 0 ? Number(entry.remaining ?? entry.limit) : Number.POSITIVE_INFINITY
   const max = Math.min(Number.isFinite(byBalance) ? byBalance : 1, byLimit)
   return Math.max(1, Number.isFinite(max) ? Math.floor(max) : 1)
 }
@@ -123,6 +141,14 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
           <div class="margin-content">
             <span class="compare-count">{{ friendScanNote || `已比价 ${comparedCount} 家` }}</span>
             <div class="compare-actions">
+              <button v-if="activity?.actions.share.enabled" type="button" class="yshf-button ghost compact"
+                :disabled="pendingShareKey || busy" @click="emit('share')">
+                {{ activity.daily.shared || activity.daily.sharedToday ? '补分享标识' : '分享铺子' }}
+              </button>
+              <button v-if="activity?.active" type="button" class="yshf-button ghost compact"
+                :disabled="pendingShareKey" @click="showShopForm = !showShopForm">
+                {{ showShopForm ? '收起' : '添加铺子' }}
+              </button>
               <button
                 v-if="quoteMode && quoteMode !== 'off'"
                 type="button"
@@ -136,6 +162,14 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
             </div>
           </div>
         </div>
+        <form v-if="showShopForm" class="margin-content compare-actions" @submit.prevent="addShop">
+          <input v-model="shopGid" aria-label="铺主 GID" placeholder="铺主 GID" inputmode="numeric">
+          <input v-model="shopKey" aria-label="分享标识" placeholder="当天分享链接或标识">
+          <button type="submit" class="yshf-button ghost compact" :disabled="pendingShareKey">保存</button>
+        </form>
+        <p v-if="blockedShops?.length" class="margin-content">
+          暂未查到 {{ blockedShops.map(shop => shop.name || shop.gid).join('、') }}
+        </p>
 
         <ol v-if="friendShops.length" class="panel-list has-divider" role="list">
           <li v-for="(shop, index) in friendShops" :key="shop.gid" class="compare-row margin-shell">
@@ -146,7 +180,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
                 <span v-if="shop.own" class="compare-meta">当前账号</span>
                 <span v-else-if="shop.via === 'account'" class="compare-meta">已登录</span>
               </div>
-              <span v-if="shop.quotePending" class="compare-quote">{{ shop.quoteShareExpired ? '分享链接已失效' : '待查价' }}</span>
+              <span v-if="shop.quotePending" class="compare-quote">{{ shop.quoteBlocked ? '本账号查价受限' : '待查价' }}</span>
               <span v-else class="compare-quote">
                 <span class="compare-price">{{ formatNumber(shop.totalPrice) }}</span>（基础{{ formatNumber(shop.price) }}+加成{{ formatNumber(shop.bonus) }}），{{ shop.own ? '不限量' : `还可收 ${formatNumber(shop.canSell === false ? 0 : shop.quota)}` }}
               </span>
@@ -159,6 +193,8 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
               >
                 出售
               </button>
+              <button v-if="!shop.own" type="button" class="catalog-buy"
+                :disabled="pendingShareKey" @click="removeShop(shop)">移出</button>
             </div>
           </li>
         </ol>
@@ -175,7 +211,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
               <span v-else class="i-carbon-gift" aria-hidden="true" />
             </span>
             <span class="catalog-name">{{ goodsTitle(entry) }}</span>
-            <span class="catalog-limit">限购 {{ entry.limit }}</span>
+            <span v-if="Number(entry.limit) > 0" class="catalog-limit">剩余 {{ entry.remaining ?? entry.limit }} / {{ entry.limit }}</span>
             <span class="catalog-price">{{ formatPrice(entry.price) }} 福气币 / 次</span>
             <button
               type="button"
@@ -205,7 +241,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
             <img v-if="exchangeTarget.image" :src="exchangeTarget.image" :alt="goodsTitle(exchangeTarget)">
             <div>
               <span>{{ goodsTitle(exchangeTarget) }}</span>
-              <span class="exchange-meta">{{ formatPrice(exchangeTarget.price) }} 福气币 / 个 · 限购 {{ exchangeTarget.limit }}</span>
+              <span class="exchange-meta">{{ formatPrice(exchangeTarget.price) }} 福气币 / 个</span>
             </div>
           </div>
           <button type="button" class="exchange-close" aria-label="关闭" @click="closeExchange">×</button>

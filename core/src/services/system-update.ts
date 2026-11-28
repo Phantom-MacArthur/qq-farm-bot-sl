@@ -325,7 +325,13 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
             }
         }
 
-        const dirtyRaw = await execGit(repoRoot, ['status', '--porcelain', '--untracked-files=no']);
+        // Some deployments track account data and settings that the running service writes back to disk.
+        const dirtyRaw = await execGit(repoRoot, [
+            'status', '--porcelain', '--untracked-files=no', '--',
+            ':(top,exclude,literal)core/data/accounts.json',
+            ':(top,exclude,literal)core/data/account-configs',
+            ':(top,exclude,literal)core/data/store.json',
+        ]);
         const dirtyFiles = dirtyRaw
             .split(/\r?\n/)
             .map(line => line.trimEnd())

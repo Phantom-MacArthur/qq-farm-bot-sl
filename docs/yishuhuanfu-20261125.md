@@ -8,12 +8,12 @@
 | cmd | 用途 | 请求 | 回包槽位 |
 | --- | --- | --- | --- |
 | 91 | 领当日红薯种子 | 空 | `grant{item_id,count}` |
-| 92 | 查铺子行情 | `shop_gid` | `yshf_shop.quote{base_price,bonus_price,quota,shop}` + `can_sell` |
-| 93 | 卖蜜薯 | `shop_gid,count` | `yshf_sell{count,price,total,quota,balance}` |
+| 92 | 查铺子行情 | `shop_gid`（+ 好友铺子要带 `shop{activity_id,gid,share_key}`） | `yshf_shop.quote{base_price,bonus_price,quota,shop}` + `can_sell` |
+| 93 | 卖蜜薯 | `shop_gid,count`（+ 卖好友要带 `shop{...}`） | `yshf_sell{count,price,total,quota,balance}` |
 | 95 | 收购记录列表 | 空 | `yshf_records.records[]` |
-| 96 | 兑换下单 | `index,count` | `yshf_exchange{price,balance,grant}` |
+| 96 | 兑换下单 | `index,count` | `yshf_exchange{price,grant,balance,count,exchanged}` |
 | 97 | 兑换目录 | 空 | `yshf_catalog.goods[]` |
-| 98 | 分享铺子 | 空 | `yshf_share{price,grant,shop.share_key}` |
+| 98 | 分享铺子 | 空 | `yshf_share{price,grant,shop{invite_key,shop_ref}}` |
 | 99 | 领取收购提成 | 空 | `yshf_commission{amount,balance}` |
 
 状态槽 `130` 的语义（早期版本理解反过，已按抓包改正）：
@@ -51,7 +51,11 @@ message YshfShopQueryReply {
 
 ### 卖薯的比价与风控
 
-比价用 cmd 92 单独读取各家报价，候选包括面板账号及已同步的好友。定时比价每 10 秒查一家，其「重新比价」按钮仅刷新基础价或加成为 0 的已查铺子。「仅询价」模式下，「开始询价」会手动查一批候选铺子。手动比价每 3 秒查一家，报价按游戏日保存。
+比价用 cmd 92 单独读取各家报价。好友铺子的查价和出售都需要当天的分享标识，候选池使用已落盘的标识，自家铺子照常参与。定时比价每 10 秒查一家，「重新比价」刷新基础价或加成为 0 的已查铺子。「仅询价」模式下可手动查询一轮，每 3 秒查一家。报价按账号和游戏日保存。
+
+遇到 `1034184` 或服务端的「分享链接已失效」提示，按当前账号暂时受限处理。同一个标识仍可能对其他账号有效，因此保留共享标识，仅将当前账号相应的报价标为不可用。一轮累计 3 家受限后停止继续查价。
+
+售卖收到明确拒绝时结束该笔订单。连接断开、超时或回包无法确认时，保留待核对记录。兑换目录的剩余次数按服务端下发的上限减去已兑次数计算。
 
 自动出售达到起卖数量后，按总价从高到低处理达到最低报价且有额度的铺子。自家及其他在线账号也参与排序。出售前会核对目标报价和额度，成交结果待确认时暂停本轮。未售库存由游戏日终结算。
 

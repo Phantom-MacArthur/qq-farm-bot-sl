@@ -1245,6 +1245,18 @@ async function handleApiCall(msg: any): Promise<void> {
                 case 'refreshYishuHuanfuQuote':
                     result = await require('../services/activity-center').refreshYishuHuanfuQuote();
                     break;
+                case 'claimYishuHuanfuCommission':
+                    result = await require('../services/activity-center').claimYishuHuanfuCommission();
+                    break;
+                case 'shareYishuHuanfuShop':
+                    result = await require('../services/activity-center').shareYishuHuanfuShop();
+                    break;
+                case 'importYishuHuanfuShareKey':
+                    result = await require('../services/activity-center').importYishuHuanfuShareKey(args[0], args[1]);
+                    break;
+                case 'forgetYishuHuanfuShareKey':
+                    result = await require('../services/activity-center').forgetYishuHuanfuShareKey(args[0]);
+                    break;
                 case 'getMugeActivity':
                     result = await require('../services/muge-activity').getMugeActivity(args[0]);
                     break;
