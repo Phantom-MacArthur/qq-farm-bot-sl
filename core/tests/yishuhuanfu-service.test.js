@@ -101,11 +101,15 @@ function shopQuotePayload(gid, entry) {
 function createHarness(options = {}) {
     const built = makeGroupReply(options);
     const requests = [];
+    const key = '42169456-c4b9-48e9-a52a-383e708ecd31';
+    const stored = new Map((options.shareGids ?? Object.keys(options.shopQuotes ?? {}))
+        .map(gid => [gid, { shareKey: key, dateKey: yishuDate(built.now), activityId: ACTIVITY_ID, source: 'share' }]));
+    if (options.shared) stored.set('1220537209', { shareKey: key, dateKey: yishuDate(built.now), activityId: ACTIVITY_ID, source: 'share' });
     let quoteClock = 0;
     const service = createYishuHuanfuActivityService({
         types,
         sendMsgAsync: async (service_, method, body, hooks) => {
-            if (method === 'Operate' && hooks?.beforeSend) options.onBeforeSell?.();
+            if (method === 'Operate' && hooks?.beforeSend && readRequestCmd(Buffer.from(body)) !== 92) options.onBeforeSell?.();
             const blocked = hooks?.beforeSend?.();
             if (blocked) throw blocked;
             requests.push({ method, body, expectedErrorCodes: hooks?.expectedErrorCodes });
@@ -167,10 +171,14 @@ function createHarness(options = {}) {
         serializeMutation: operation => operation(),
         getActivityCenterSnapshot: async () => ({}),
         getUserState: () => ({ gid: '1220537209' }),
-        // 好友列表走桩，避免测试里拉起真实网关。
-        getAllFriends: options.getAllFriends || (async () => ({ game_friends: [] })),
-        // 面板其它账号的好友默认空，测试可注入以覆盖跨账号候选池。
-        getPanelFriendGids: options.getPanelFriendGids || (() => []),
+        shareKeyStore: {
+            ...require('../dist/models/store/yishu-share-keys'),
+            findYishuShareKey: (gid, day) => stored.get(gid)?.dateKey === day ? stored.get(gid) : null,
+            listYishuShareKeys: () => stored,
+            readYishuShareKey: gid => stored.get(gid),
+            writeYishuShareKey: (gid, value) => !!stored.set(gid, value),
+            removeYishuShareKey: gid => stored.delete(gid),
+        },
     });
     const operateRequest = () => requests.filter(entry => entry.method === 'Operate');
     async function tickQuotes(limit = 200, intervalMs = 300000) {
@@ -178,7 +186,7 @@ function createHarness(options = {}) {
         quoteClock += 10000;
         return service.scanYishuHuanfuFriendShops();
     }
-    return { service, requests, built, operateRequest, tickQuotes };
+    return { service, requests, built, operateRequest, tickQuotes, stored };
 }
 
 test('yishuhuanfu snapshot maps the price slot and gates actions by balance', async () => {
@@ -407,14 +415,14 @@ test('yishuhuanfu share sends cmd 98 once per day', async () => {
             yshf_share: {
                 grant: { item_id: '20307', count: '4' },
                 price: '33',
-                shop: { gid: '1220537209', share_key: '42169456c4b948e9a52a383e708ecd31' },
+                shop: { gid: '1220537209', shop_ref: { share_key: '42169456-c4b9-48e9-a52a-383e708ecd31' } },
             },
         }),
     });
     const result = await harness.service.shareYishuHuanfuShop();
     assert.equal(result.count, '4');
     assert.equal((await harness.service.getCurrentYishuHuanfuActivity()).daily.seedReceivedToday, '4');
-    assert.equal(result.shareKey, '42169456c4b948e9a52a383e708ecd31');
+    assert.equal(result.shareKey, '42169456-c4b9-48e9-a52a-383e708ecd31');
 
     const sent = types.YshfShareRequest.decode(harness.operateRequest()[0].body);
     assert.equal(Number(sent.cmd), 98);
@@ -548,7 +556,7 @@ test('yishuhuanfu shop exposes estimated price and quota usage', async () => {
     assert.equal(quote.own, true);
 });
 
-test('paced quotes deduplicate local and other-account friends and rank cached quotes', async () => {
+test('paced quotes use saved daily share keys and rank cached quotes', async () => {
     const h = createHarness({
         shopQuotes: {
             900001: { price: '220', quota: '3000', name: 'local' },
@@ -558,11 +566,11 @@ test('paced quotes deduplicate local and other-account friends and rank cached q
         getPanelFriendGids: () => [{ gid: '900001', accountName: 'Other' }, { gid: '910001', accountName: 'Other' }],
     });
     const first = await h.tickQuotes();
-    assert.deepEqual(first.shops.map(shop => shop.gid), ['900001']);
+    assert.deepEqual(first.shops.filter(shop => !shop.quotePending).map(shop => shop.gid), ['900001']);
     assert.equal(first.pendingCount, 1);
     const finished = await h.tickQuotes();
     assert.deepEqual(finished.shops.map(shop => shop.gid), ['910001', '900001']);
-    assert.equal(finished.panelScannedCount, 1);
+    assert.equal(finished.panelScannedCount, 2);
     assert.equal(finished.best.name, 'peer');
     assert.equal(h.operateRequest().length, 2);
 });
@@ -621,10 +629,10 @@ test('yishuhuanfu sell proceeds when the reply omits can_sell', async () => {
 test('paced quotes continue after one failing friend and cache reads do not call the gateway', async () => {
     const h = createHarness({
         shopQuotes: { 900002: { price: '245', quota: '3000' } },
-        getAllFriends: async () => ({ game_friends: [{ gid: '900001' }, { gid: '900002' }] }),
+        shareGids: ['900001', '900002'],
     });
     assert.equal((await h.tickQuotes()).failed, 1);
-    assert.equal((await h.tickQuotes()).shops.length, 1);
+    assert.equal((await h.tickQuotes()).shops.filter(shop => !shop.quotePending).length, 1);
     const before = h.requests.length;
     assert.equal(h.service.scanYishuHuanfuFriendShops().cached, true);
     assert.equal(h.requests.length, before);
@@ -644,7 +652,7 @@ test('closed shops lose their cached quote and known refusals are scoped to shop
     await assert.rejects(h.service.queryYishuHuanfuShop('900001'), error => error === refusal);
 
     refusal = Object.assign(new Error('玩家未注册'), { code: 1000012 });
-    assert.ok(!(await h.tickQuotes(200, 10000)).shops.some(shop => shop.gid === '900001'));
+    assert.ok(!(await h.tickQuotes(200, 10000)).shops.some(shop => shop.gid === '900001' && !shop.quotePending));
     assert.deepEqual(h.operateRequest().at(-1).expectedErrorCodes, [1000012, 1034001, 1034184]);
     refusal = Object.assign(new Error('活动未开始'), { code: 1034001 });
     await assert.rejects(h.service.queryYishuHuanfuShop('900001'), { code: 'YSHF_SHOP_CLOSED' });
@@ -653,17 +661,18 @@ test('closed shops lose their cached quote and known refusals are scoped to shop
     assert.ok((await h.tickQuotes(200, 10000)).shops.some(shop => shop.gid === '900001'));
     refusal = Object.assign(new Error('分享链接已失效，请重新联系店主分享'), { code: 1034184 });
     const expired = await h.tickQuotes(200, 10000);
-    assert.ok(!expired.shops.some(shop => shop.gid === '900001'));
-    assert.equal(expired.failed, 1);
-    assert.equal(expired.shareExpiredCount, 1);
+    assert.ok(!expired.shops.some(shop => shop.gid === '900001' && !shop.quotePending));
+    assert.equal(expired.failed, 0);
+    assert.equal(expired.blockedKeyCount, 1);
+    assert.ok(h.stored.has('900001'));
     h.service.setYishuOnlineShopAccounts([{ gid: '900001' }]);
-    assert.ok(h.service.scanYishuHuanfuFriendShops().shops.some(shop => shop.gid === '900001' && shop.quotePending && shop.quoteShareExpired));
+    assert.ok(h.service.scanYishuHuanfuFriendShops().shops.some(shop => shop.gid === '900001' && shop.quotePending && shop.quoteBlocked));
     await assert.rejects(h.service.queryYishuHuanfuShop('900001'), error => {
         const { handleActivityApiError } = require('../dist/controllers/admin/activity-center/error-handler');
         const response = handleActivityApiError({ json: body => body }, error);
-        assert.equal(error.code, 'YSHF_SHOP_SHARE_EXPIRED');
+        assert.equal(error.code, 'YSHF_SHOP_LOOKUP_BLOCKED');
         assert.equal(response.errorCode, error.code);
-        assert.equal(response.error, '铺子的分享链接已失效，请联系店主重新分享');
+        assert.match(response.error, /本账号/);
         return true;
     });
     await assert.rejects(h.service.queryYishuHuanfuCatalog(), error => error === refusal);
@@ -671,8 +680,7 @@ test('closed shops lose their cached quote and known refusals are scoped to shop
 
     h.built.now += 86400;
     const nextDay = h.service.scanYishuHuanfuFriendShops();
-    assert.equal(nextDay.shareExpiredCount, 0);
-    assert.ok(nextDay.shops.some(shop => shop.gid === '900001' && shop.quotePending && !shop.quoteShareExpired));
+    assert.equal(nextDay.blockedKeyCount, 0);
 });
 
 test('yishuhuanfu sell updates the quoted quota without discarding cached prices', async () => {
@@ -688,6 +696,58 @@ test('yishuhuanfu sell updates the quoted quota without discarding cached prices
     const friend = after.shops.find(shop => shop.gid === '900001');
     assert.equal(friend.quota, '7900');
     assert.equal(friend.price, '144');
+});
+
+test('friends without a current share key never reach the quote gateway', async () => {
+    const h = createHarness({ shareGids: [] });
+    await assert.rejects(h.service.queryYishuHuanfuShop('900001'), { code: 'YSHF_SHARE_KEY_MISSING' });
+    assert.equal(h.operateRequest().length, 0);
+});
+
+test('three account blocks stop the current queue without removing shared keys', async () => {
+    const h = createHarness({
+        shareGids: ['900001', '900002', '900003', '900004'],
+        operateThrows: cmd => cmd === 92 ? new Error('ActivityService.Operate code=1034184') : null,
+    });
+    for (let i = 0; i < 4; i++) await h.tickQuotes();
+    assert.equal(h.operateRequest().length, 3);
+    assert.equal(h.service.scanYishuHuanfuFriendShops().blockedKeyCount, 3);
+    assert.equal(h.stored.size, 4);
+});
+
+test('a confirmed sale block releases the pending order while a timeout leaves it pending', async () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const { pendingYishuOrder, readYishuHistory } = require('../dist/services/yishuhuanfu-history');
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-sale-block-'));
+    const previousData = process.env.FARM_DATA_DIR;
+    const previousAccount = process.env.FARM_ACCOUNT_ID;
+    process.env.FARM_DATA_DIR = data;
+    process.env.FARM_ACCOUNT_ID = 'test-sale-block';
+    try {
+        let blocked = true;
+        const h = createHarness({
+            sweetPotato: '10',
+            shopQuotes: { 900001: { price: '500', quota: '3000' } },
+            operateThrows: cmd => cmd === 93
+                ? new Error(blocked ? 'ActivityService.Operate code=1034184' : 'timeout')
+                : null,
+        });
+        await assert.rejects(h.service.sellYishuHuanfuSweetPotato('900001', 1), { code: 'YSHF_SHOP_LOOKUP_BLOCKED' });
+        const rejected = readYishuHistory('test-sale-block');
+        assert.equal(rejected.at(-1).status, 'rejected');
+        assert.equal(pendingYishuOrder(rejected), undefined);
+        blocked = false;
+        await assert.rejects(h.service.sellYishuHuanfuSweetPotato('900001', 1), { code: 'YSHF_RESULT_UNKNOWN' });
+        assert.ok(pendingYishuOrder(readYishuHistory('test-sale-block')));
+    } finally {
+        if (previousData === undefined) delete process.env.FARM_DATA_DIR;
+        else process.env.FARM_DATA_DIR = previousData;
+        if (previousAccount === undefined) delete process.env.FARM_ACCOUNT_ID;
+        else process.env.FARM_ACCOUNT_ID = previousAccount;
+        fs.rmSync(data, { recursive: true, force: true });
+    }
 });
 
 test('yishuhuanfu sell forwards the requested count to cmd 93', async () => {

@@ -198,6 +198,10 @@ function createDataProvider(options) {
             };
         },
         refreshYishuHuanfuQuote: (accountRef) => callWorkerApi(resolveAccountRefId(accountRef), 'refreshYishuHuanfuQuote'),
+        claimYishuHuanfuCommission: (accountRef) => callWorkerApi(resolveAccountRefId(accountRef), 'claimYishuHuanfuCommission'),
+        shareYishuHuanfuShop: (accountRef) => callWorkerApi(resolveAccountRefId(accountRef), 'shareYishuHuanfuShop'),
+        importYishuHuanfuShareKey: (accountRef, gid, text) => callWorkerApi(resolveAccountRefId(accountRef), 'importYishuHuanfuShareKey', gid, text),
+        forgetYishuHuanfuShareKey: (accountRef, gid) => callWorkerApi(resolveAccountRefId(accountRef), 'forgetYishuHuanfuShareKey', gid),
         giftQixiSachet: (accountRef, friendGid, messageTextId = 15) => (callWorkerApi(resolveAccountRefId(accountRef), 'giftQixiSachet', friendGid, messageTextId)),
         exchangeWeatherCollectorBottle: (accountRef) => (callWorkerApi(resolveAccountRefId(accountRef), 'exchangeWeatherCollectorBottle')),
         getWeatherFriends: (accountRef) => (callWorkerApi(resolveAccountRefId(accountRef), 'getWeatherFriends')),

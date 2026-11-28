@@ -37,7 +37,8 @@ interface RoundSummary extends Round {
 }
 const SKIP_SALE_CODES = new Set([
     'YSHF_SHOP_QUOTA_INSUFFICIENT', 'YSHF_SHOP_UNKNOWN', 'YSHF_SHOP_CLOSED', 'YSHF_PRICE_TOO_LOW',
-    'YSHF_SHOP_SHARE_EXPIRED',
+    'YSHF_SHARE_KEY_MISSING',
+    'YSHF_SHOP_LOOKUP_BLOCKED',
 ]);
 const TASK = 'yishu_next';
 const QUOTE_TASK = 'yishu_quotes';

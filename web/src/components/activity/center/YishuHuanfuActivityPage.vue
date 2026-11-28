@@ -50,6 +50,7 @@ const {
   yishuHuanfuFriendScanAt,
   yishuHuanfuFriendQuoteDay,
   yishuHuanfuFriendScanNote,
+  yishuHuanfuBlockedShops,
   yishuHuanfuManualPending,
 } = storeToRefs(activityStore)
 const { remaining, serverNow } = useActivityClock()
@@ -536,9 +537,13 @@ onBeforeUnmount(() => {
               :manual-pending="yishuHuanfuManualPending"
               :quote-mode="quoteMode"
               :friend-scan-note="yishuHuanfuFriendScanNote"
+              :blocked-shops="yishuHuanfuBlockedShops"
+              :pending-share-key="pendingActions.shareYishuHuanfuShop || pendingActions.editYishuHuanfuShareKey"
               @sell="openSale"
               @exchange="(index, count) => activityStore.exchangeYishuHuanfuGoods(accountId(), index, count)"
               @scan-friends="(force) => !offline && activityStore.scanYishuHuanfuFriendShops(accountId(), force)"
+              @share="!offline && activityStore.shareYishuHuanfuShop(accountId())"
+              @edit-shop="(gid, key) => !offline && activityStore.editYishuHuanfuShareKey(accountId(), gid, key)"
             >
               <template #history>
                 <YishuHuanfuHistory

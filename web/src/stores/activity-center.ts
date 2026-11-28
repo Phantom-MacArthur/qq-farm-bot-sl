@@ -419,9 +419,14 @@ export interface YishuHuanfuCatalogEntryDto {
   nameKnown: boolean
   price: string
   status: number
+  // 限购总数（界面「限购 x/y」的 y）。
   limit: string
-  // 兑换后服务端补的今日已兑次数（field 5），仅作展示参考。
+  // 累计已兑换次数的旧字段名。
   exchangedToday: string
+  // 该档累计已兑换次数（cmd 97 field 6），剩余可兑 = limit − exchanged。
+  exchanged?: string
+  // 剩余可兑换次数（后端算好下发），界面「限购 x/y」的 x 用它。
+  remaining?: string
   image: string
   exchangeable: boolean
 }
@@ -443,13 +448,13 @@ export interface YishuHuanfuFriendShopDto {
   canSell: boolean | null
   // 自家铺子不占好友额度，界面显示「不限」而不是「还可收 N 个」。
   unlimited: boolean
-  // 候选来源包括自己、面板账号、本账号好友与其他账号的好友。
+  // 候选来源：自己 / 有当天分享标识的账号（面板账号或导入过标识的好友）。
   via: 'own' | 'friend' | 'panel' | 'account'
   panelAccount: string
   quotedAt?: number
   quoteDay?: string
   quotePending?: boolean
-  quoteShareExpired?: boolean
+  quoteBlocked?: boolean
   sharedToday?: boolean
 }
 
@@ -475,7 +480,7 @@ export interface YishuHuanfuFriendScanDto {
   ownShop: YishuHuanfuFriendShopDto | null
   scanned: number
   failed: number
-  shareExpiredCount?: number
+  blockedKeyCount?: number
   friendCount: number
   panelFriendCount: number
   candidateCount: number
@@ -525,7 +530,7 @@ export interface YishuHuanfuActivityDto {
   balanceError: string
   // true 表示这次没读到背包，当前数字是上一次成功值（可继续展示，不报错）。
   balanceStale: boolean
-  daily: { dateKey: string, seedClaimed: boolean, seedReceivedToday: string, shared: boolean, sharedToday: boolean }
+  daily: { dateKey: string, seedClaimed: boolean, seedReceivedToday: string, shared: boolean, sharedToday: boolean, shareKeySaved?: boolean }
   actions: {
     claimSeed: ActivityActionDto
     sell: ActivityActionDto
@@ -629,7 +634,7 @@ export interface ActivityCenterSnapshotDto {
   actions: ActivityActionsDto
 }
 
-export type ActivityMutationKey = 'claimPass' | 'lightConstellation' | 'claimSolar' | 'exchange' | 'claimQixiBridge' | 'giftQixiSachet' | 'claimQingMeiSeed' | 'startQingMeiBrew' | 'continueQingMeiBrew' | 'settleQingMeiBrew' | 'claimCharitySeeds' | 'donateCharityLove' | 'claimCharityDailyGift' | 'claimCharityProgress' | 'lightWeatherResearch' | 'buyWeatherBottle' | 'scanWeatherFriends' | 'collectWeatherBottle' | 'summonWeatherRain' | 'sellYishuHuanfuSweetPotato' | 'exchangeYishuHuanfuGoods' | 'refreshYishuHuanfuQuote'
+export type ActivityMutationKey = 'claimPass' | 'lightConstellation' | 'claimSolar' | 'exchange' | 'claimQixiBridge' | 'giftQixiSachet' | 'claimQingMeiSeed' | 'startQingMeiBrew' | 'continueQingMeiBrew' | 'settleQingMeiBrew' | 'claimCharitySeeds' | 'donateCharityLove' | 'claimCharityDailyGift' | 'claimCharityProgress' | 'lightWeatherResearch' | 'buyWeatherBottle' | 'scanWeatherFriends' | 'collectWeatherBottle' | 'summonWeatherRain' | 'sellYishuHuanfuSweetPotato' | 'exchangeYishuHuanfuGoods' | 'refreshYishuHuanfuQuote' | 'shareYishuHuanfuShop' | 'editYishuHuanfuShareKey'
 
 function isRecord(value: unknown): value is ActivityRecord {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -1239,6 +1244,29 @@ function applyYishuHuanfuBalanceFallback(dto: YishuHuanfuActivityDto): YishuHuan
   return result
 }
 
+function normalizeYishuCatalogEntry(entry: ActivityRecord): YishuHuanfuCatalogEntryDto {
+  const limit = text(entry.limit) || '0'
+  const exchanged = text(entry.exchanged, entry.exchangedToday, entry.exchanged_today) || '0'
+  const gap = BigInt(/^\d+$/.test(limit) ? limit : '0') - BigInt(/^\d+$/.test(exchanged) ? exchanged : '0')
+  const remaining = text(entry.remaining) || (gap > 0n ? gap.toString() : '0')
+  return {
+    index: finiteNumber(first(entry.index)) || 0,
+    itemId: entry.itemId === null || entry.itemId === undefined ? null : text(entry.itemId),
+    name: text(entry.name),
+    nameKnown: bool(entry.nameKnown, entry.name_known),
+    price: text(entry.price),
+    status: finiteNumber(first(entry.status)) || 0,
+    limit,
+    exchanged,
+    exchangedToday: exchanged,
+    remaining,
+    image: text(entry.image),
+    exchangeable: entry.exchangeable === null || entry.exchangeable === undefined
+      ? limit === '0' || remaining !== '0'
+      : bool(entry.exchangeable),
+  }
+}
+
 function normalizeYishuHuanfu(value: unknown): YishuHuanfuActivityDto | null {
   if (!isRecord(value))
     return null
@@ -1282,24 +1310,7 @@ function normalizeYishuHuanfu(value: unknown): YishuHuanfuActivityDto | null {
     luckCoin: normalizeItem(luckCoin),
     luckCoinBalance: luckCoin.balance === null || luckCoin.balance === undefined ? null : text(luckCoin.balance),
     luckCoinBalanceKnown: bool(luckCoin.balanceKnown, luckCoin.balance_known),
-    catalog: records(raw.catalog).map(entry => ({
-      index: finiteNumber(first(entry.index)) || 0,
-      itemId: entry.itemId === null || entry.itemId === undefined ? null : text(entry.itemId),
-      name: text(entry.name),
-      nameKnown: bool(entry.nameKnown, entry.name_known),
-      price: text(entry.price),
-      status: finiteNumber(first(entry.status)) || 0,
-      limit: text(entry.limit),
-      exchangedToday: text(entry.exchangedToday, entry.exchanged_today, '0'),
-      image: text(entry.image),
-      // 可兑性由 cmd 97 的 exchangeable 决定；缺这个字段（例如后端只透传了目录骨架）
-      // 时按“可兑”处理，价格够不够再由渲染层按余额判一次。
-      // 早期这里写死 false，导致 loadCatalog 拿到的目录被 applySnapshot 再归一化后
-      // 整排变成「暂不可兑」，福气币再多也点不动。
-      exchangeable: entry.exchangeable === null || entry.exchangeable === undefined
-        ? true
-        : bool(entry.exchangeable),
-    })),
+    catalog: records(raw.catalog).map(normalizeYishuCatalogEntry),
     catalogLoaded: bool(raw.catalogLoaded, raw.catalog_loaded),
     commission: {
       pending: text(record(raw.commission).pending),
@@ -1317,6 +1328,7 @@ function normalizeYishuHuanfu(value: unknown): YishuHuanfuActivityDto | null {
       )),
       shared: bool(daily.shared),
       sharedToday: bool(daily.sharedToday, daily.shared_today, daily.quoteGeneratedToday, daily.quote_generated_today),
+      shareKeySaved: bool(daily.shareKeySaved),
     },
     actions: {
       claimSeed: action('claimSeed'),
@@ -2056,6 +2068,8 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     exchangeYishuHuanfuGoods: false,
     sellYishuHuanfuSweetPotato: false,
     refreshYishuHuanfuQuote: false,
+    shareYishuHuanfuShop: false,
+    editYishuHuanfuShareKey: false,
   })
 
   const weatherFriends = ref<WeatherFriendDto[]>([])
@@ -2068,12 +2082,14 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
   const yishuHuanfuFriendScanAt = ref(0)
   const yishuHuanfuFriendQuoteDay = ref<string | null>(null)
   const yishuHuanfuFriendScanNote = ref('')
+  const yishuHuanfuBlockedShops = ref<{ gid: string, name: string }[]>([])
   const yishuHuanfuManualPending = ref(0)
   const yishuQuoteCache = new Map<string, {
     shops: YishuHuanfuFriendShopDto[]
     day: string
     scannedAt: number
     note: string
+    blockedShops: { gid: string, name: string }[]
     manualPending: number
   }>()
   let yishuHuanfuScanRevision = 0
@@ -2130,7 +2146,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     loadedAccountId.value = ''
     serverClockOffset.value = 0
     clearWeatherFriends()
-    pendingActions.value = { claimPass: false, lightConstellation: false, claimSolar: false, exchange: false, claimQixiBridge: false, giftQixiSachet: false, claimQingMeiSeed: false, startQingMeiBrew: false, continueQingMeiBrew: false, settleQingMeiBrew: false, claimCharitySeeds: false, donateCharityLove: false, claimCharityDailyGift: false, claimCharityProgress: false, lightWeatherResearch: false, buyWeatherBottle: false, scanWeatherFriends: false, collectWeatherBottle: false, summonWeatherRain: false, sellYishuHuanfuSweetPotato: false, exchangeYishuHuanfuGoods: false, refreshYishuHuanfuQuote: false }
+    pendingActions.value = { claimPass: false, lightConstellation: false, claimSolar: false, exchange: false, claimQixiBridge: false, giftQixiSachet: false, claimQingMeiSeed: false, startQingMeiBrew: false, continueQingMeiBrew: false, settleQingMeiBrew: false, claimCharitySeeds: false, donateCharityLove: false, claimCharityDailyGift: false, claimCharityProgress: false, lightWeatherResearch: false, buyWeatherBottle: false, scanWeatherFriends: false, collectWeatherBottle: false, summonWeatherRain: false, sellYishuHuanfuSweetPotato: false, exchangeYishuHuanfuGoods: false, refreshYishuHuanfuQuote: false, shareYishuHuanfuShop: false, editYishuHuanfuShareKey: false }
   }
 
   function clearActionMessages() {
@@ -2475,8 +2491,19 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
   }
 
   // 兑换下单：index 是目录序号，count 是数量。
-  function exchangeYishuHuanfuGoods(accountId: string, index: number, count = 1) {
-    return mutate('exchangeYishuHuanfuGoods', '/yishuhuanfu/exchange', accountId, { index, count })
+  async function exchangeYishuHuanfuGoods(accountId: string, index: number, count = 1) {
+    if (await mutate('exchangeYishuHuanfuGoods', '/yishuhuanfu/exchange', accountId, { index, count }))
+      await loadYishuHuanfuCatalog(accountId)
+  }
+
+  function shareYishuHuanfuShop(accountId: string) {
+    return mutate('shareYishuHuanfuShop', '/yishuhuanfu/share', accountId)
+  }
+
+  async function editYishuHuanfuShareKey(accountId: string, gid: string, key?: string) {
+    const path = key === undefined ? '/yishuhuanfu/share-key/remove' : '/yishuhuanfu/share-key'
+    if (await mutate('editYishuHuanfuShareKey', path, accountId, { gid, text: key }))
+      await scanYishuHuanfuFriendShops(accountId)
   }
 
   // 目录是独立命令，进入活动页时单独拉一次，并把结果并回当前快照。
@@ -2485,28 +2512,20 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     const requestedAccountId = String(accountId || '').trim()
     if (!requestedAccountId)
       return false
+    const version = requestVersion.value
     try {
       const response = await api.get('/api/activity-center/yishuhuanfu/catalog', {
         headers: { 'x-account-id': requestedAccountId },
         skipErrorToast: true,
       } as any)
+      if (!isCurrent(version, requestedAccountId))
+        return false
       const payload = record(responsePayload(response.data))
       const current = record(snapshot.value)
       const detail = record(current.yishuHuanfu)
       if (Object.keys(detail).length === 0)
         return false
-      const catalog = records(payload.catalog).map(entry => ({
-        index: finiteNumber(first(entry.index)) || 0,
-        itemId: entry.itemId === null || entry.itemId === undefined ? null : text(entry.itemId),
-        name: text(entry.name),
-        nameKnown: bool(entry.nameKnown, entry.name_known),
-        price: text(entry.price),
-        status: finiteNumber(first(entry.status)) || 0,
-        limit: text(entry.limit),
-        exchangedToday: text(entry.exchangedToday, entry.exchanged_today),
-        image: text(entry.image),
-        exchangeable: bool(entry.exchangeable),
-      }))
+      const catalog = records(payload.catalog).map(normalizeYishuCatalogEntry)
       const actions = record(detail.actions)
       const exchangeEnabled = catalog.length > 0 && bool(first(detail.active))
       applySnapshot({
@@ -2669,15 +2688,18 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
           quotedAt: finiteNumber(entry.quotedAt) || undefined,
           sharedToday: bool(entry.sharedToday),
           quotePending: bool(entry.quotePending),
-          quoteShareExpired: bool(entry.quoteShareExpired),
+          quoteBlocked: bool(entry.quoteBlocked),
         }
       })
       yishuHuanfuFriendScanAt.value = finiteNumber(first(payload.scannedAt, payload.scanned_at)) || 0
       yishuHuanfuFriendQuoteDay.value = typeof payload.day === 'string' ? payload.day : null
       yishuHuanfuManualPending.value = finiteNumber(payload.manualPending) || 0
       const failed = finiteNumber(first(payload.failed)) || 0
-      const shareExpiredCount = finiteNumber(payload.shareExpiredCount) || 0
-      const otherFailed = Math.max(0, failed - shareExpiredCount)
+      const blockedKeyCount = finiteNumber(payload.blockedKeyCount) || 0
+      yishuHuanfuBlockedShops.value = records(payload.blockedShops).map(entry => ({
+        gid: text(entry.gid),
+        name: text(entry.name),
+      }))
       const friendListError = text(payload.friendListError, payload.friend_list_error)
       const panelScannedCount = yishuHuanfuFriendShops.value.filter(shop => shop.via === 'panel').length
       const pendingCount = finiteNumber(first(payload.pendingCount, payload.pending_count)) || 0
@@ -2690,10 +2712,10 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
           ? `已查 ${scannedCount} / ${candidateCount || yishuHuanfuFriendShops.value.length} 家`
             + (panelScannedCount ? ` · 其他账号好友 ${panelScannedCount} 家` : '')
             + (pendingCount ? ` · 待查 ${pendingCount} 家` : '')
-            + (otherFailed ? ` · 查询失败 ${otherFailed} 家` : '')
+            + (failed ? ` · 查询失败 ${failed} 家` : '')
           : '暂无报价')
-      yishuHuanfuFriendScanNote.value = shareExpiredCount
-        ? `${scanProgress} · ${shareExpiredCount} 家分享链接已失效`
+      yishuHuanfuFriendScanNote.value = blockedKeyCount
+        ? `${scanProgress} · 本账号被限 ${blockedKeyCount} 家，分享标识仍保留`
         : scanProgress
       const day = yishuHuanfuFriendQuoteDay.value
       if (day) {
@@ -2702,6 +2724,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
           day,
           scannedAt: yishuHuanfuFriendScanAt.value,
           note: yishuHuanfuFriendScanNote.value,
+          blockedShops: yishuHuanfuBlockedShops.value,
           manualPending: yishuHuanfuManualPending.value,
         })
       }
@@ -2729,6 +2752,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     yishuHuanfuFriendScanAt.value = cached?.scannedAt ?? 0
     yishuHuanfuFriendQuoteDay.value = cached?.day ?? null
     yishuHuanfuFriendScanNote.value = cached?.note ?? ''
+    yishuHuanfuBlockedShops.value = cached?.blockedShops ?? []
     yishuHuanfuManualPending.value = cached?.manualPending ?? 0
     yishuHuanfuFriendShopsAccountId.value = accountId
   }
@@ -2896,6 +2920,7 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     yishuHuanfuFriendScanAt,
     yishuHuanfuFriendQuoteDay,
     yishuHuanfuFriendScanNote,
+    yishuHuanfuBlockedShops,
     yishuHuanfuManualPending,
     charity,
     weather,
@@ -2925,6 +2950,8 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
     sellYishuHuanfuSweetPotato,
     refreshYishuHuanfuQuote,
     exchangeYishuHuanfuGoods,
+    shareYishuHuanfuShop,
+    editYishuHuanfuShareKey,
     loadYishuHuanfuCatalog,
     loadYishuHuanfuShop,
     queryYishuHuanfuShopQuote,
