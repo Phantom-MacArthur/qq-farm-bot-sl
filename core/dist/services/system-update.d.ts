@@ -43,6 +43,7 @@ export interface SystemUpdateStatus {
     behindCount: number;
     aheadCount: number;
     dirtyFiles: string[];
+    applyDirtyFiles: string[];
     incomingCommits: IncomingCommitInfo[];
     canCheck: boolean;
     canPull: boolean;
@@ -66,6 +67,7 @@ export interface SystemUpdateServiceOptions {
     controlManaged?: boolean;
     spawnRunner?: typeof spawn;
     execGit?: (cwd: string, args: string[]) => Promise<string>;
+    gitHistoryAuthorEmail?: string;
     now?: () => number;
 }
 export {};

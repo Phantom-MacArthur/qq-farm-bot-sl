@@ -102,20 +102,20 @@ function applyDefault() {
 </script>
 
 <template>
-  <SettingsPanel>
-    <BaseButton variant="secondary" :loading="pending === 'set-default'" :disabled="controlsDisabled || loadingDefault" @click="saveDefault">
+  <SettingsPanel class="settings-panel--solid">
+    <BaseButton class="settings-panel__action" variant="secondary" :loading="pending === 'set-default'" :disabled="controlsDisabled || loadingDefault" @click="saveDefault">
       <span class="i-carbon-bookmark" />
       <span>设为默认设置</span>
     </BaseButton>
-    <BaseButton variant="secondary" :loading="pending === 'apply-default'" :disabled="controlsDisabled || loadingDefault || !hasDefault" @click="showApplyDefault = true">
+    <BaseButton class="settings-panel__action" variant="secondary" :loading="pending === 'apply-default'" :disabled="controlsDisabled || loadingDefault || !hasDefault" @click="showApplyDefault = true">
       <span class="i-carbon-checkmark" />
       <span>应用默认设置</span>
     </BaseButton>
-    <BaseButton variant="primary" :loading="pending === 'save'" :disabled="controlsDisabled" @click="save">
+    <BaseButton class="control-fit-content" variant="primary" :loading="pending === 'save'" :disabled="controlsDisabled" @click="save">
       <span class="i-carbon-save" />
       <span>保存</span>
     </BaseButton>
-    <BaseButton variant="success" class="toolbar-control ml-auto !w-auto !min-w-0" :loading="pending === 'test'" :disabled="controlsDisabled" @click="testNotification">
+    <BaseButton variant="success" class="ml-auto" :loading="pending === 'test'" :disabled="controlsDisabled" @click="testNotification">
       测试全部通知
     </BaseButton>
 

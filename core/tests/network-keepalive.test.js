@@ -66,31 +66,27 @@ test('heartbeat request body reproduces the official capture byte for byte', asy
 });
 
 test('default QQ and WeChat client versions carry the current release timestamp', () => {
-    assert.equal(DEFAULT_CLIENT_VERSION, '1.17.1.10_20261117');
-    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1795596035361);
-    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.17.1.10_20261117');
-    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1795596035361);
+    assert.equal(DEFAULT_CLIENT_VERSION, '1.17.1.13_20261117');
+    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1795793391966);
+    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.17.1.13_20261117');
+    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1795801357112);
 });
 
-test('newer timestamp wins when resolving the client version', () => {
-    const older = DEFAULT_CLIENT_VERSION_UPDATED_AT - 1;
-    const newer = DEFAULT_CLIENT_VERSION_UPDATED_AT + 1;
-    assert.deepEqual(resolveClientVersion('stored-without-time', undefined), {
-        clientVersion: DEFAULT_CLIENT_VERSION,
-        clientVersionUpdatedAt: DEFAULT_CLIENT_VERSION_UPDATED_AT,
-    });
-    assert.deepEqual(resolveClientVersion('stored-older', older), {
-        clientVersion: DEFAULT_CLIENT_VERSION,
-        clientVersionUpdatedAt: DEFAULT_CLIENT_VERSION_UPDATED_AT,
-    });
-    assert.deepEqual(resolveClientVersion('stored-equal', DEFAULT_CLIENT_VERSION_UPDATED_AT), {
-        clientVersion: DEFAULT_CLIENT_VERSION,
-        clientVersionUpdatedAt: DEFAULT_CLIENT_VERSION_UPDATED_AT,
-    });
-    assert.deepEqual(resolveClientVersion('stored-newer', newer), {
-        clientVersion: 'stored-newer',
-        clientVersionUpdatedAt: newer,
-    });
+test('saved versions must be newer than their platform default', () => {
+    for (const [platform, clientVersion, clientVersionUpdatedAt] of [
+        ['qq', DEFAULT_CLIENT_VERSION, DEFAULT_CLIENT_VERSION_UPDATED_AT],
+        ['wx', DEFAULT_WX_CLIENT_VERSION, DEFAULT_WX_CLIENT_VERSION_UPDATED_AT],
+    ]) {
+        const defaults = { clientVersion, clientVersionUpdatedAt };
+        assert.deepEqual(resolveClientVersion('manually-set', undefined, platform), defaults);
+        assert.deepEqual(resolveClientVersion('manually-set', clientVersionUpdatedAt - 1, platform), defaults);
+        assert.deepEqual(resolveClientVersion('manually-set', clientVersionUpdatedAt, platform), defaults);
+        const newer = clientVersionUpdatedAt + 1;
+        assert.deepEqual(resolveClientVersion('manually-set', newer, platform), {
+            clientVersion: 'manually-set',
+            clientVersionUpdatedAt: newer,
+        });
+    }
 });
 
 test('client version timestamp changes only when the version changes', () => {

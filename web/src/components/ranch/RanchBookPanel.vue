@@ -11,7 +11,9 @@ import BookToolbar from '@/components/illustrated/BookToolbar.vue'
 import { formatCount, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
@@ -19,11 +21,15 @@ import { useToastStore } from '@/stores/toast'
 const props = defineProps<{ kind: 'normal' | 'giant' }>()
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { state, loading } = storeToRefs(useRanchStore())
+const presence = useAccountPanelPresence()
+const isOffline = computed(() => presence.value === 'offline' || presence.value === 'none')
 const { refresh } = useRanchLoader('illustrated')
 const { disabled, request } = useRanchActions()
 const toast = useToastStore()
 
 const isGiant = computed(() => props.kind === 'giant')
+const bookTitle = computed(() => isGiant.value ? '巨大图鉴' : '动物图鉴')
+const bookIcon = computed(() => isGiant.value ? 'i-carbon-gem' : 'i-carbon-pet-image-o')
 const book = computed(() => state.value?.book || null)
 const animals = computed<any[]>(() => {
   const entries = book.value?.animals || []
@@ -41,6 +47,10 @@ const rewardList = ref<HTMLElement | null>(null)
 watch(() => props.kind, () => {
   filter.value = 'all'
   query.value = ''
+})
+watch(isOffline, (offline) => {
+  if (offline)
+    detailsOpen.value = false
 })
 
 const filters = computed(() => [
@@ -141,14 +151,41 @@ async function scrollToNext() {
 
 <template>
   <div class="book-page">
-    <RanchGate @retry="refresh">
-      <template v-if="book && overview">
-        <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${isGiant ? '巨大图鉴' : '动物图鉴'}筛选`" placeholder="搜索动物">
+    <RanchGate :force-offline="isOffline" @retry="refresh">
+      <template #offline="{ retry }">
+        <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookTitle}筛选`" placeholder="搜索动物" disabled>
           <template #overview>
             <BookOverview
               embedded
-              :title="isGiant ? '巨大图鉴' : '动物图鉴'"
-              :icon="isGiant ? 'i-carbon-gem' : 'i-carbon-pet-image-o'"
+              :title="bookTitle"
+              :icon="bookIcon"
+              :badge-value="0"
+              badge-label="等级"
+              caption="已收集 0 / —"
+              progress-text="经验 0"
+              :percent="0"
+            >
+              <template v-if="isGiant" #actions>
+                <NButton secondary disabled>奖励详情</NButton>
+              </template>
+            </BookOverview>
+          </template>
+          <template #actions>
+            <RefreshButton disabled />
+          </template>
+          <template #body>
+            <OfflineState :retry="retry" />
+          </template>
+        </BookToolbar>
+      </template>
+
+      <template v-if="book && overview">
+        <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookTitle}筛选`" placeholder="搜索动物">
+          <template #overview>
+            <BookOverview
+              embedded
+              :title="bookTitle"
+              :icon="bookIcon"
               :badge-value="overview.badge"
               :badge-label="overview.badgeLabel"
               :caption="`已收集 ${ownedCount} / ${animals.length}`"
@@ -238,6 +275,9 @@ async function scrollToNext() {
   min-width: 0;
   flex-direction: column;
   gap: 16px;
+}
+
+.book-page:not(:has(.offline-state)) {
   padding-bottom: 24px;
 }
 

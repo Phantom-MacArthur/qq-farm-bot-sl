@@ -14,7 +14,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { vLazySrc } from '@/directives/lazy-src'
 import { useAccountStore } from '@/stores/account'
 import { useIllustratedStore } from '@/stores/illustrated'
@@ -27,8 +27,9 @@ const accountStore = useAccountStore()
 const illustratedStore = useIllustratedStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const { status } = storeToRefs(useStatusStore())
-const presence = useAccountPresence()
-const isOffline = computed(() => presence.value === 'offline')
+const presence = useAccountPanelPresence()
+const firstReadFailed = computed(() => !!error.value && !data.value)
+const isOffline = computed(() => presence.value === 'offline' || presence.value === 'none' || firstReadFailed.value)
 const isConnected = computed(() => presence.value === 'online')
 const { data, loading, error } = storeToRefs(illustratedStore)
 const currentType = computed(() => props.bookType)
@@ -294,42 +295,37 @@ watch([currentAccountId, isConnected], () => {
 
 <template>
   <div class="book-page panel-fill">
-    <EmptyState v-if="!currentAccountId" title="请先选择账号" description="在左侧选择账号后查看图鉴进度" icon="i-carbon-user-avatar" />
-    <OfflineState v-else-if="isOffline" />
-    <div v-else-if="presence === 'unknown' || (loading && !data)" class="book-loading" role="status" aria-label="正在读取图鉴">
+    <div v-if="!isOffline && (presence === 'unknown' || (loading && !data))" class="book-loading" role="status" aria-label="正在读取图鉴">
       <span class="i-svg-spinners-90-ring-with-bg" />
     </div>
-    <EmptyState v-else-if="error" tone="error" title="图鉴加载失败" description="请稍后重试，或检查当前账号的图鉴配置" icon="i-carbon-warning-alt">
-      <NButton secondary @click="refresh">重试</NButton>
-    </EmptyState>
-    <template v-else-if="book">
-      <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookName}筛选`" placeholder="输入名称搜索">
+    <template v-else-if="isOffline || book">
+      <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookName}筛选`" placeholder="输入名称搜索" :disabled="isOffline">
         <template #overview>
           <BookOverview
             embedded
             :title="bookName"
             :icon="isMutant ? 'i-carbon-gem' : 'i-carbon-sprout'"
-            :badge-value="book.level || 0"
+            :badge-value="isOffline ? 0 : book?.level || 0"
             badge-label="等级"
-            :caption="`已收藏 ${collectedCount} / ${items.length}`"
-            :progress-text="`${book.progress || 0} / ${book.nextLevelProgress || '—'}`"
-            :percent="progressPercent(book.progress, book.nextLevelProgress)"
-            :hint="progressHint"
+            :caption="isOffline ? '已收藏 0 / —' : `已收藏 ${collectedCount} / ${items.length}`"
+            :progress-text="isOffline ? '经验 0' : `${book?.progress || 0} / ${book?.nextLevelProgress || '—'}`"
+            :percent="isOffline ? 0 : progressPercent(book?.progress, book?.nextLevelProgress)"
+            :hint="isOffline ? '' : progressHint"
           >
             <template #actions>
-              <NButton secondary @click="detailsOpen = true">
+              <NButton secondary :disabled="isOffline" @click="detailsOpen = true">
                 {{ isMutant ? '加成详情' : '奖励详情' }}
               </NButton>
-              <NButton v-if="book.claimable" type="primary" :loading="claiming" :disabled="loading" @click="claimRewards">
+              <NButton v-if="!isOffline && book?.claimable" type="primary" :loading="claiming" :disabled="loading" @click="claimRewards">
                 领取奖励
               </NButton>
-              <NButton v-if="freshItems.length" secondary :loading="clearing" :disabled="loading" @click="clearAllNew">
+              <NButton v-if="!isOffline && freshItems.length" secondary :loading="clearing" :disabled="loading" @click="clearAllNew">
                 全部已读
               </NButton>
             </template>
             <template v-if="isMutant">
               <span class="book-chip-label">当前加成</span>
-              <template v-if="currentIllustratedBuffs.length">
+              <template v-if="!isOffline && currentIllustratedBuffs.length">
                 <!-- 标签只显示加成名，具体数值悬停弹窗查看 -->
                 <NPopover v-for="bonus in currentIllustratedBuffs" :key="`current-buff-${bonus.id}`" trigger="hover">
                   <template #trigger>
@@ -342,12 +338,13 @@ watch([currentAccountId, isConnected], () => {
             </template>
           </BookOverview>
         </template>
-        <BaseSelect v-if="isMutant" v-model="group" :options="groupOptions" fit-width aria-label="超变图鉴分组" />
+        <BaseSelect v-if="isMutant" v-model="group" :options="groupOptions" fit-width aria-label="超变图鉴分组" :disabled="isOffline" />
         <template #actions>
-          <RefreshButton :loading="loading" :disabled="loading" @click="refresh" />
+          <RefreshButton :loading="loading" :disabled="loading || isOffline" @click="refresh" />
         </template>
         <template #body>
-          <div v-if="visibleItems.length" class="book-grid" :style="isMutant ? { '--tile-accent': 'var(--ui-warning)' } : undefined">
+          <OfflineState v-if="isOffline" :retry="firstReadFailed && isConnected ? refresh : undefined" />
+          <div v-else-if="visibleItems.length" class="book-grid" :style="isMutant ? { '--tile-accent': 'var(--ui-warning)' } : undefined">
             <template v-if="isMutant">
               <BookTile
                 v-for="item in visibleItems"
@@ -389,7 +386,7 @@ watch([currentAccountId, isConnected], () => {
         </template>
       </BookToolbar>
 
-      <NModal v-model:show="purchaseDialogOpen" :mask-closable="purchasingSeedId === null" :close-on-esc="purchasingSeedId === null">
+      <NModal v-if="!isOffline && book" v-model:show="purchaseDialogOpen" :mask-closable="purchasingSeedId === null" :close-on-esc="purchasingSeedId === null">
         <NCard class="max-w-sm w-[calc(100vw-32px)]" :title="`购买${selectedSeedItem?.name || ''}种子`" :closable="purchasingSeedId === null" @close="purchaseDialogOpen = false">
           <div class="seed-purchase">
             <div class="seed-purchase__item">
@@ -421,7 +418,7 @@ watch([currentAccountId, isConnected], () => {
         </NCard>
       </NModal>
 
-      <NModal v-model:show="detailsOpen" @after-enter="scrollToNextReward">
+      <NModal v-if="!isOffline && book" v-model:show="detailsOpen" @after-enter="scrollToNextReward">
         <NCard :title="isMutant ? '超变图鉴属性加成' : '作物图鉴收藏奖励'" closable class="book-rewards-modal max-w-2xl w-[calc(100vw-24px)]" @close="detailsOpen = false">
           <template v-if="isMutant">
             <div v-if="illustratedBuffs.length" class="buff-grid dialog-scroll custom-scrollbar">

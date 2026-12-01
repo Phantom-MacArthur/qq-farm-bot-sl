@@ -13,7 +13,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
 import { formatNumber } from '@/utils/format-number'
@@ -76,7 +76,7 @@ watch(currentAccountId, () => {
   detailUpgradePending.value = false
 })
 
-const presence = useAccountPresence()
+const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const currentAccountConnected = computed(() => presence.value === 'online')
 
@@ -829,8 +829,13 @@ watch(interactionItems, (items) => {
 
 // 首次确认在线、切到在线账号或重连后，都重读土地；不依赖旧请求是否留有错误。
 watch([currentAccountId, presence], ([, next]) => {
-  if (next === 'offline')
+  if (next === 'offline') {
+    detailLandId.value = null
+    fertilizerConfirmVisible.value = false
+    removeConfirmVisible.value = false
+    interactionConfirmVisible.value = false
     farmStore.clearFarmAccountState()
+  }
   else if (next === 'online')
     void refreshFarmData()
 }, { immediate: true })
@@ -878,7 +883,7 @@ onUnmounted(() => {
             v-for="op in (selecting ? [] : operations)"
             :key="op.type"
             :type="op.buttonType"
-            :disabled="selectionBusy || !currentAccountConnected"
+            :disabled="selectionBusy || !currentAccountConnected || error"
             :loading="operating === op.type"
             :aria-label="op.label"
             :title="op.label"
@@ -894,7 +899,7 @@ onUnmounted(() => {
             :secondary="!selecting"
             :aria-label="selecting ? '取消' : '多选'"
             :title="selecting ? '取消' : '多选'"
-            :disabled="selectionBusy || !currentAccountConnected"
+            :disabled="selectionBusy || !currentAccountConnected || error"
             @click="selecting ? exitSelecting() : enterSelecting()"
           >
             <span class="i-carbon-checkbox-checked" />
@@ -904,7 +909,7 @@ onUnmounted(() => {
             class="farm-refresh"
             size="medium"
             :loading="manualRefreshing"
-            :disabled="selectionBusy || manualRefreshing || !currentAccountConnected"
+            :disabled="selectionBusy || manualRefreshing || !currentAccountConnected || error"
             @click="refreshFarm"
           />
         </div>
@@ -932,11 +937,7 @@ onUnmounted(() => {
             <div class="i-svg-spinners-90-ring-with-bg text-4xl text-green-500" />
           </div>
 
-          <EmptyState v-else-if="error" bare title="土地读取失败" :description="farmStore.farmRefreshError" icon="i-carbon-warning-alt">
-            <NButton secondary @click="refreshFarm">
-              重新读取
-            </NButton>
-          </EmptyState>
+          <OfflineState v-else-if="error" :retry="() => farmStore.fetchLands(currentAccountId)" />
 
           <EmptyState v-else-if="!loaded" bare title="尚未读取土地" icon="i-carbon-data-view-alt">
             <NButton secondary @click="refreshFarm">

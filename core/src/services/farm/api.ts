@@ -281,7 +281,11 @@ async function upgradeLand(landId: number): Promise<any> {
         land_id: toLong(landId),
     })).finish();
     const { body: replyBody } = await sendMsgAsync('gamepb.plantpb.PlantService', 'UpgradeLand', body);
-    return types.UpgradeLandReply.decode(replyBody);
+    const reply = types.UpgradeLandReply.decode(replyBody);
+    if (reply.land && toNum(reply.land.id) === landId && toNum(reply.land.level) > 0) {
+        networkEvents.emit('farmLandUpgraded');
+    }
+    return reply;
 }
 
 async function unlockLand(landId: number, doShared: boolean = false): Promise<any> {

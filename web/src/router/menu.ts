@@ -1,11 +1,13 @@
+import type { Component } from 'vue'
 import type { RouteLocationNormalized } from 'vue-router'
+import Illustrated from '@/views/Illustrated.vue'
 
 export interface MenuItem {
   path: string
   name: string
   label: string
   icon: string
-  component: () => Promise<any>
+  component: Component | (() => Promise<Component>)
   meta?: {
     fullBleed?: boolean
     gameSpace?: 'ranch'
@@ -63,7 +65,7 @@ export const menuRoutes: MenuItem[] = [
     name: 'illustrated',
     label: '图鉴',
     icon: 'i-carbon-book',
-    component: () => import('@/views/Illustrated.vue'),
+    component: Illustrated,
   },
   {
     path: 'farm/activity',

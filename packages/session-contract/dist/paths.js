@@ -36,15 +36,17 @@ function resolveSessionSocketEndpoint(rawSocketPath, platform = process.platform
         endpoint: node_path_1.default.join(node_os_1.default.tmpdir(), `qq-farm-${process.getuid?.() ?? 'user'}`, `sh-${hash}.sock`),
     };
 }
-function resolveWebRootInfo(runtimeDir, defaultWebRoot, env = process.env) {
+function resolveWebRootInfo(runtimeDir, defaultWebRoot, env = process.env, useDefaultWebRootPointer = true) {
     const pointerEnv = nonEmpty(env.FARM_WEB_ROOT_POINTER);
-    const pointerFile = pointerEnv ? node_path_1.default.resolve(pointerEnv) : node_path_1.default.join(runtimeDir, 'active-web.json');
+    const pointerFile = pointerEnv
+        ? node_path_1.default.resolve(pointerEnv)
+        : useDefaultWebRootPointer ? node_path_1.default.join(runtimeDir, 'active-web.json') : '';
     const envFallbacks = nonEmpty(env.FARM_WEB_FALLBACK_ROOTS)
         .split(node_path_1.default.delimiter)
         .map(item => item.trim())
         .filter(Boolean)
         .map(item => node_path_1.default.resolve(item));
-    if (node_fs_1.default.existsSync(pointerFile)) {
+    if (pointerFile && node_fs_1.default.existsSync(pointerFile)) {
         try {
             const parsed = JSON.parse(node_fs_1.default.readFileSync(pointerFile, 'utf8'));
             const candidate = nonEmpty(parsed?.webRoot);
@@ -115,7 +117,7 @@ function resolveRuntimePaths(options = {}) {
     const defaultWebRoot = options.defaultWebRoot
         ? node_path_1.default.resolve(options.defaultWebRoot)
         : node_path_1.default.resolve(appRoot, '..', 'web', 'dist');
-    const webInfo = resolveWebRootInfo(runtimeDir, defaultWebRoot, env);
+    const webInfo = resolveWebRootInfo(runtimeDir, defaultWebRoot, env, options.useDefaultWebRootPointer);
     const rawSocket = nonEmpty(env.FARM_SESSION_SOCKET) || node_path_1.default.join(runtimeDir, 'session-host.sock');
     const socketEndpoint = resolveSessionSocketEndpoint(rawSocket, platform);
     const envHostDataDir = nonEmpty(env.FARM_HOST_DATA_DIR);

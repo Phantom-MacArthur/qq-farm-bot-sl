@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import type { GitCommit } from '@/components/settings/GitRollbackPanel.vue'
 import type { ReleasesSummary, RollbackReleaseItem } from '@/components/settings/ReleaseRollbackPanel.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import GitRollbackPanel from '@/components/settings/GitRollbackPanel.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { useToastStore } from '@/stores/toast'
@@ -16,6 +18,7 @@ interface UpdateStatus {
   behindCount: number
   aheadCount: number
   dirtyFiles: string[]
+  applyDirtyFiles?: string[]
   needsApply: boolean
   updateHint: string
   hostMaintenance: string
@@ -37,11 +40,12 @@ interface UpdateStatus {
   keepBackups?: boolean
 }
 
-type UpdateAction = 'check' | 'pull' | 'apply'
+type UpdateAction = 'check' | 'pull' | 'apply' | 'rollback-git'
 const actionErrors: Record<UpdateAction, string> = {
-  check: '检查更新失败',
-  pull: '拉取更新失败',
-  apply: '启动在线更新失败',
+  'check': '检查更新失败',
+  'pull': '拉取更新失败',
+  'apply': '启动在线更新失败',
+  'rollback-git': '启动 Git 回滚失败',
 }
 
 const toast = useToastStore()
@@ -51,11 +55,14 @@ const loading = ref(false)
 const action = ref<UpdateAction | null>(null)
 const failure = ref('')
 const confirmApplyOpen = ref(false)
+const gitRollbackTarget = ref<GitCommit | null>(null)
+const gitRollbackError = ref('')
 const deploying = computed(() => !!status.value?.deployBusy || status.value?.job?.status === 'running')
 const disabled = computed(() => loading.value || !!action.value || deploying.value)
 const unavailableReason = computed(() =>
   status.value?.unsupportedReason || status.value?.applyUnsupportedReason || '',
 )
+const applyDirtyFiles = computed(() => status.value?.applyDirtyFiles ?? status.value?.dirtyFiles ?? [])
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let viewActive = true
 let statusRevision = 0
@@ -109,16 +116,23 @@ async function runAction(next: UpdateAction) {
     return
   if ((next === 'check' && !status.value.canCheck)
     || (next === 'pull' && !status.value.canPull)
-    || (next === 'apply' && !status.value.canApply))
+    || (next === 'apply' && !status.value.canApply)
+    || (next === 'rollback-git' && (!status.value.applySupported || !gitRollbackTarget.value))) {
     return
+  }
   action.value = next
   failure.value = ''
+  if (next === 'rollback-git')
+    gitRollbackError.value = ''
   statusRevision++
   let refreshAfterFailure = false
   try {
+    const payload = next === 'rollback-git'
+      ? { commit: gitRollbackTarget.value?.commit }
+      : next === 'apply' ? { pullFirst: status.value.canPull } : {}
     const { data } = await api.post(
       `/api/system/update/${next}`,
-      next === 'apply' ? { pullFirst: status.value.behindCount > 0 } : {},
+      payload,
       requestConfig,
     )
     const nextStatus = next === 'check' ? data?.data : data?.data?.status
@@ -131,15 +145,23 @@ async function runAction(next: UpdateAction) {
       toast.info(data.data.job ? '已开始更新，可以在这里查看进度' : '当前版本无需更新')
     if (next === 'pull')
       toast.info(data.data.pulled ? '代码已拉取，可以应用更新' : '当前没有可拉取的提交')
+    if (next === 'rollback-git')
+      toast.info('已开始准备 Git 回滚，可以在这里查看进度')
   }
   catch (error) {
-    failure.value = getApiErrorMessage(error, actionErrors[next])
+    const message = getApiErrorMessage(error, actionErrors[next])
+    if (next === 'rollback-git')
+      gitRollbackError.value = message
+    else
+      failure.value = message
     refreshAfterFailure = true
   }
   finally {
     action.value = null
     if (next === 'apply')
       confirmApplyOpen.value = false
+    if (next === 'rollback-git')
+      gitRollbackTarget.value = null
     if (refreshAfterFailure)
       void loadStatus(true)
     else
@@ -156,8 +178,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-w-0 space-y-3">
-    <section class="page-card-surface rounded-lg p-4 space-y-3" aria-labelledby="system-update-title">
+  <div class="min-w-0 panel-fill gap-3">
+    <section class="page-card-surface shrink-0 rounded-lg p-4 space-y-3" aria-labelledby="system-update-title">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 id="system-update-title" class="text-sm font-semibold">
           助手程序版本
@@ -198,10 +220,18 @@ onBeforeUnmount(() => {
           <div v-if="status.upstream"><dt class="inline text-[var(--ui-muted)]">跟踪分支</dt> <dd class="inline">{{ status.upstream }}</dd></div>
         </dl>
         <p v-if="status.behindCount > 0" class="text-sm">有 {{ status.behindCount }} 个提交可更新。</p>
-        <p v-if="status.needsApply && !status.behindCount" class="text-sm">{{ status.updateHint }}</p>
-        <p v-if="status.dirtyFiles.length || status.aheadCount > 0" class="text-sm text-amber-700 dark:text-amber-300">
-          本地有未提交的修改或未推送的提交，自动更新受限。
+        <p v-if="status.needsApply && !status.canPull" class="text-sm">{{ status.updateHint }}</p>
+        <p v-if="status.aheadCount > 0" class="text-sm text-amber-700 dark:text-amber-300">
+          当前分支有 {{ status.aheadCount }} 个未推送的提交，面板更新已暂停。
         </p>
+        <details v-if="status.dirtyFiles.length" class="text-sm text-amber-700 dark:text-amber-300">
+          <summary class="cursor-pointer">
+            {{ applyDirtyFiles.length ? '有未提交的文件修改，面板更新已暂停。' : '本地构建产物有变化，拉取新提交时会先暂存这些文件。' }}
+          </summary>
+          <ul class="mt-1 list-none space-y-1 font-mono">
+            <li v-for="file in applyDirtyFiles.length ? applyDirtyFiles : status.dirtyFiles" :key="file" class="break-all whitespace-pre-wrap">{{ file }}</li>
+          </ul>
+        </details>
         <p v-if="unavailableReason" class="text-sm text-[var(--ui-muted)]">{{ unavailableReason }}</p>
         <p v-if="status.hostMaintenance" class="text-sm text-[var(--ui-muted)]">{{ status.hostMaintenance }}</p>
         <p v-if="status.job || deploying" role="status" class="text-sm">
@@ -215,7 +245,7 @@ onBeforeUnmount(() => {
 
     <ReleaseRollbackPanel
       v-if="status"
-      class="page-card-surface rounded-lg p-4"
+      class="page-card-surface shrink-0 rounded-lg p-4"
       :releases="status.releases"
       :summary="status.releasesSummary"
       :mode="status.mode"
@@ -228,6 +258,16 @@ onBeforeUnmount(() => {
       @status-updated="acceptStatus"
     />
 
+    <GitRollbackPanel
+      v-if="status?.mode === 'source' && status.upstream"
+      :key="status.upstream"
+      :active-commit="status.startupCommit"
+      :apply-supported="status.applySupported"
+      :disabled="disabled"
+      :rollback-error="gitRollbackError"
+      @rollback="gitRollbackTarget = $event"
+    />
+
     <ConfirmModal
       :show="confirmApplyOpen"
       :loading="action === 'apply'"
@@ -237,6 +277,17 @@ onBeforeUnmount(() => {
       type="primary"
       @cancel="!action && (confirmApplyOpen = false)"
       @confirm="runAction('apply')"
+    />
+
+    <ConfirmModal
+      :show="!!gitRollbackTarget"
+      :loading="action === 'rollback-git'"
+      title="确认按 Git 提交回滚"
+      :message="`准备提交 ${gitRollbackTarget?.shortCommit || ''} 对应的前后端。校验通过后再切换，面板可能短暂重连。`"
+      confirm-text="开始回滚"
+      type="primary"
+      @cancel="!action && (gitRollbackTarget = null)"
+      @confirm="runAction('rollback-git')"
     />
   </div>
 </template>

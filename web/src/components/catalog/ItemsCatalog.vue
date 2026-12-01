@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import api from '@/api'
+import { computed, ref, watch } from 'vue'
 import CatalogPanel from '@/components/catalog/CatalogPanel.vue'
+import bundledItems from '@/components/catalog/default-items.json'
 import {
   cleanDescription,
   ITEM_TYPE_FILTER_OPTIONS,
@@ -16,19 +16,37 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import OverflowTooltip from '@/components/ui/OverflowTooltip.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useReconnectRefresh } from '@/composables/useReconnectRefresh'
+import { usePublicCatalog } from '@/composables/usePublicCatalog'
 import { useSortToggle } from '@/composables/useSortToggle'
 import { vLazySrc } from '@/directives/lazy-src'
 
 /* 道具列表：类型/稀有度筛选 + 名称/类型/稀有度排序（可切换正序倒序）。
    本组件独占自己的数据与状态，不再需要按页签做条件渲染。 */
 
-const loading = ref(false)
-const list = ref<any[]>([])
+interface CatalogItem {
+  id: number
+  type: number
+  name: string
+  canUse: number
+  rarity: number
+  image?: string
+  desc?: string
+  effectDesc?: string
+}
+
+const { catalog: list, load, unavailable } = usePublicCatalog<CatalogItem[]>(
+  '/api/config/items',
+  bundledItems,
+  (value): value is CatalogItem[] => Array.isArray(value) && value.length > 0,
+)
 const searchKeyword = ref('')
 const typeFilter = ref('')
 const rarityFilter = ref('')
 const { imageErrors, mark } = useImageErrors()
+watch(unavailable, (offline) => {
+  if (!offline)
+    imageErrors.value = {}
+})
 const { currentPage, pageCount, slice } = useCatalogPaging()
 
 const SORT_OPTIONS = [
@@ -103,21 +121,10 @@ watch(totalPages, (pages) => {
   currentPage.value = Math.min(currentPage.value, pages)
 })
 
-async function load() {
-  loading.value = true
-  try {
-    const { data } = await api.get('/api/config/items')
-    if (data?.ok)
-      list.value = data.data || []
-  }
-  catch { /* ignore */ }
-  finally { loading.value = false }
-}
-
 /** 只有用户点击刷新才让图标转圈，挂载时的自动加载不碰按钮。 */
 const manualRefreshing = ref(false)
 async function refreshItems() {
-  if (manualRefreshing.value)
+  if (manualRefreshing.value || unavailable.value)
     return
   manualRefreshing.value = true
   try {
@@ -128,13 +135,10 @@ async function refreshItems() {
   }
 }
 
-onMounted(load)
-// 重新上线时按一次刷新键
-useReconnectRefresh(refreshItems)
 </script>
 
 <template>
-  <CatalogPanel v-model:page="currentPage" :loading="loading" :page-count="totalPages">
+  <CatalogPanel v-model:page="currentPage" :page-count="totalPages">
     <template #toolbar>
       <BaseInput v-model="searchKeyword" type="search" clearable placeholder="输入名称搜索" />
       <div class="catalog-tools">
@@ -152,7 +156,7 @@ useReconnectRefresh(refreshItems)
           <RefreshButton
             title="刷新道具列表"
             :loading="manualRefreshing"
-            :disabled="manualRefreshing"
+            :disabled="manualRefreshing || unavailable"
             @click="refreshItems"
           />
         </div>

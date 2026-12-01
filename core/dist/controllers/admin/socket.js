@@ -72,12 +72,13 @@ function setupSocketIO(ctx) {
         }
     };
     try {
-        const pointerFile = getRuntimePaths().webRootPointerFile;
-        const pointerDir = path.dirname(pointerFile);
-        const pointerName = path.basename(pointerFile);
-        if (fs.existsSync(pointerDir)) {
-            webWatcher = fs.watch(pointerDir, (_eventType, filename) => {
-                if (filename && String(filename) !== pointerName)
+        const paths = getRuntimePaths();
+        const versionFile = paths.webRootPointerFile || path.join(paths.webRoot, 'version.json');
+        const watchDir = path.dirname(versionFile);
+        const watchName = path.basename(versionFile);
+        if (fs.existsSync(watchDir)) {
+            webWatcher = fs.watch(watchDir, (_eventType, filename) => {
+                if (filename && String(filename) !== watchName)
                     return;
                 if (webWatchTimer)
                     clearTimeout(webWatchTimer);

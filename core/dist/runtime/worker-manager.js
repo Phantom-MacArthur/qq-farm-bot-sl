@@ -535,7 +535,7 @@ function createWorkerManager(options) {
                 return;
             try {
                 const { addRanchFriendToBlacklist } = require('../models/store');
-                if (!addRanchFriendToBlacklist(accountId, gid))
+                if (!addRanchFriendToBlacklist(accountId, gid, { name: msg.friendName }))
                     return;
                 worker.process.send({ type: 'config_sync', config: buildConfigSnapshotForAccount(accountId) });
                 log('牧场', `${msg.friendName || '未命名好友'} 不是好友，已加入牧场黑名单`, {
@@ -552,7 +552,7 @@ function createWorkerManager(options) {
             const gid = Number(msg.gid) || 0;
             if (gid > 0) {
                 const { addFriendToBlacklist: addToBlacklist } = require('../models/store');
-                addToBlacklist(accountId, gid);
+                addToBlacklist(accountId, gid, { name: msg.friendName });
                 log('好友', `已将好友 ${msg.friendName || '未命名好友'} 加入黑名单`, {
                     accountId: String(accountId),
                     accountName: worker.name,

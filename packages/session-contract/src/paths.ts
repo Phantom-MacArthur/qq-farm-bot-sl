@@ -12,6 +12,7 @@ export interface ResolveRuntimePathsOptions {
     defaultRuntimeDir?: string;
     defaultResourceRoot?: string;
     defaultWebRoot?: string;
+    useDefaultWebRootPointer?: boolean;
     defaultShareFilePath?: string;
     platform?: NodeJS.Platform;
 }
@@ -77,16 +78,19 @@ export function resolveWebRootInfo(
     runtimeDir: string,
     defaultWebRoot: string,
     env: NodeJS.ProcessEnv = process.env,
+    useDefaultWebRootPointer = true,
 ): WebRootInfo {
     const pointerEnv = nonEmpty(env.FARM_WEB_ROOT_POINTER);
-    const pointerFile = pointerEnv ? path.resolve(pointerEnv) : path.join(runtimeDir, 'active-web.json');
+    const pointerFile = pointerEnv
+        ? path.resolve(pointerEnv)
+        : useDefaultWebRootPointer ? path.join(runtimeDir, 'active-web.json') : '';
     const envFallbacks = nonEmpty(env.FARM_WEB_FALLBACK_ROOTS)
         .split(path.delimiter)
         .map(item => item.trim())
         .filter(Boolean)
         .map(item => path.resolve(item));
 
-    if (fs.existsSync(pointerFile)) {
+    if (pointerFile && fs.existsSync(pointerFile)) {
         try {
             const parsed = JSON.parse(fs.readFileSync(pointerFile, 'utf8'));
             const candidate = nonEmpty(parsed?.webRoot);
@@ -163,7 +167,7 @@ export function resolveRuntimePaths(options: ResolveRuntimePathsOptions = {}): R
     const defaultWebRoot = options.defaultWebRoot
         ? path.resolve(options.defaultWebRoot)
         : path.resolve(appRoot, '..', 'web', 'dist');
-    const webInfo = resolveWebRootInfo(runtimeDir, defaultWebRoot, env);
+    const webInfo = resolveWebRootInfo(runtimeDir, defaultWebRoot, env, options.useDefaultWebRootPointer);
 
     const rawSocket = nonEmpty(env.FARM_SESSION_SOCKET) || path.join(runtimeDir, 'session-host.sock');
     const socketEndpoint = resolveSessionSocketEndpoint(rawSocket, platform);

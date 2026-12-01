@@ -23,7 +23,6 @@ const {
 } = require('../farm');
 const { getCareerInfoOrNull } = require('../career');
 const { recordOperation } = require('../stats');
-const { sellAllFruits } = require('../warehouse');
 const {
     getAllFriends,
     delFriend,
@@ -624,17 +623,6 @@ export async function doFriendOperation(friendGid: any, opType: string, propagat
             count = await runBatchWithFallback(target, (ids: number[]) => stealHarvest(gid, ids), (ids: number[]) => stealHarvest(gid, ids), propagateErrors);
             if (count > 0) {
                 recordOperation('steal', count);
-                // 手动偷取成功后立即尝试出售一次果实
-                try {
-                    await sellAllFruits();
-                } catch (e: any) {
-                    logWarn('仓库', `手动偷取后自动出售失败: ${e.message}`, {
-                        module: 'warehouse',
-                        event: '偷菜后出售',
-                        result: 'error',
-                        mode: 'manual',
-                    });
-                }
             }
             return { ok: true, opType, count, message: `偷取完成 ${count} 块` };
         }

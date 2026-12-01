@@ -23,7 +23,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import '@/components/settings/settings-surface.css'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { getPlatformClass, getPlatformLabel, useAccountStore } from '@/stores/account'
 import { getAccountRuntimeStatus, isAccountActive } from '@/utils/account-runtime'
 import { useSettingStore } from '@/stores/setting'
@@ -134,7 +134,7 @@ const { accounts, loading: accountsLoading, currentAccountId, codeHealth, runtim
 const now = useNow({ interval: 1000 })
 const serverNow = computed(() => now.value.getTime() + runtimeClockOffset.value)
 const { status: runtimeStatus } = storeToRefs(statusStore)
-const presence = useAccountPresence()
+const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const analyticsSortByMap: Record<string, string> = {
   max_exp: 'exp',
@@ -945,7 +945,7 @@ async function loadStrategyData(accountId = currentAccountId.value) {
   if (!accountId)
     return
   const requestRevision = ++strategyLoadRevision
-  const loaded = await settingStore.fetchSettings(accountId)
+  const loaded = await settingStore.fetchSettings(accountId).catch(() => false)
   if (!loaded || requestRevision !== strategyLoadRevision || accountId !== currentAccountId.value)
     return
   syncLocalStrategySettings()
@@ -1448,89 +1448,87 @@ async function confirmDefaultPlanOperation() {
 
       <div class="settings-body panel-fill">
         <!-- 账号管理 -->
-        <div v-if="activeTab === 'account'" class="account-panel page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
-          <div class="account-toolbar panel-titlebar margin-shell"><span class="margin-content">
-            <div class="account-actions">
-              <template v-if="!selectionMode">
-                <BaseButton
-                  class="account-action-btn"
-                  variant="success"
-                  title="为离线账号刷新 Code 并启动"
-                  @click="accountStore.startAllAccounts()"
-                >
-                  <span class="i-carbon-play-filled" />
-                  <span class="account-action-label">全部启动</span>
-                </BaseButton>
-                <BaseButton
-                  class="account-action-btn"
-                  variant="danger"
-                  title="停止运行中的账号"
-                  @click="handleStopAll"
-                >
-                  <span class="i-carbon-stop-filled" />
-                  <span class="account-action-label">全部停止</span>
-                </BaseButton>
-              </template>
-
-              <!-- 多选模式：其余入口隐藏，避免同一批账号有两套语义不同的按钮；
-                   这三个动作不取固定宽度，按文案自己收缩 -->
-              <template v-else>
-                <BaseButton
-                  variant="success"
-                  :loading="bulkRunning && bulkKind === 'start'"
-                  title="刷新 Code 并启动选中的离线账号"
-                  @click="handleBatchStart"
-                >
-                  <span class="i-carbon-play-filled" />
-                  <span class="account-action-label">启动</span>
-                </BaseButton>
-                <BaseButton
-                  variant="danger"
-                  :loading="bulkRunning && bulkKind === 'stop'"
-                  title="停止选中的运行中账号"
-                  @click="handleBatchStop"
-                >
-                  <span class="i-carbon-stop-filled" />
-                  <span class="account-action-label">停止</span>
-                </BaseButton>
-                <BaseButton
-                  variant="danger"
-                  title="清理选中的账号（不管在线状态）"
-                  @click="handleBatchCleanup"
-                >
-                  <span class="i-carbon-trash-can" />
-                  <span class="account-action-label">清理</span>
-                </BaseButton>
-                <span class="account-selection-links">
-                  <button
-                    type="button"
-                    @click="selectAllAccounts"
-                  >
-                    全选
-                  </button>
-                  <button
-                    type="button"
-                    @click="invertSelectedAccounts"
-                  >
-                    反选
-                  </button>
-                </span>
-              </template>
-
+        <SettingsPanel v-if="activeTab === 'account'">
+          <template #default>
+            <template v-if="!selectionMode">
               <BaseButton
-                class="account-selection-toggle panel-multiselect-toggle"
-                :class="{ 'account-selection-toggle--inline': selectionMode }"
-                :variant="selectionMode ? 'primary' : 'secondary'"
-                :aria-pressed="selectionMode"
-                @click="toggleSelectionMode"
+                class="settings-panel__action"
+                variant="success"
+                title="为离线账号刷新 Code 并启动"
+                @click="accountStore.startAllAccounts()"
               >
-                <span class="i-carbon-checkbox-checked" />
-                <span class="panel-multiselect-toggle__label">{{ selectionMode ? '取消' : '多选' }}</span>
+                <span class="i-carbon-play-filled" />
+                <span class="account-action-label">全部启动</span>
               </BaseButton>
-            </div>
-          </span></div>
+              <BaseButton
+                class="settings-panel__action"
+                variant="danger"
+                title="停止运行中的账号"
+                @click="handleStopAll"
+              >
+                <span class="i-carbon-stop-filled" />
+                <span class="account-action-label">全部停止</span>
+              </BaseButton>
+            </template>
 
-          <div class="account-body panel-scroll-body">
+            <!-- 多选模式：其余入口隐藏，避免同一批账号有两套语义不同的按钮；
+                 这三个动作不取固定宽度，按文案自己收缩 -->
+            <template v-else>
+              <BaseButton
+                variant="success"
+                :loading="bulkRunning && bulkKind === 'start'"
+                title="刷新 Code 并启动选中的离线账号"
+                @click="handleBatchStart"
+              >
+                <span class="i-carbon-play-filled" />
+                <span class="account-action-label">启动</span>
+              </BaseButton>
+              <BaseButton
+                variant="danger"
+                :loading="bulkRunning && bulkKind === 'stop'"
+                title="停止选中的运行中账号"
+                @click="handleBatchStop"
+              >
+                <span class="i-carbon-stop-filled" />
+                <span class="account-action-label">停止</span>
+              </BaseButton>
+              <BaseButton
+                variant="danger"
+                title="清理选中的账号（不管在线状态）"
+                @click="handleBatchCleanup"
+              >
+                <span class="i-carbon-trash-can" />
+                <span class="account-action-label">清理</span>
+              </BaseButton>
+              <span class="account-selection-links">
+                <button
+                  type="button"
+                  @click="selectAllAccounts"
+                >
+                  全选
+                </button>
+                <button
+                  type="button"
+                  @click="invertSelectedAccounts"
+                >
+                  反选
+                </button>
+              </span>
+            </template>
+
+            <BaseButton
+              class="account-selection-toggle panel-multiselect-toggle"
+              :class="{ 'account-selection-toggle--inline': selectionMode }"
+              :variant="selectionMode ? 'primary' : 'secondary'"
+              :aria-pressed="selectionMode"
+              @click="toggleSelectionMode"
+            >
+              <span class="i-carbon-checkbox-checked" />
+              <span class="panel-multiselect-toggle__label">{{ selectionMode ? '取消' : '多选' }}</span>
+            </BaseButton>
+          </template>
+
+          <template #body>
             <div v-if="accountsLoading && accounts.length === 0" class="py-8 text-center text-gray-500">
               <span class="i-svg-spinners-90-ring-with-bg mb-2 inline-block text-2xl" />
               <div>加载中...</div>
@@ -1703,13 +1701,14 @@ async function confirmDefaultPlanOperation() {
               @cancel="!clearStoppedLoading && (showClearStoppedConfirm = false)"
               @confirm="confirmClearStopped"
             />
-          </div>
-        </span></div>
+          </template>
+        </SettingsPanel>
 
         <!-- 常规设置 -->
         <div v-else-if="activeTab === 'account-config'" class="space-y-3 panel-fill">
-          <SettingsPanel>
+          <SettingsPanel class="settings-panel--solid">
             <BaseButton
+              class="settings-panel__action"
               variant="secondary"
               :disabled="!currentAccountId || defaultPlanSaving !== ''"
               :loading="defaultPlanSaving === 'set'"
@@ -1719,6 +1718,7 @@ async function confirmDefaultPlanOperation() {
               <span>设为默认方案</span>
             </BaseButton>
             <BaseButton
+              class="settings-panel__action"
               variant="secondary"
               :disabled="!currentAccountId || defaultPlanSaving !== ''"
               :loading="defaultPlanSaving === 'apply'"
@@ -1728,6 +1728,7 @@ async function confirmDefaultPlanOperation() {
               <span>应用默认方案</span>
             </BaseButton>
             <BaseButton
+              class="settings-panel__action"
               variant="secondary"
               :disabled="defaultPlanSaving !== ''"
               :loading="defaultPlanSaving === 'reset'"
@@ -1743,16 +1744,17 @@ async function confirmDefaultPlanOperation() {
                 <p>加载中...</p>
               </div>
 
-              <div v-else-if="!currentAccountId || loadedAccountId !== currentAccountId" class="py-8 text-center text-gray-500">
+              <div v-else-if="!currentAccountId" class="py-8 text-center text-gray-500">
                 <div class="i-carbon-settings mx-auto mb-2 text-3xl text-gray-400" />
-                <p>{{ currentAccountId ? '账号设置加载失败，请切换账号或刷新页面重试' : '请先选择账号' }}</p>
+                <p>请先选择账号</p>
               </div>
+              <OfflineState v-else-if="loadedAccountId !== currentAccountId" :retry="() => loadStrategyData()" />
 
               <AccountFeatureSettings
                 v-else
                 :key="currentAccountId"
                 :account-id="currentAccountId"
-                :connected="currentAccountConnected"
+                :connected="currentAccountConnected && !isOffline"
                 :ranch-animal-options="ranchAnimalOptions"
                 :ranch-animal-options-loading="ranchAnimalOptionsLoading"
                 :ranch-animal-options-error="ranchAnimalOptionsError"
@@ -1780,11 +1782,12 @@ async function confirmDefaultPlanOperation() {
                       </BaseButton>
                     </div>
                     <OfflineState v-if="isOffline" />
+                    <OfflineState v-else-if="seedOptionsError && !seedOptions.length" :retry="() => fetchSeedOptions(currentAccountId)" />
                     <div v-else-if="seedOptionsError" class="flex items-center gap-2 settings-error" role="status">
                       {{ seedOptionsError }}
                       <RefreshButton label="重新读取" @click="fetchSeedOptions(currentAccountId)" />
                     </div>
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="grid grid-cols-2 gap-2" :class="{ '!mt-0': isOffline }">
                       <BaseSelect
                         v-model="localStrategySettings.plantingStrategy"
                         label="第一优先策略"
@@ -1920,44 +1923,8 @@ async function confirmDefaultPlanOperation() {
 </template>
 
 <style scoped>
-/* 账号工具栏与个人页农场工具栏使用同一套尺寸：按钮保持默认 medium，行内间距 8px，
-   窄屏时横向滚动而不是把按钮压小。 */
-/* 标题栏格式走全局 .panel-titlebar（出血/留白/分隔线/圆角/底色已对齐）。 */
-.account-actions {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  align-items: center;
-  justify-content: flex-start;
-  flex-wrap: nowrap;
-  gap: 8px;
-  max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-.account-actions :deep(.n-button) {
-  flex: 0 0 auto;
-  width: auto;
-}
-
-.account-actions :deep(.n-button__content) {
-  gap: 4px;
-  white-space: nowrap;
-}
-
 .account-action-label {
   white-space: nowrap;
-}
-
-/* 主按钮统一宽度，对齐“个人”栏“一键打理”（naive medium 0 14px 内边距 + 18px 图标 + 4 字文案），文案靠左 */
-.account-action-btn {
-  min-width: 105px;
-  justify-content: flex-start;
-}
-
-.account-action-btn :deep(.n-button__content) {
-  justify-content: flex-start;
 }
 
 /* 多选态由“全选/反选”接手 auto margin，取消按钮紧跟其后。 */
@@ -2039,24 +2006,6 @@ async function confirmDefaultPlanOperation() {
 
 /* 卡片宽度不写死：每列最小 240px，剩余宽度平均分给各列，
    浏览器变宽时自动多排一列并占满整行，不会在右侧留一条空档。 */
-.account-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-settings-space);
-  --inset-top: var(--ui-settings-space);
-  --inset-right: var(--ui-settings-space);
-  --inset-bottom: var(--ui-settings-space);
-  --inset-left: var(--ui-settings-space);
-}
-
-.account-panel > .margin-content > .account-toolbar {
-  margin-inline: calc(-1 * var(--ui-settings-space));
-  --inset-top: var(--ui-settings-space);
-  --inset-right: var(--ui-settings-space);
-  --inset-bottom: var(--ui-settings-space);
-  --inset-left: var(--ui-settings-space);
-}
-
 .account-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));

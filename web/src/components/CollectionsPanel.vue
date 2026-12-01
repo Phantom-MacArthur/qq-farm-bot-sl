@@ -13,15 +13,16 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { vLazySrc } from '@/directives/lazy-src'
 import { useAccountStore } from '@/stores/account'
 import { useCollectionsStore } from '@/stores/collections'
 import { useToastStore } from '@/stores/toast'
 
 const { currentAccountId } = storeToRefs(useAccountStore())
-const presence = useAccountPresence()
-const isOffline = computed(() => presence.value === 'offline')
+const presence = useAccountPanelPresence()
+const firstReadFailed = computed(() => !!error.value && !data.value)
+const isOffline = computed(() => presence.value === 'offline' || presence.value === 'none' || firstReadFailed.value)
 const isConnected = computed(() => presence.value === 'online')
 const store = useCollectionsStore()
 const { data, loading, error, pending } = storeToRefs(store)
@@ -130,48 +131,42 @@ onBeforeUnmount(() => store.reset())
 
 <template>
   <div class="book-page panel-fill">
-    <EmptyState v-if="!currentAccountId" title="请先选择账号" description="在左侧选择账号后查看藏品" icon="i-carbon-user-avatar" />
-    <OfflineState v-else-if="isOffline" />
-    <div v-else-if="presence === 'unknown' || (loading && !data)" class="book-loading" role="status" aria-label="正在读取藏品">
+    <div v-if="!isOffline && (presence === 'unknown' || (loading && !data))" class="book-loading" role="status" aria-label="正在读取藏品">
       <span class="i-svg-spinners-90-ring-with-bg" />
     </div>
-    <EmptyState v-else-if="error" title="藏品读取失败" :description="error" tone="error" icon="i-carbon-warning-alt">
-      <NButton secondary :loading="loading" @click="refresh">
-        重新读取
-      </NButton>
-    </EmptyState>
-    <template v-else-if="data">
-      <BookToolbar v-model:filter="status" v-model:query="search" :filters="statusFilters" label="藏品筛选" placeholder="输入名称搜索">
+    <template v-else-if="isOffline || data">
+      <BookToolbar v-model:filter="status" v-model:query="search" :filters="statusFilters" label="藏品筛选" placeholder="输入名称搜索" :disabled="isOffline">
         <template #overview>
           <BookOverview
             embedded
             title="蓝晶藏品"
             icon="i-carbon-trophy"
-            :badge-value="data.activatedCount"
-            badge-label="已激活"
-            :caption="`共 ${data.totalCount} 款 · 总评分 ${data.score.toLocaleString()}`"
-            :progress-text="data.nextRewardScore === null ? '' : `${data.score.toLocaleString()} / ${data.nextRewardScore.toLocaleString()}`"
-            :percent="progress"
-            :hint="data.nextRewardScore === null ? '评分奖励已全部领取' : '距下一档评分奖励'"
+            :badge-value="isOffline ? 0 : data?.activatedCount ?? 0"
+            :badge-label="isOffline ? '等级' : '已激活'"
+            :caption="isOffline ? '总评分 0' : `共 ${data?.totalCount} 款 · 总评分 ${data?.score.toLocaleString()}`"
+            :progress-text="isOffline ? '经验 0' : data?.nextRewardScore == null ? '' : `${data.score.toLocaleString()} / ${data.nextRewardScore.toLocaleString()}`"
+            :percent="isOffline ? 0 : progress"
+            :hint="isOffline ? '' : data?.nextRewardScore === null ? '评分奖励已全部领取' : '距下一档评分奖励'"
           >
             <template #actions>
-              <NButton secondary @click="rewardsOpen = true">
+              <NButton secondary :disabled="isOffline" @click="rewardsOpen = true">
                 评分奖励
               </NButton>
             </template>
-            <template v-if="data.currentBuffs.length">
+            <template v-if="!isOffline && data?.currentBuffs.length">
               <span class="book-chip-label">当前加成</span>
               <span v-for="buff in data.currentBuffs" :key="buff.id" class="book-chip">{{ buff.description }}</span>
             </template>
           </BookOverview>
         </template>
-        <BaseSelect v-model="seriesId" :options="seriesOptions" fit-width aria-label="藏品系列" />
+        <BaseSelect v-model="seriesId" :options="seriesOptions" fit-width aria-label="藏品系列" :disabled="isOffline" />
         <template #actions>
-          <RefreshButton :loading="loading" :disabled="loading || !!pending" @click="refresh" />
+          <RefreshButton :loading="loading" :disabled="loading || !!pending || isOffline" @click="refresh" />
         </template>
         <!-- 所有藏品平铺在标题栏同一张卡片里，不再按系列分组；稀有度色标挂在各自的卡片上 -->
         <template #body>
-          <div v-if="visibleItems.length" class="book-grid">
+          <OfflineState v-if="isOffline" :retry="firstReadFailed && isConnected ? refresh : undefined" />
+          <div v-else-if="visibleItems.length" class="book-grid">
             <BookTile
               v-for="{ item, accent } in visibleItems"
               :key="item.id"

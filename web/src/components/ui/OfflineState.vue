@@ -1,12 +1,33 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { usePanelUnavailable } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import RefreshButton from './RefreshButton.vue'
 
-defineProps<{
+const props = defineProps<{
   title?: string
+  disableReload?: boolean
+  retry?: () => unknown
 }>()
 
 const accountStore = useAccountStore()
+const unavailable = usePanelUnavailable()
+const retrying = ref(false)
+
+async function reload() {
+  if (retrying.value || unavailable.value || props.disableReload)
+    return
+  if (!props.retry)
+    return accountStore.reloadCurrentAccount()
+
+  retrying.value = true
+  try {
+    await props.retry()
+  }
+  finally {
+    retrying.value = false
+  }
+}
 </script>
 
 <template>
@@ -18,9 +39,9 @@ const accountStore = useAccountStore()
     <slot name="action">
       <RefreshButton
         label="重新加载账号信息"
-        :loading="accountStore.bulkKind === 'start'"
-        :disabled="accountStore.bulkRunning || !accountStore.currentAccountId"
-        @click="accountStore.reloadCurrentAccount()"
+        :loading="retrying || accountStore.bulkKind === 'start'"
+        :disabled="disableReload || unavailable || retrying || accountStore.bulkRunning || !accountStore.currentAccountId"
+        @click="reload"
       />
     </slot>
   </div>

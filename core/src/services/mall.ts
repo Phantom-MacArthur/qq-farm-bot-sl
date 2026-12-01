@@ -536,6 +536,7 @@ async function checkAndBuyFertilizerBoth(options: any, propagateErrors: boolean 
 const COUPON_GIFT_GOODS_ID: number = 1061;
 const COUPON_CURRENCY_ID: number = 1002; // 点券
 const COUPON_GIFT_CHECK_INTERVAL_MS: number = 10 * 60 * 1000;
+const COUPON_GIFT_ACTION = 'mall_coupon_gift_buy';
 
 function parseMallPriceInfo(raw: any): { currencyId: number; price: number } {
     if (raw == null) return { currencyId: 0, price: 0 };
@@ -556,18 +557,23 @@ function parseMallLimitInfo(raw: any): { limitType: number; limitCount: number; 
     };
 }
 
-// 仅接受在售、点券计价、有限购余量且促销未结束的点券礼包；余额不足时返回 0。
-function getCouponGiftPurchase(goods: any, balance: number, nowMs: number = Date.now()): number {
-    if (Number(goods?.goods_id) !== COUPON_GIFT_GOODS_ID || goods?.is_available !== true) return 0;
+function isCouponGift(goods: any): boolean {
+    if (Number(goods?.goods_id) !== COUPON_GIFT_GOODS_ID) return false;
     const price = parseMallPriceInfo(goods.price);
-    if (price.currencyId !== COUPON_CURRENCY_ID || price.price <= 0) return 0;
+    return price.currencyId === COUPON_CURRENCY_ID && price.price > 0;
+}
+
+// 仅接受在售且有限购余量的点券礼包；余额不足时返回 0。
+function getCouponGiftPurchase(goods: any, balance: number, nowMs: number = Date.now()): number {
+    if (!isCouponGift(goods) || goods.is_available !== true) return 0;
     const limit = parseMallLimitInfo(goods.purchase_limit);
     if (limit.limitCount <= 0) return 0;
+    const promoStart = toNum(goods.promotion_start_time);
     const promoEnd = toNum(goods.promotion_end_time);
-    if (promoEnd > 0 && promoEnd * 1000 <= nowMs) return 0;
+    if (promoStart * 1000 > nowMs || (promoEnd > 0 && promoEnd * 1000 <= nowMs)) return 0;
     const remaining = Math.max(0, limit.limitCount - limit.boughtNum);
     if (remaining <= 0) return 0;
-    return Number(balance) >= remaining * price.price ? remaining : 0;
+    return Number(balance) >= remaining * parseMallPriceInfo(goods.price).price ? remaining : 0;
 }
 
 function getCouponGiftBalance(state: any): number {
@@ -575,30 +581,42 @@ function getCouponGiftBalance(state: any): number {
 }
 
 function createCouponGiftBuyer(deps: any): (force?: boolean) => Promise<number> {
-    const { getBalance, getGoods, purchase, report, now = Date.now } = deps;
+    const { getBalance, getGoods, purchase, report, now = Date.now,
+        completion = { beginDailyCheck, isDailyComplete, recordDailyMark } } = deps;
     const isEnabled: () => any = deps.getAutomation || (() => getAutomation() || {});
     let busy = false;
     let lastCheck = -Infinity;
     return async function autoBuyCouponGifts(force: boolean = false): Promise<number> {
-        if (busy || isEnabled().mall_coupon_gift_buy !== true || (!force && now() - lastCheck < COUPON_GIFT_CHECK_INTERVAL_MS)) return 0;
+        if (busy || isEnabled()[COUPON_GIFT_ACTION] !== true || completion.isDailyComplete(COUPON_GIFT_ACTION)
+            || (!force && now() - lastCheck < COUPON_GIFT_CHECK_INTERVAL_MS)) return 0;
         busy = true;
         lastCheck = now();
         let bought = 0;
         try {
+            const check = completion.beginDailyCheck(COUPON_GIFT_ACTION);
             const goods = await getGoods();
             let balance = getBalance();
             for (const item of goods || []) {
-                if (isEnabled().mall_coupon_gift_buy !== true) break;
+                if (isEnabled()[COUPON_GIFT_ACTION] !== true) break;
+                if (isCouponGift(item) && dailyPurchaseExhausted(item.purchase_limit)) {
+                    completion.recordDailyMark(check, 'completed');
+                    break;
+                }
                 const count = getCouponGiftPurchase(item, balance, now());
                 if (!count) {
                     const required = getCouponGiftPurchase(item, Number.MAX_SAFE_INTEGER, now());
                     if (required > 0) report(`点券礼包购买已跳过：需要 ${parseMallPriceInfo(item.price).price * required} 点券，当前 ${balance}`, 'skip');
                     continue;
                 }
-                await purchase(Number(item.goods_id), count);
+                const receipt = await purchase(Number(item.goods_id), count);
+                const exhausted = receipt?.purchase_limit
+                    ? dailyPurchaseExhausted(receipt.purchase_limit)
+                    : dailyPurchaseExhausted(item.purchase_limit, count);
+                if (exhausted) completion.recordDailyMark(check, 'completed');
                 balance -= parseMallPriceInfo(item.price).price * count;
                 bought += count;
                 report(`自动购买点券限时礼包：${item.name} x${count}`, 'success');
+                if (exhausted) break;
             }
         } catch (error: any) {
             report(`自动购买点券限时礼包失败：${error.message}`, 'error');

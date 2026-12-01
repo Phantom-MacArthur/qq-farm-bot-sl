@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 const farm_activity_events_1 = require("./farm-activity-events");
+const farm_illustrated_claim_1 = require("./farm-illustrated-claim");
 const { getItemById, getItemImageById } = require('../config/gameConfig');
 const fs = require('node:fs');
 const { getResourcePath } = require('../config/runtime-paths');
@@ -17,6 +18,7 @@ const buffs = JSON.parse(fs.readFileSync(getResourcePath('gameConfig', 'BuffCfg.
 const mutants = JSON.parse(fs.readFileSync(getResourcePath('gameConfig', 'MutantEffect.json'), 'utf8'));
 const probabilities = config('MutantPublicity');
 const CATEGORY = 1;
+const SERVICE = 'gamepb.collectionpb.CollectionService';
 const DISPLAY_SLOT = 1;
 const categoryRewards = rewardConfig.filter((row) => Number(row.category) === CATEGORY)
     .sort((a, b) => a.score - b.score);
@@ -128,7 +130,7 @@ async function readCollectionsReply() {
     const { sendMsgAsync } = require('../utils/network');
     const { types } = require('../utils/proto');
     const body = types.GetCollectionsRequest.encode({ categories: [CATEGORY] }).finish();
-    const reply = await sendMsgAsync('gamepb.collectionpb.CollectionService', 'GetCollections', body);
+    const reply = await sendMsgAsync(SERVICE, 'GetCollections', body);
     return types.GetCollectionsReply.decode(reply.body);
 }
 function getCollectionsSnapshot(options = {}) {
@@ -198,12 +200,12 @@ async function prepareCollectionUpgrade(input) {
     return { raw, snapshot, item, balances, costs: item.nextStarCosts.map((cost) => ({ resourceKey: `item:${cost.itemId}`, amount: cost.count })),
         expected: { starLevel: level, costs: item.nextStarCosts.map((cost) => ({ itemId: cost.itemId, count: cost.count })) } };
 }
-async function sendCollectionMutation(method, input, beforeSend) {
+async function sendCollectionMutation(method, input, options) {
     const { types } = require('../utils/proto');
     const { sendMsgAsync } = require('../utils/network');
     pendingSnapshot = null;
     const body = types[`${method}Request`].encode(input).finish();
-    const reply = await sendMsgAsync('gamepb.collectionpb.CollectionService', method, body, beforeSend && { beforeSend });
+    const reply = await sendMsgAsync(SERVICE, method, body, options);
     return types[`${method}Reply`].decode(reply.body);
 }
 function unconfirmed() {
@@ -245,15 +247,25 @@ async function claimCollectionRewards(automation) {
             return null;
         const raw = await readCollectionsReply();
         const detail = (raw.details || []).find((detail) => detail.category === CATEGORY);
-        const eligible = detail && categoryRewards.filter((row) => row.score <= detail.current_score && row.score > detail.claimed_reward_score).at(-1);
-        if (!eligible)
-            return automation ? null : { snapshot: normalizeCollections(raw), skipped: true };
-        const reply = await sendCollectionMutation('ClaimCollectionReward', { category: CATEGORY }, automation && (() => automation.canContinue() ? null : new Error('藏品图鉴奖励自动领取已暂停')));
-        if (reply.current_score < detail.current_score || reply.claimed_reward_score < eligible.score || reply.claimed_reward_score > reply.current_score)
-            unconfirmed();
-        const result = { claimedScores: reply.claimed_scores, rewards: (reply.total_rewards || []).map((item) => ({ id: Number(item.id), name: getItemById(Number(item.id))?.name || `物品${item.id}`, count: quantity(item.count) })) };
-        if (automation)
-            return result;
+        const eligible = detail ? categoryRewards.filter((row) => row.score <= detail.current_score && row.score > detail.claimed_reward_score)
+            .map((row) => Number(row.score)) : [];
+        const method = 'ClaimCollectionReward';
+        const submit = async (options) => {
+            const reply = await sendCollectionMutation(method, { category: CATEGORY }, options);
+            if (reply.current_score < detail.current_score || reply.claimed_reward_score < eligible.at(-1) || reply.claimed_reward_score > reply.current_score)
+                unconfirmed();
+            const value = { claimedScores: reply.claimed_scores, rewards: (reply.total_rewards || []).map((item) => ({ id: Number(item.id), name: getItemById(Number(item.id))?.name || `物品${item.id}`, count: quantity(item.count) })) };
+            return { value, claimed: eligible.filter((score) => score <= reply.claimed_reward_score), reply };
+        };
+        if (automation) {
+            if (!detail || detail.claimed_reward_score > detail.current_score)
+                return null;
+            const claimed = categoryRewards.filter((row) => row.score <= detail.claimed_reward_score).map((row) => Number(row.score));
+            return (0, farm_illustrated_claim_1.submitAutomaticIllustratedClaim)(automation, 3, { eligible, claimed }, { service: SERVICE, method }, submit);
+        }
+        if (!eligible.length)
+            return { snapshot: normalizeCollections(raw), skipped: true };
+        const { value: result, reply } = await submit();
         (0, farm_activity_events_1.emitFarmReward)('藏品图鉴奖励', result.rewards);
         Object.assign(detail, { current_score: reply.current_score, claimed_reward_score: reply.claimed_reward_score });
         return { ...result, snapshot: normalizeCollections(raw) };

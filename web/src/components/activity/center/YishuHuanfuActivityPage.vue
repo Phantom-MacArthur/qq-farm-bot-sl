@@ -16,7 +16,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountOffline } from '@/composables/useReconnectRefresh'
+import { useAccountOffline, usePanelUnavailable } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useActivityCenterStore, type YishuHuanfuFriendShopDto } from '@/stores/activity-center'
 import { useSettingStore } from '@/stores/setting'
@@ -31,6 +31,7 @@ const accountStore = useAccountStore()
 const activityStore = useActivityCenterStore()
 const settingsStore = useSettingStore()
 const offline = useAccountOffline()
+const panelUnavailable = usePanelUnavailable()
 const { currentAccountId } = storeToRefs(accountStore)
 const quoteMode = computed(() => {
   if (settingsStore.loadedAccountId !== currentAccountId.value)
@@ -65,10 +66,14 @@ const dayEndSeconds = computed(() => {
   return 86400 - now % 86400
 })
 const settlementCountdown = computed(() => `${Math.floor(dayEndSeconds.value / 3600)} 小时 ${Math.floor(dayEndSeconds.value % 3600 / 60)} 分钟`)
-const currentActivity = computed(() => offline.value ? null : yishuHuanfu.value)
+const currentActivity = computed(() => offline.value || panelUnavailable.value ? null : yishuHuanfu.value)
 const ownPrice = computed(() => Number(currentActivity.value?.shop.estimatedPrice || 0))
 const stock = computed(() => Number(currentActivity.value?.sweetPotatoBalance || 0))
 const history = ref<YishuHistory | null>(null)
+const historyReadFailed = ref(false)
+const firstReadFailed = computed(() => tab.value === 'records'
+  ? historyReadFailed.value && !history.value
+  : !!error.value && !yishuHuanfu.value)
 const selectedDay = ref('')
 const historyBusy = ref(false)
 let historyVersion = 0
@@ -105,9 +110,11 @@ const bestShop = computed(() => [...compareShops.value].filter(isYishuSaleTarget
 )[0])
 async function loadHistory(day = selectedDay.value) {
   const id = accountId()
-  if (!id)
+  if (!id || panelUnavailable.value)
     return
   const version = ++historyVersion
+  if (historyReadFailed.value && !history.value)
+    localMessage.value = ''
   historyBusy.value = true
   try {
     const { data } = await api.get('/api/activity-center/yishuhuanfu/history', {
@@ -118,9 +125,12 @@ async function loadHistory(day = selectedDay.value) {
     if (!data?.ok)
       throw new Error(getApiErrorMessage(data, '读取活动历史失败'))
     history.value = data.data
+    historyReadFailed.value = false
   } catch (cause) {
-    if (version === historyVersion)
+    if (version === historyVersion) {
+      historyReadFailed.value = true
       localMessage.value = getApiErrorMessage(cause, '读取活动历史失败')
+    }
   } finally {
     if (version === historyVersion)
       historyBusy.value = false
@@ -194,7 +204,7 @@ function accountId() {
 const refreshing = ref(false)
 async function refreshActivity() {
   const id = accountId()
-  if (!id || refreshing.value)
+  if (!id || panelUnavailable.value || refreshing.value)
     return
   if (tab.value === 'records' || offline.value)
     return loadHistory()
@@ -219,14 +229,14 @@ async function refreshActivity() {
 // 兑换目录（cmd 97）和本人铺子额度（cmd 92）都不在快照里，进页面各拉一次。
 function loadCatalog() {
   const id = accountId()
-  if (!id || offline.value || !yishuHuanfu.value || yishuHuanfu.value.catalogLoaded)
+  if (!id || panelUnavailable.value || offline.value || !yishuHuanfu.value || yishuHuanfu.value.catalogLoaded)
     return
   activityStore.loadYishuHuanfuCatalog(id)
 }
 
 function loadShopQuota() {
   const id = accountId()
-  if (!id || offline.value || !yishuHuanfu.value || yishuHuanfu.value.shop.quota !== null
+  if (!id || panelUnavailable.value || offline.value || !yishuHuanfu.value || yishuHuanfu.value.shop.quota !== null
     || !['scan', 'auto'].includes(quoteMode.value ?? ''))
     return
   activityStore.loadYishuHuanfuShop(id)
@@ -383,6 +393,7 @@ watch(currentAccountId, () => {
   historyVersion++
   saleRevision++
   history.value = null
+  historyReadFailed.value = false
   sale.value = null
   saleBusy.value = false
   settingsOpen.value = false
@@ -399,6 +410,21 @@ watch(tab, (next) => {
   contentScroll.value?.scrollTo({ top: 0 })
   if (next === 'records')
     void loadHistory()
+})
+
+watch(panelUnavailable, (unavailable) => {
+  if (!unavailable) {
+    void refreshActivity()
+    return
+  }
+  historyVersion++
+  historyBusy.value = false
+  rulesOpen.value = false
+  settingsOpen.value = false
+  saleRevision++
+  sale.value = null
+  saleBusy.value = false
+  localMessage.value = ''
 })
 
 const canReadQuotes = computed(() => !!currentAccountId.value && !!currentActivity.value?.active)
@@ -441,20 +467,20 @@ onBeforeUnmount(() => {
             <template #icon><span class="i-carbon-information" /></template>
             活动说明
           </NButton>
-          <BaseButton variant="secondary" :disabled="!currentAccountId" :loading="settingsBusy" @click="openAutomationSettings">
+          <BaseButton variant="secondary" :disabled="!currentAccountId || panelUnavailable" :loading="settingsBusy" @click="openAutomationSettings">
             <template #icon><span class="i-carbon-settings-adjust" /></template>
             自动化设置
           </BaseButton>
           <RefreshButton
             :title="tab === 'records' ? '刷新活动日志' : '刷新活动数据'"
             :loading="refreshing || (tab === 'records' && historyBusy)"
-            :disabled="loading || refreshing || !currentAccountId || (tab === 'records' ? historyBusy : offline)"
+            :disabled="loading || refreshing || !currentAccountId || panelUnavailable || (tab === 'records' ? historyBusy : offline)"
             @click="refreshActivity"
           />
         </div>
       </div></header>
 
-      <section v-if="currentActivity" class="yshf-wallet margin-shell" aria-label="活动背包">
+      <section v-if="currentAccountId && currentActivity && !firstReadFailed" class="yshf-wallet margin-shell" aria-label="活动背包">
         <div class="margin-content">
           <div class="yshf-wallet__item" role="group" aria-label="福气币" title="福气币">
             <img v-if="currentActivity.luckCoin.image" :src="currentActivity.luckCoin.image" alt="">
@@ -481,14 +507,15 @@ onBeforeUnmount(() => {
       <div ref="contentScroll" class="panel-scroll-body">
         <div class="yshf-content">
           <div
-            v-if="localMessage || (!offline && (error || actionError || notice))"
+            v-if="!firstReadFailed && !panelUnavailable && (localMessage || (!offline && (error || actionError || notice)))"
             class="yshf-view__message"
             :class="{ success: notice && !error && !actionError }"
             role="status"
           >
             <span>{{ localMessage || actionError || error || notice }}</span>
           </div>
-          <EmptyState v-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
+          <OfflineState v-if="firstReadFailed && currentAccountId" :retry="offline ? undefined : refreshActivity" />
+          <EmptyState v-else-if="!currentAccountId || panelUnavailable" bare title="请先选择账号" icon="i-carbon-user-avatar" />
           <OfflineState v-else-if="offline && tab !== 'records'" />
           <div v-else-if="loading && !currentActivity && tab !== 'records'" class="yshf-loading" role="status" aria-label="正在读取活动">
             <span class="i-svg-spinners-90-ring-with-bg" aria-hidden="true" />
@@ -561,7 +588,7 @@ onBeforeUnmount(() => {
       </div>
     </div></section>
 
-    <ActivityRulesDialog :open="rulesOpen" :rules="currentActivity?.rules" title="以薯换福 · 活动说明" @close="rulesOpen = false" />
+    <ActivityRulesDialog :open="rulesOpen" :rules="currentActivity?.rules" title="以薯换福 · 活动说明" compact @close="rulesOpen = false" />
     <NModal :show="settingsOpen" :mask-closable="!settingsBusy" @update:show="!$event && !settingsBusy && (settingsOpen = false)">
       <div class="settings-dialog yshf-settings" role="dialog" aria-modal="true" aria-labelledby="yshf-settings-title">
         <header class="settings-dialog__header">

@@ -68,3 +68,19 @@ test('pending is distinct from confirmed and an old request cannot mark the next
     assert.equal(ledger.getDailyCompletionSnapshot().activity.yishu_share.dateKey, '2026-11-29');
     assert.equal(ledger.isDailyComplete('yishu_share'), false);
 });
+
+test('hourly checks survive reload and midnight without sharing time between accounts', (t) => {
+    const { load, env, clock } = setup(t);
+    const at = Date.now() - 1000;
+    const ledger = load();
+    ledger.recordRewardCheck('farm', at);
+    ledger.recordDailyMark(ledger.beginDailyCheck('farm_task'), 'completed');
+    clock.ms = clock.nowMs = clock.nowMs + 2000;
+
+    const restarted = load();
+    assert.equal(restarted.getLastRewardCheckAt('farm'), at);
+    assert.equal(restarted.getLastRewardCheckAt('friend_applications'), 0);
+    assert.equal(restarted.isDailyComplete('farm_task'), false);
+    env.FARM_ACCOUNT_ID = 'account-B';
+    assert.equal(restarted.getLastRewardCheckAt('farm'), 0);
+});

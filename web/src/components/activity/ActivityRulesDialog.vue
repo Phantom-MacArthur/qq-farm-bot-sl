@@ -8,6 +8,7 @@ withDefaults(defineProps<{
   rules?: ActivityRulesDto | null
   title?: string
   closeLabel?: string
+  compact?: boolean
 }>(), {
   rules: null,
   title: '',
@@ -28,19 +29,22 @@ function handleShowChange(show: boolean) {
     :mask-closable="true"
     :close-on-esc="true"
     :auto-focus="false"
+    :theme-overrides="compact ? { peers: { Scrollbar: { width: '0px', height: '0px' } } } : undefined"
     @update:show="handleShowChange"
   >
     <NCard
       class="activity-rules-dialog"
+      :class="{ 'activity-rules-dialog--compact': compact }"
       role="dialog"
       aria-modal="true"
       :bordered="false"
+      :theme-overrides="compact ? { paddingMedium: '12px' } : undefined"
       :title="title || rules?.title || '活动说明'"
       :closable="true"
       :aria-label="closeLabel"
       @close="emit('close')"
     >
-      <div class="activity-rules-paper dialog-scroll">
+      <div class="activity-rules-paper" :class="{ 'activity-rules-paper--scroll dialog-scroll': !compact }">
         <slot name="guide" />
         <slot>
           <div v-if="rules?.paragraphs.length" class="activity-rules-copy">
@@ -62,7 +66,13 @@ function handleShowChange(show: boolean) {
   width: min(520px, calc(100vw - 32px));
 }
 
-.activity-rules-paper {
+.activity-rules-dialog--compact {
+  width: min(520px, calc(100vw - 24px));
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+
+.activity-rules-paper--scroll {
   max-height: min(68vh, 560px);
   overflow-y: auto;
 }
@@ -80,6 +90,10 @@ function handleShowChange(show: boolean) {
 
 .activity-rules-copy p:first-child {
   font-weight: var(--fw-600);
+}
+
+.activity-rules-dialog--compact .activity-rules-copy p:last-child {
+  margin-bottom: 0;
 }
 
 .activity-rules-empty {

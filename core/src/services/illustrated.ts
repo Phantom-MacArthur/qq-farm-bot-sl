@@ -1,4 +1,5 @@
 import { emitFarmReward } from './farm-activity-events';
+import { submitAutomaticIllustratedClaim, type AutomaticIllustratedClaim, type IllustratedClaimSendOptions } from './farm-illustrated-claim';
 export {};
 
 const {
@@ -160,23 +161,27 @@ function getIllustratedSnapshot(): Promise<any> {
 }
 
 let claimTail: Promise<any> = Promise.resolve();
-function claimIllustratedRewards(type: number, automation?: { canContinue: () => boolean }) {
+function claimIllustratedRewards(type: number, automation?: AutomaticIllustratedClaim) {
     const request = claimTail.then(async () => {
         if (type !== 1 && type !== 2) throw new Error('图鉴类型无效');
         if (automation && !automation.canContinue()) return null;
-        const levels = await getIllustratedLevels(type);
-        if (!(levels.level_list || []).some((v: any) => v.can_claim && !v.claimed)) {
-            if (automation) return null;
-            throw new Error('暂无可领取奖励');
-        }
+        const { level_list: levels = [] } = await getIllustratedLevels(type);
+        const eligible = levels.filter((level: any) => level.can_claim && !level.claimed).map((level: any) => toNum(level.level));
         const body = types.ClaimAllRewardsV2Request.encode({ type }).finish();
-        const reply = await sendMsgAsync(SERVICE, 'ClaimAllRewardsV2', body, automation && {
-            beforeSend: () => automation.canContinue() ? null : new Error('图鉴奖励自动领取已暂停'),
-        });
-        const decoded = types.ClaimAllRewardsV2Reply.decode(reply.body);
-        if (!decoded.claimed_level_ids?.length) throw new Error('领取结果未确认，请刷新图鉴后查看');
-        const result = { rewards: (decoded.total_rewards || []).map(rewardDto).filter(Boolean), claimedLevels: decoded.claimed_level_ids };
-        if (automation) return result;
+        const method = 'ClaimAllRewardsV2';
+        const submit = async (options?: IllustratedClaimSendOptions) => {
+            const reply = await sendMsgAsync(SERVICE, method, body, options);
+            const decoded = types.ClaimAllRewardsV2Reply.decode(reply.body);
+            if (!decoded.claimed_level_ids?.length) throw new Error('领取结果未确认，请刷新图鉴后查看');
+            const value = { rewards: (decoded.total_rewards || []).map(rewardDto).filter(Boolean), claimedLevels: decoded.claimed_level_ids };
+            return { value, claimed: decoded.claimed_level_ids.map(toNum) as number[] };
+        };
+        if (automation) {
+            const claimed = levels.filter((level: any) => level.claimed).map((level: any) => toNum(level.level));
+            return submitAutomaticIllustratedClaim(automation, type, { eligible, claimed }, { service: SERVICE, method }, submit);
+        }
+        if (!eligible.length) throw new Error('暂无可领取奖励');
+        const { value: result } = await submit();
         emitFarmReward(type === 1 ? '作物图鉴奖励' : '超变图鉴奖励', result.rewards);
         if (pendingSnapshot) await pendingSnapshot.catch(() => {});
         try { return { ...result, snapshot: await getIllustratedSnapshot() }; }

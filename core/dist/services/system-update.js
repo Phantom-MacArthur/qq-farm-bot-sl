@@ -10,6 +10,11 @@ const { writeJsonFileAtomic } = require('./json-db');
 const { UPDATE_SETTINGS_FILENAME, readBackupEnabled } = require('./release-compat');
 const releaseManager = require('./release-manager');
 const { inspectInstallation, installStamp, targetFingerprints, runningComponents, compareComponents, hostMaintenanceMessage } = require('./update-plan');
+const buildOutputPaths = ['core/client.js', 'core/dist', 'web/dist', 'packages/session-contract/dist'];
+const gitHistoryPageSize = 30;
+// Use the fork owner's author identity on deployments without a Git user configured.
+const defaultGitHistoryAuthorEmail = '2015301500007@whu.edu.cn';
+const fullGitCommitRe = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 function createUpdateError(message, statusCode = 400, code = 'SYSTEM_UPDATE_ERROR') {
     return Object.assign(new Error(message), { statusCode, code });
 }
@@ -61,6 +66,7 @@ function createSystemUpdateService(options = {}) {
     const now = options.now || Date.now;
     const execGit = options.execGit || defaultExecGit;
     const spawnRunner = options.spawnRunner || spawn;
+    const gitHistoryAuthorEmail = options.gitHistoryAuthorEmail ?? defaultGitHistoryAuthorEmail;
     let lastCheckedAt = null;
     let lastCheckError = '';
     let lastPulledAt = null;
@@ -248,17 +254,22 @@ function createSystemUpdateService(options = {}) {
             }
         }
         // Some deployments track account data and settings that the running service writes back to disk.
-        const dirtyRaw = await execGit(repoRoot, [
-            'status', '--porcelain', '--untracked-files=no', '--',
+        const statusArgs = [
+            'status', '--porcelain=v1', '--untracked-files=no', '--',
             ':(top,exclude,literal)core/data/accounts.json',
             ':(top,exclude,literal)core/data/account-configs',
             ':(top,exclude,literal)core/data/store.json',
-        ]);
-        const dirtyFiles = dirtyRaw
-            .split(/\r?\n/)
-            .map(line => line.trimEnd())
-            .filter(Boolean)
-            .slice(0, 50);
+        ];
+        const statusLines = (raw) => raw.split(/\r?\n/).map(line => line.trimEnd()).filter(Boolean);
+        const dirtyFiles = statusLines(await execGit(repoRoot, statusArgs));
+        let applyDirtyFiles = dirtyFiles;
+        // Unstaged build outputs can be regenerated after their local contents are saved before a pull.
+        if (dirtyFiles.length && dirtyFiles.every(line => /^ [MD] /.test(line))) {
+            applyDirtyFiles = statusLines(await execGit(repoRoot, [
+                ...statusArgs,
+                ...buildOutputPaths.map(file => `:(top,exclude,literal)${file}`),
+            ]));
+        }
         let aheadCount = 0;
         let behindCount = 0;
         let incomingCommits = [];
@@ -301,7 +312,8 @@ function createSystemUpdateService(options = {}) {
             remoteBranch,
             aheadCount,
             behindCount,
-            dirtyFiles,
+            dirtyFiles: dirtyFiles.slice(0, 50),
+            applyDirtyFiles: applyDirtyFiles.slice(0, 50),
             incomingCommits,
         };
     };
@@ -309,11 +321,11 @@ function createSystemUpdateService(options = {}) {
         if (repo.detached || !repo.upstream || !repo.remote || !repo.remoteBranch) {
             throw createUpdateError('当前分支未关联远程跟踪分支，或处于游离 HEAD 状态', 400, 'NO_UPSTREAM');
         }
-        if (repo.dirtyFiles.length > 0) {
-            throw createUpdateError(`工作区存在未提交的本地修改（${repo.dirtyFiles[0]}），已阻止自动拉取`, 409, 'DIRTY_WORKTREE');
+        if (repo.applyDirtyFiles.length > 0) {
+            throw createUpdateError(`工作区存在未提交的本地修改（${repo.applyDirtyFiles[0]}）`, 409, 'DIRTY_WORKTREE');
         }
         if (repo.aheadCount > 0) {
-            throw createUpdateError('当前分支包含未推送的本地提交，无法执行快进拉取（--ff-only）', 409, 'BRANCH_DIVERGED');
+            throw createUpdateError('当前分支包含未推送的本地提交', 409, 'BRANCH_DIVERGED');
         }
     };
     const getReleasesDirForEnv = (envInfo) => {
@@ -364,6 +376,7 @@ function createSystemUpdateService(options = {}) {
                 behindCount: 0,
                 aheadCount: 0,
                 dirtyFiles: [],
+                applyDirtyFiles: [],
                 incomingCommits: [],
                 canCheck: false,
                 canPull: false,
@@ -379,7 +392,7 @@ function createSystemUpdateService(options = {}) {
             };
         }
         const root = envInfo.repoRoot;
-        if (refresh || !repoSnapshot || (!deployBusy && repoSnapshot.commit !== (await execGit(root, ['rev-parse', 'HEAD'])).trim())) {
+        if (refresh || !repoSnapshot || !deployBusy) {
             repoSnapshot = await inspectRepoLocal(root);
         }
         const repo = repoSnapshot;
@@ -389,9 +402,9 @@ function createSystemUpdateService(options = {}) {
         let updateHint = '';
         let hostMaintenance = '';
         if (envInfo.applySupported && fs.existsSync(path.join(root, 'turbo.json'))) {
-            // HEAD only invalidates the target cache. CLI rollbacks can change the serving releases at any time.
+            // CLI rollbacks can change the serving releases at any time.
             const stampTime = fs.statSync(path.join(root, installStamp), { throwIfNoEntry: false })?.mtimeMs;
-            const key = `${root}:${repo.commit}:${stampTime}`;
+            const key = `${root}:${repo.commit}:${stampTime}:${Boolean(repo.applyDirtyFiles.length)}`;
             if (!deployBusy && (refresh || !targets || key !== targetsKey)) {
                 targetsKey = key;
                 targets = inspectInstallation(root).needed ? Promise.resolve(null) : targetFingerprints(root);
@@ -403,12 +416,12 @@ function createSystemUpdateService(options = {}) {
                 needsApply = plan.web || plan.backend;
                 const components = [plan.web && '网页端', plan.backend && '服务端'].filter(Boolean).join('和');
                 if (needsApply)
-                    updateHint = `${components}有新内容待生效，点击「应用更新」即可切换。`;
+                    updateHint = `${components}有新内容待生效。`;
                 hostMaintenance = hostMaintenanceMessage(plan.host);
             }
             else if (!deployBusy) {
                 needsApply = true;
-                updateHint = '点击「应用更新」准备所需文件，再检查网页端和服务端是否有更新。';
+                updateHint = '需要准备构建依赖后才能检查网页端和服务端是否有更新。';
             }
         }
         const canCheck = Boolean(!repo.detached && repo.upstream);
@@ -416,13 +429,12 @@ function createSystemUpdateService(options = {}) {
             && !deployBusy
             && repo.behindCount > 0
             && repo.aheadCount === 0
-            && repo.dirtyFiles.length === 0);
+            && repo.applyDirtyFiles.length === 0);
         const canApply = Boolean(envInfo.applySupported
             && !deployBusy
             && canCheck
             && !repo.aheadCount
-            && !repo.dirtyFiles.length
-            && (needsApply || canPull));
+            && (canPull || (needsApply && !repo.applyDirtyFiles.length)));
         return {
             mode: envInfo.mode,
             gitSupported: true,
@@ -444,6 +456,7 @@ function createSystemUpdateService(options = {}) {
             behindCount: repo.behindCount,
             aheadCount: repo.aheadCount,
             dirtyFiles: repo.dirtyFiles,
+            applyDirtyFiles: repo.applyDirtyFiles,
             incomingCommits: repo.incomingCommits,
             canCheck,
             canPull,
@@ -479,6 +492,86 @@ function createSystemUpdateService(options = {}) {
         }
         return getStatus(true);
     };
+    const getPublishedBranch = async (repoRoot) => {
+        const branch = (await execGit(repoRoot, ['symbolic-ref', '--short', '-q', 'HEAD']).catch(() => '')).trim();
+        const trackingRef = (await execGit(repoRoot, ['rev-parse', '--symbolic-full-name', '@{u}']).catch(() => '')).trim();
+        if (!branch || !trackingRef.startsWith('refs/remotes/')) {
+            throw createUpdateError('当前分支没有配置远程跟踪分支', 400, 'NO_UPSTREAM');
+        }
+        return { branch, trackingRef };
+    };
+    const getPublishedHead = async (repoRoot, trackingRef) => {
+        const head = (await execGit(repoRoot, ['rev-parse', '--verify', `${trackingRef}^{commit}`]).catch(() => '')).trim();
+        if (!fullGitCommitRe.test(head)) {
+            throw createUpdateError('未找到跟踪分支的提交，请同步远程记录后再试', 409, 'NO_PUBLISHED_HEAD');
+        }
+        return head;
+    };
+    const assertPublishedCommit = async (repoRoot, head, commit) => {
+        if (commit === head)
+            return;
+        // Walk only first parents for the distance, then verify the exact commit at that distance.
+        const distance = (await execGit(repoRoot, ['rev-list', '--count', '--first-parent', `${commit}..${head}`]).catch(() => '')).trim();
+        if (/^\d+$/.test(distance)) {
+            const ancestor = (await execGit(repoRoot, ['rev-parse', '--verify', `${head}~${distance}`]).catch(() => '')).trim();
+            if (ancestor === commit)
+                return;
+        }
+        throw createUpdateError('该提交不在当前发布分支的主线上，请刷新 Git 历史后再试', 409, 'NOT_PUBLISHED_COMMIT');
+    };
+    const listGitHistory = (historyOptions = {}) => withOpMutex(async () => {
+        const envInfo = await detectEnv();
+        if (!envInfo.gitSupported || !envInfo.repoRoot) {
+            throw createUpdateError(envInfo.unsupportedReason || '当前运行方式不支持查看 Git 历史', 400, 'UNSUPPORTED_ENVIRONMENT');
+        }
+        const repoRoot = envInfo.repoRoot;
+        const rawOffset = historyOptions.offset ?? 0;
+        const offset = typeof rawOffset === 'string' && /^\d+$/.test(rawOffset) ? Number(rawOffset) : rawOffset;
+        if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0 || offset > 0x7fffffff - gitHistoryPageSize) {
+            throw createUpdateError('Git 历史页码无效', 400, 'INVALID_GIT_HISTORY_PAGE');
+        }
+        const requestedHead = historyOptions.head;
+        if (requestedHead !== undefined && (typeof requestedHead !== 'string' || !fullGitCommitRe.test(requestedHead))) {
+            throw createUpdateError('Git 历史提交标识无效', 400, 'INVALID_GIT_COMMIT');
+        }
+        const { branch, trackingRef } = await getPublishedBranch(repoRoot);
+        if (historyOptions.refresh) {
+            const remote = (await execGit(repoRoot, ['config', '--get', `branch.${branch}.remote`]).catch(() => '')).trim();
+            if (!remote || remote === '.') {
+                throw createUpdateError('当前分支没有配置远程跟踪分支', 400, 'NO_UPSTREAM');
+            }
+            try {
+                const shallow = (await execGit(repoRoot, ['rev-parse', '--is-shallow-repository'])).trim() === 'true';
+                const args = shallow ? ['fetch', '--prune', '--unshallow'] : ['fetch', '--prune'];
+                await execGit(repoRoot, [...args, '--', remote]);
+            }
+            catch (err) {
+                throw createUpdateError(`同步 Git 历史失败：${err?.message || '拉取远程记录失败'}`, 400, 'GIT_FETCH_FAILED');
+            }
+        }
+        const latestHead = await getPublishedHead(repoRoot, trackingRef);
+        const head = typeof requestedHead === 'string' ? requestedHead.toLowerCase() : latestHead;
+        await assertPublishedCommit(repoRoot, latestHead, head);
+        const [log, shallow] = await Promise.all([
+            execGit(repoRoot, [
+                'log', '--first-parent', '--no-show-signature', '--encoding=UTF-8',
+                '--fixed-strings', '--regexp-ignore-case', `--author=<${gitHistoryAuthorEmail}>`, `--skip=${offset}`,
+                `--max-count=${gitHistoryPageSize + 1}`, '--format=%H%x00%h%x00%ct%x00%s', head, '--',
+            ]),
+            execGit(repoRoot, ['rev-parse', '--is-shallow-repository']),
+        ]);
+        const entries = log.trimEnd() ? log.trimEnd().split(/\r?\n/) : [];
+        return {
+            branch: trackingRef.slice('refs/remotes/'.length),
+            head,
+            commits: entries.slice(0, gitHistoryPageSize).map((line) => {
+                const [commit, shortCommit, committedAt, subject = ''] = line.split('\0');
+                return { commit, shortCommit, committedAt: Number(committedAt) * 1000, subject };
+            }),
+            nextOffset: entries.length > gitHistoryPageSize ? offset + gitHistoryPageSize : null,
+            shallow: shallow.trim() === 'true',
+        };
+    });
     const runPullUnlocked = async () => {
         const envInfo = await detectEnv();
         if (!envInfo.gitSupported || !envInfo.repoRoot) {
@@ -499,12 +592,34 @@ function createSystemUpdateService(options = {}) {
             };
         }
         const fromCommit = repo.shortCommit;
+        let savedBuildOutputs = false;
+        if (repo.dirtyFiles.length) {
+            try {
+                const files = (await execGit(envInfo.repoRoot, [
+                    'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
+                    ...buildOutputPaths.map(file => `:(top,literal)${file}`),
+                ])).split('\0');
+                const outputPaths = buildOutputPaths.filter(output => files.some(file => file === output || file.startsWith(`${output}/`)));
+                if (outputPaths.length) {
+                    await execGit(envInfo.repoRoot, [
+                        '-c', 'user.name=QQ Farm Bot', '-c', 'user.email=update@localhost',
+                        'stash', 'push', '--include-untracked', '-m', `QQ Farm Bot: ${fromCommit} build outputs before update`, '--',
+                        ...outputPaths.map(file => `:(top,literal)${file}`),
+                    ]);
+                    savedBuildOutputs = true;
+                }
+            }
+            catch (err) {
+                throw createUpdateError(`暂存本地构建产物失败：${err?.message || err}`, 400, 'GIT_BUILD_OUTPUT_STASH_FAILED');
+            }
+        }
         try {
             await execGit(envInfo.repoRoot, ['pull', '--ff-only', repo.remote, repo.remoteBranch]);
             lastPulledAt = now();
         }
         catch (err) {
-            throw createUpdateError(`拉取代码失败：${err?.message || 'git pull 执行失败'}`, 400, 'GIT_PULL_FAILED');
+            const hint = savedBuildOutputs ? '。本地构建产物已保存在 Git stash 中' : '';
+            throw createUpdateError(`拉取代码失败：${err?.message || 'git pull 执行失败'}${hint}`, 400, 'GIT_PULL_FAILED');
         }
         const nextStatus = await getStatus(true);
         return {
@@ -661,6 +776,37 @@ function createSystemUpdateService(options = {}) {
             status: { ...statusNow, job: initialJob, deployBusy: true, canPull: false, canApply: false },
         };
     });
+    const rollbackGitCommit = (value) => withOpMutex(async () => {
+        const envInfo = await detectEnv();
+        if (!envInfo.gitSupported || !envInfo.repoRoot) {
+            throw createUpdateError(envInfo.unsupportedReason || '当前运行方式不支持回滚', 400, 'UNSUPPORTED_ENVIRONMENT');
+        }
+        if (!envInfo.applySupported) {
+            throw createUpdateError(envInfo.applyUnsupportedReason || '当前运行方式不支持网页内版本回滚', 400, 'APPLY_UNSUPPORTED');
+        }
+        if (typeof value !== 'string' || !fullGitCommitRe.test(value)) {
+            throw createUpdateError('请指定完整的 Git 提交标识', 400, 'INVALID_GIT_COMMIT');
+        }
+        const commit = value.toLowerCase();
+        const { trackingRef } = await getPublishedBranch(envInfo.repoRoot);
+        const head = await getPublishedHead(envInfo.repoRoot, trackingRef);
+        await assertPublishedCommit(envInfo.repoRoot, head, commit);
+        const statusNow = await getStatus();
+        if (statusNow.deployBusy) {
+            throw createUpdateError('已有部署或更新任务正在运行，请稍候查看进度', 409, 'UPDATE_BUSY');
+        }
+        const active = statusNow.startupCommit.toLowerCase();
+        const job = await launchDetachedControlJob({
+            envInfo,
+            args: ['rollback', 'git', '--commit', commit],
+            jobIdPrefix: 'rbk',
+            phase: '正在准备 Git 回滚',
+            recentLine: '正在准备所选提交的前后端…',
+            fromCommit: active.slice(0, 7),
+            targetCommit: commit.slice(0, 7),
+        });
+        return { job, status: { ...statusNow, job, deployBusy: true, canPull: false, canApply: false } };
+    });
     const deleteReleases = (payload = {}) => withOpMutex(async () => {
         const envInfo = await detectEnv();
         if (envInfo.mode === 'docker' || envInfo.mode === 'binary') {
@@ -703,6 +849,8 @@ function createSystemUpdateService(options = {}) {
         pullUpdates,
         applyUpdate,
         rollbackRelease,
+        listGitHistory,
+        rollbackGitCommit,
         deleteReleases,
         setBackupEnabled,
     };
@@ -715,6 +863,8 @@ module.exports = {
     pullSystemUpdates: () => defaultSystemUpdateService.pullUpdates(),
     applySystemUpdate: (options) => defaultSystemUpdateService.applyUpdate(options),
     rollbackSystemRelease: (releaseId) => defaultSystemUpdateService.rollbackRelease(releaseId),
+    listSystemGitHistory: (options) => defaultSystemUpdateService.listGitHistory(options),
+    rollbackSystemGitCommit: (commit) => defaultSystemUpdateService.rollbackGitCommit(commit),
     deleteSystemReleases: (payload) => defaultSystemUpdateService.deleteReleases(payload),
     setSystemBackupEnabled: (enabled) => defaultSystemUpdateService.setBackupEnabled(enabled),
 };

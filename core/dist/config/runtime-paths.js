@@ -4,6 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { resolveRuntimePaths, resolveWebRootInfo } = require('@qq-farm-bot/session-contract');
 const isPackaged = !!process.pkg;
+const defaultWebRoot = path.resolve(__dirname, '../../../web/dist');
+// 从源码直接启动时默认读取工作区刚构建的网页。
+const useDefaultWebRootPointer = !/\.[cm]?tsx?$/.test(__filename) || process.env.FARM_CONTROL_MANAGED === '1';
 function getResourceRoot() {
     const parent = path.join(__dirname, '..');
     // 编译和打包后仍从 src 读取协议、配置和 WASM 等静态资源。
@@ -24,11 +27,12 @@ function getRuntimePaths() {
         isPackaged,
         defaultRuntimeDir: isPackaged ? path.join(appRoot, 'runtime') : path.resolve(appRoot, '../runtime'),
         defaultResourceRoot: getResourceRoot(),
-        defaultWebRoot: path.resolve(__dirname, '../../../web/dist'),
+        defaultWebRoot,
+        useDefaultWebRootPointer,
     });
 }
 function getWebRootInfo() {
-    return resolveWebRootInfo(getRuntimePaths().runtimeDir, path.resolve(__dirname, '../../../web/dist'));
+    return resolveWebRootInfo(getRuntimePaths().runtimeDir, defaultWebRoot, process.env, useDefaultWebRootPointer);
 }
 function getDataDir() {
     return process.env.FARM_DATA_DIR ? path.resolve(process.env.FARM_DATA_DIR) : path.join(getAppRootForWritable(), 'data');

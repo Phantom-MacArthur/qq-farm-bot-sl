@@ -1,7 +1,7 @@
 import type { LegacyAutoCodeRefreshConfig } from '../../types/config';
 import { ACTIVITY_AUTOMATION_DEFAULTS, AUTOMATION_MODULE_DEFAULTS, FARM_DAILY_DEFAULTS, MUGE_REWARD_DEFAULTS } from '../../config/automation-modules';
 import { normalizeYishuMinPrice, normalizeYishuSellAfterTime } from '../../config/yishuhuanfu';
-import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, CaptureSettings, FertilizerLandType, FertilizerMode, GlobalConfig, IntervalConfig, LoginSettings, OfflineReminder, PlantingStrategy, QuietHoursConfig, RankedSeedFallbackStrategy } from '../../types/config';
+import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, CaptureSettings, FertilizerLandType, FertilizerMode, FriendBlacklistProfile, GlobalConfig, IntervalConfig, LoginSettings, OfflineReminder, PlantingStrategy, QuietHoursConfig, RankedSeedFallbackStrategy } from '../../types/config';
 export {};
 
 const { DEFAULT_TIME_ZONE, normalizeTimeZone, resolveClientVersion } = require('../../config/config');
@@ -145,6 +145,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
     friendsListCacheTtlSec: DEFAULT_FRIENDS_LIST_CACHE_TTL_SEC,
     friendBlacklist: [],
     ranchFriendBlacklist: [],
+    friendBlacklistProfiles: {},
     plantBlacklist: [
         20002,
         20003,
@@ -312,6 +313,19 @@ function normalizeIntervals(intervals: Partial<IntervalConfig> | undefined): Int
     } as IntervalConfig;
 }
 
+function normalizeFriendBlacklistProfiles(input: unknown, gids: Iterable<number>): Record<string, FriendBlacklistProfile> {
+    const profiles: Record<string, FriendBlacklistProfile> = {};
+    if (!input || typeof input !== 'object') return profiles;
+    const source = input as Record<string, Partial<FriendBlacklistProfile>>;
+    for (const gid of gids) {
+        const profile = source[gid];
+        const name = typeof profile?.name === 'string' ? profile.name.trim() : '';
+        const avatarUrl = typeof profile?.avatarUrl === 'string' ? profile.avatarUrl.trim() : '';
+        if (name || avatarUrl) profiles[gid] = { name, avatarUrl };
+    }
+    return profiles;
+}
+
 function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFIG): AccountConfig {
     const srcAutomation = (base && base.automation && typeof base.automation === 'object')
         ? migrateRanchMarketAutomation(base.automation)
@@ -334,8 +348,8 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
         if (srcAutomation[key] !== undefined) (automation as any)[key] = (srcAutomation as any)[key];
     }
 
-    const rawBlacklist: number[] = Array.isArray(base.friendBlacklist) ? base.friendBlacklist : [];
-    const rawRanchFriendBlacklist: number[] = Array.isArray(base.ranchFriendBlacklist) ? base.ranchFriendBlacklist : [];
+    const friendBlacklist = (Array.isArray(base.friendBlacklist) ? base.friendBlacklist : []).map(Number).filter(n => Number.isFinite(n) && n > 0);
+    const ranchFriendBlacklist = (Array.isArray(base.ranchFriendBlacklist) ? base.ranchFriendBlacklist : []).map(Number).filter(n => Number.isFinite(n) && n > 0);
     const rawPlantBlacklist: number[] = Array.isArray(base.plantBlacklist) ? base.plantBlacklist : DEFAULT_ACCOUNT_CONFIG.plantBlacklist;
 
     const knownFriendGids = normalizeKnownFriendGids(base.knownFriendGids);
@@ -351,8 +365,9 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
         knownFriendGids,
         knownFriendGidSyncCooldownSec,
         friendsListCacheTtlSec,
-        friendBlacklist: rawBlacklist.map(Number).filter(n => Number.isFinite(n) && n > 0),
-        ranchFriendBlacklist: rawRanchFriendBlacklist.map(Number).filter(n => Number.isFinite(n) && n > 0),
+        friendBlacklist,
+        ranchFriendBlacklist,
+        friendBlacklistProfiles: normalizeFriendBlacklistProfiles(base.friendBlacklistProfiles, new Set([...friendBlacklist, ...ranchFriendBlacklist])),
         plantBlacklist: rawPlantBlacklist.map(Number).filter(n => Number.isFinite(n) && n > 0),
         plantingStrategy: ALLOWED_PLANTING_STRATEGIES.includes(String(base.plantingStrategy || '') as PlantingStrategy)
             ? String(base.plantingStrategy) as PlantingStrategy
@@ -482,6 +497,10 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
     if (Array.isArray(src.ranchFriendBlacklist)) {
         cfg.ranchFriendBlacklist = src.ranchFriendBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);
     }
+
+    cfg.friendBlacklistProfiles = normalizeFriendBlacklistProfiles(
+        src.friendBlacklistProfiles ?? cfg.friendBlacklistProfiles, new Set([...cfg.friendBlacklist, ...cfg.ranchFriendBlacklist]),
+    );
 
     if (Array.isArray(src.plantBlacklist)) {
         cfg.plantBlacklist = src.plantBlacklist.map(Number).filter((n: number) => Number.isFinite(n) && n > 0);

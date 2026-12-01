@@ -24,9 +24,10 @@ const startTimeId = useId()
           :aria-label="option.label"
         />
       </div>
-      <p v-if="settings.yishu_plant" class="yishu-field-note">
+      <p class="yishu-field-note">
         <span class="i-carbon-information" aria-hidden="true" />
-        <span>优先种在预计能于当天 23:30 前成熟的空地。</span>
+        <span v-if="settings.yishu_plant_maturity_limit">只种预计能在北京时间当天 23:30 前成熟的红薯。</span>
+        <span v-else>活动开放期间，种植红薯不受预计成熟时间限制。</span>
       </p>
     </section>
     <section class="yishu-field-group">

@@ -50,11 +50,8 @@ function normalizeOfflineReminder(input) {
                 wxPusherUid: String(entry.wxPusherUid ?? '').trim(),
             };
         }
-        if (!channelCredentials[key].token && key === channel) {
-            channelCredentials[key].token = token;
-        }
-        if (!channelCredentials[key].wxPusherUid && key === channel) {
-            channelCredentials[key].wxPusherUid = wxPusherUid;
+        else if (key === channel) {
+            channelCredentials[key] = { token, wxPusherUid };
         }
     }
     const notificationTypes = { farmActivity: false };
@@ -66,9 +63,9 @@ function normalizeOfflineReminder(input) {
     return {
         channel,
         endpoint,
-        token,
+        token: channelCredentials[channel].token,
         secret,
-        wxPusherUid,
+        wxPusherUid: channelCredentials[channel].wxPusherUid,
         channelCredentials,
         title,
         msg,
@@ -189,8 +186,7 @@ function setOfflineReminder(cfg, accountId) {
         globalConfig.accountOfflineReminders = {};
     const current = normalizeOfflineReminder(globalConfig.accountOfflineReminders[id] || {});
     const next = normalizeOfflineReminder({
-        ...current,
-        ...cfg,
+        ...(0, notification_types_1.mergeOfflineReminderConfig)(current, cfg || {}),
         notificationTypes: { ...current.notificationTypes, ...cfg?.notificationTypes },
         mysteryMessages: { ...current.mysteryMessages, ...cfg?.mysteryMessages },
     });

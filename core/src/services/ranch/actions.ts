@@ -7,6 +7,7 @@ const { rpc, inScene } = require('./transport');
 const { loadBag, loadRaw, snapshot, balance, taskList, catalog, market, canCatalog, ranchMallCatalog, canLockRanchItem, resourceBalance, salePrices, shedAwaitingActivation } = require('./state');
 const { animalMap, cubMap, canMap, facilityMap, itemMap, taskMap, error, positiveId, positiveCount, quantity, itemDto, sumItems, signature } = require('./model');
 const reservations = require('./operation-state');
+const { getAmbientSendContext, runWithSendContext } = require('./context');
 const { recordOperation } = require('../stats');
 const { getServerTimeSec } = require('../../utils/utils');
 const { setTimeout: wait } = require('node:timers/promises');
@@ -304,9 +305,13 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
         }
     } else if (action === 'claimTasks') {
         const tasks = taskList(await rpc('tasks', { global_scene_id: 2 }));
-        const wanted = input.all === true ? tasks.filter((task: any) => task.canClaim) : [tasks.find((task: any) => task.id === positiveId(input.taskId, '任务'))];
+        const dailyTasks = tasks.filter((task: any) => task.category === 'daily');
+        const wanted = input.all === true ? tasks.filter((task: any) => task.canClaim && (input.growthOnly !== true || task.category === 'growth'))
+            : [tasks.find((task: any) => task.id === positiveId(input.taskId, '任务'))];
         if (wanted.some((task: any) => !task?.canClaim)) throw error('RANCH_TASK_UNAVAILABLE', '任务尚未完成或已领取');
         plan.tasks = wanted;
+        plan.dailyTasksClaimed = dailyTasks.length > 0 && dailyTasks.every((task: any) => task.claimed);
+        plan.finishesDailyTasks = dailyTasks.length > 0 && dailyTasks.every((task: any) => task.claimed || wanted.includes(task));
         plan.marker = wanted.map((task: any) => ({ id: task.id, multiple: input.double === false ? 1 : Math.max(1, task.shareMultiple), rewards: task.rewards }));
         plan.count = wanted.length;
         for (const task of plan.marker) plan.expectedRewards.push(...task.rewards.map((item: any) => itemDto({ id: item.id, count: BigInt(item.count) * BigInt(task.multiple) })));
@@ -405,7 +410,7 @@ async function prepareAction(action: string, input: any = {}, feedStage?: RanchF
         }
         const plan = await planAction(action, input, action === 'claimIllustrated' ? null : { ...await loadRaw(cells), recipient }, undefined, feedStage);
         return { action, label: plan.label, costs: plan.costs, costItems: plan.costItems, rewards: plan.expectedRewards, count: plan.count,
-            expected: { signature: plan.signature }, skipped: plan.count === 0, message: plan.message };
+            expected: { signature: plan.signature }, skipped: plan.count === 0, message: plan.message, dailyTasksClaimed: plan.dailyTasksClaimed };
     });
 }
 
@@ -431,6 +436,40 @@ function animalsInResults(ranches: any[], rows: any[]): any[] {
     return ranches.flatMap(ranch => ranch.animals.filter((animal: any) => ids.has(`${quantity(ranch.ranch_inst_id)}:${animal.animal_inst_id}`)));
 }
 
+async function runProduction(before: any, targets: any[], execute: () => Promise<any>) {
+    const parent = getAmbientSendContext();
+    let sent = false;
+    try {
+        return await runWithSendContext({
+            check: (service: string, method: string) => parent?.check(service, method) || null,
+            onSent: (service: string, method: string) => { sent = true; parent?.onSent(service, method); },
+        }, execute);
+    } catch (cause: any) {
+        if (!sent || (cause.name === 'GatewayError' && cause.methodName === 'TriggerProduce')) throw cause;
+
+        // 回包不明确时先回读本轮的动物，随后由巡查按最新状态安排下一轮。
+        const after = await loadRaw().catch(() => null);
+        const keyOf = (animal: any) => `${quantity(animal.ranch_inst_id)}:${animal.animal_inst_id}`;
+        const animalsByKey = (raw: any) => new Map<string, any>(raw.cells.facilities
+            .flatMap((facility: any) => facility.ranch?.animals || []).map((animal: any) => [keyOf(animal), animal]));
+        const previous = animalsByKey(before);
+        const latest = after && animalsByKey(after);
+        const completed = latest ? targets.filter(target => {
+            const key = keyOf(target);
+            const oldAnimal = previous.get(key);
+            const newAnimal = latest.get(key);
+            return oldAnimal && newAnimal && (Number(newAnimal.produce_count || 0) > Number(oldAnimal.produce_count || 0)
+                || Number(newAnimal.delivering_until_ms || 0) > Number(oldAnimal.delivering_until_ms || 0));
+        }).length : 0;
+        return {
+            status: completed ? 'confirmed' : 'skipped',
+            snapshot: after ? snapshot(after) : null, refreshRequired: !after,
+            completed, costs: [], rewards: [],
+            notice: completed ? `已确认 ${completed} 只动物开始生产` : '本轮已跳过生产',
+        };
+    }
+}
+
 async function operate(action: string, input: any = {}, feedStage?: RanchFeedStage): Promise<any> {
     if (FRIEND_INTERACTIONS.has(action)) return require('./friends').interact(action, input);
     if (action === 'acknowledge') return inScene(async () => {
@@ -443,15 +482,16 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
     async function run(action: string, input: any, before: any, produceTargets?: any[]): Promise<any> {
         const direct = input.direct === true && input.expected === undefined && DIRECT_ACTIONS.has(action);
         const plan = await planAction(action, input, before, produceTargets, feedStage);
-        if (plan.count === 0) return { status: 'skipped', snapshot: snapshot(before), costs: [], rewards: [], notice: plan.message };
+        if (plan.count === 0) return { status: 'skipped', snapshot: snapshot(before), costs: [], rewards: [], notice: plan.message, dailyTasksClaimed: plan.dailyTasksClaimed };
         if (!direct && input.expected?.signature !== plan.signature) throw error('RANCH_OFFER_CHANGED', '牧场状态、商品或费用已变化，请重新确认');
         let after: any = null;
         let fedResults: any[] = [];
         const target = before.recipient ? `ranch:addGrass:${before.recipient.gid}:${plan.payload.instance_id}`
             : `ranch:${action}:${input.goodsId || input.facilityId || input.uid || input.taskId || input.ranchId || 'all'}`;
-        const result = await reservations.forCurrentAccount().spend({ target, label: plan.label, costs: plan.costs, balances: plan.balances }, async () => {
+        const execute = async () => {
             let reply: any; let rewards: any[] = []; let actualCosts = plan.costItems;
             let completed = plan.count;
+            let dailyTasksClaimed = plan.dailyTasksClaimed;
             if (action === 'claimDailyShare') {
                 const claimed = await require('./daily-share').claim();
                 rewards = claimed.rewards;
@@ -485,6 +525,7 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
                     }
                 }
                 if (signature(rewards) !== signature(plan.expectedRewards)) unknown(action, '任务奖励不匹配');
+                dailyTasksClaimed = plan.finishesDailyTasks && !taskList(reply).some((task: any) => task.category === 'daily' && !task.claimed);
             } else {
                 let payload = plan.payload;
                 if (action === 'speedUpUpgrade') {
@@ -621,23 +662,26 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
                 }
             }
             completed = reply.op_results?.length ?? completed;
-            const skipped = reply.alreadyClaimed || direct && plan.resultKeys && !completed;
-            if (!skipped && completed > 0 && (action === 'harvest' || action === 'produce')) {
+            const skipped = reply.alreadyClaimed || (direct || action === 'produce') && plan.resultKeys && !completed;
+            if (!skipped && completed > 0 && action === 'harvest') {
                 recordOperation(action, completed, 'ranch');
             }
             const notice = before.recipient ? `已向${before.recipient.name}赠送 ${completed} 份牧草`
                 : action === 'release' || action === 'sell' && input.all !== true ? `${plan.label}完成${rewards.length ? `，获得 ${sumItems(rewards).map((item: any) => `${item.name} ×${item.count}`).join('、')}` : ''}`
-                : plan.resultKeys && completed < plan.count ? `已完成 ${completed} / ${plan.count} 项，其余状态已变化，请刷新核对` : undefined;
+                : plan.resultKeys && completed < plan.count ? `已完成 ${completed} / ${plan.count} 项，其余状态已变化${action === 'produce' ? '' : '，请刷新核对'}` : undefined;
             return { status: skipped ? 'skipped' : 'confirmed', snapshot: after && !before.recipient ? snapshot(after) : null,
                 refreshRequired: !after || !!before.recipient, costs: actualCosts, notice,
-                rewards: sumItems(rewards), completed,
+                rewards: sumItems(rewards), completed, dailyTasksClaimed,
                 bucketRemainingSeconds: action === 'feed' ? quantity(reply.bucket_remain_secs) : undefined,
                 harvestedAnimals: action === 'harvest' ? reply.op_results.filter((entry: any) => entry.kind === 1).length : 0,
                 harvestedGiant: action === 'harvest' && animalsInResults(before.cells.facilities.flatMap((f: any) => f.ranch ? [f.ranch] : []), reply.op_results)
                     .some(animal => animal.mutation?.mutation_type > 0) };
-        });
+        };
+        const result = action === 'produce' ? await runProduction(before, plan.marker.animals, execute)
+            : await reservations.forCurrentAccount().spend({ target, label: plan.label, costs: plan.costs, balances: plan.balances }, execute);
 
         if (result.status === 'confirmed') {
+            if (action === 'produce' && result.completed > 0) recordOperation('produce', result.completed, 'ranch');
             const harvested = action === 'harvest' && result.harvestedAnimals > 0;
             if (harvested || action === 'sell' && result.completed > 0) {
                 const loot = result.rewards.map((item: { name: string; count: string }) => `${item.name} ×${item.count}`).join('、');
@@ -649,7 +693,6 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
                 require('../farm-reward-history').recordFarmReward(`ranch_${action}`, result.rewards, rewardNames[action]);
             }
         }
-        if (result.harvestedGiant) require('../../utils/network').networkEvents.emit('ranchBookReward', 'giant', true);
         if (!direct || action !== 'feed' || input.produceAfterFeed !== true || result.status !== 'confirmed') return result;
         if (!after) throw error('RANCH_STATE_CHANGED', '喂养已完成，未能读取栏舍状态，未发起生产');
         const fedTargets = new Set(plan.payload.targets.map((target: any) => `${target.ranch_inst_id}:${target.animal_inst_id}`));
@@ -663,10 +706,8 @@ async function operate(action: string, input: any = {}, feedStage?: RanchFeedSta
             return { ...result, snapshot: production.snapshot || result.snapshot, refreshRequired: production.refreshRequired,
                 autoProduced: production.completed, autoProductionNotice: production.notice };
         } catch (cause: any) {
-            const status = cause.outcomeUnknown || cause.code === 'RANCH_RESULT_UNKNOWN' ? '生产结果未知' : '生产未完成';
             const reason = cause.name === 'GatewayError' ? cause.errorMessage || '游戏服务拒绝生产' : cause.message;
-            const message = `喂养已完成，${status}：${reason}。请刷新核对，勿重复喂养`;
-            throw Object.assign(error(cause.code || 'RANCH_PRODUCTION_FAILED', message), { errorMessage: message, cause });
+            return { ...result, refreshRequired: true, autoProduced: 0, autoProductionNotice: `本次未能开始生产：${reason}` };
         }
     }
 

@@ -13,7 +13,7 @@ import PageTabs from '@/components/PageTabs.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
 import { usePetStore } from '@/stores/pet'
@@ -39,6 +39,8 @@ const {
   protectLogs,
   protectLogsTotal,
   protectLogsLoading,
+  protectLogsLoaded,
+  protectLogsError,
   claimingGifts,
   giftError,
   error,
@@ -55,7 +57,7 @@ const selectedOffer = ref<(typeof petOffers.value)[number] | null>(null)
 const buyingPetId = ref<number | null>(null)
 let offerRequestVersion = 0
 
-const presence = useAccountPresence()
+const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const isConnected = computed(() => presence.value === 'online')
 /** 宠物总数与 core/src/services/pets.ts 的 PET_IDS 一致；离线或尚未读到快照时用它撑起标题计数。 */
@@ -380,8 +382,8 @@ async function loadProtectLogs() {
   if (!id || !isConnected.value || !snapshot.value?.guardianRecordsSupported || protectLogsLoading.value)
     return
   const ok = await petStore.fetchProtectLogs(id)
-  if (!ok && id === currentAccountId.value && !isOffline.value)
-    toastStore.error(error.value || '获取守护记录失败')
+  if (!ok && id === currentAccountId.value && !isOffline.value && protectLogsLoaded.value)
+    toastStore.error(protectLogsError.value || '获取守护记录失败')
 }
 
 function setUseCount(food: DogFoodInfo, value: number | null) {
@@ -405,6 +407,7 @@ watch(currentAccountId, () => {
 
 watch([currentAccountId, presence], ([id, next]) => {
   if (next === 'offline') {
+    showFeedingModal.value = false
     selectedOffer.value = null
     petOffers.value = []
     ++offerRequestVersion
@@ -455,7 +458,7 @@ watch([currentAccountId, presence], ([id, next]) => {
         <RefreshButton
           title="刷新宠物信息"
           :loading="manualRefreshing"
-          :disabled="!isConnected"
+          :disabled="!isConnected || (!!error && !snapshot) || (activePetTab === 'protectLogs' && !!protectLogsError && !protectLogsLoaded)"
           @click="refreshPetInfo"
         />
       </div>
@@ -466,11 +469,7 @@ watch([currentAccountId, presence], ([id, next]) => {
       <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后查看宠物与狗粮" icon="i-carbon-dog-walker" />
       <OfflineState v-else-if="isOffline" />
       <EmptyState v-else-if="loading || statusLoading || presence === 'unknown'" title="正在读取宠物信息" icon="i-svg-spinners-90-ring-with-bg" />
-      <EmptyState v-else-if="error && !snapshot" title="获取宠物数据失败" :description="error" icon="i-carbon-warning-alt">
-        <NButton secondary @click="refreshPetInfo">
-          重新加载
-        </NButton>
-      </EmptyState>
+      <OfflineState v-else-if="error && !snapshot" :retry="refreshPetInfo" />
 
       <!-- 宠物名册只在拿到快照后展示；离线时拿不到宠物信息，不能显示“暂无宠物” -->
       <template v-else-if="snapshot">
@@ -540,18 +539,10 @@ watch([currentAccountId, presence], ([id, next]) => {
       <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后查看守护记录" icon="i-carbon-security" />
       <OfflineState v-else-if="isOffline" />
       <EmptyState v-else-if="loading || statusLoading || presence === 'unknown'" title="正在读取宠物信息" icon="i-svg-spinners-90-ring-with-bg" />
-      <EmptyState v-else-if="error && !snapshot" title="获取宠物数据失败" :description="error" icon="i-carbon-warning-alt">
-        <NButton secondary @click="refreshPetInfo">
-          重新加载
-        </NButton>
-      </EmptyState>
+      <OfflineState v-else-if="error && !snapshot" :retry="refreshPetInfo" />
       <EmptyState v-else-if="!snapshot?.guardianRecordsSupported" title="暂不支持守护记录" icon="i-carbon-security" />
-      <EmptyState v-else-if="protectLogsLoading" title="正在读取守护记录" icon="i-svg-spinners-90-ring-with-bg" />
-      <EmptyState v-else-if="error" tone="error" title="获取守护记录失败" :description="error" icon="i-carbon-warning-alt">
-        <NButton secondary @click="loadProtectLogs">
-          重新加载
-        </NButton>
-      </EmptyState>
+      <EmptyState v-else-if="protectLogsLoading && !protectLogsLoaded" title="正在读取守护记录" icon="i-svg-spinners-90-ring-with-bg" />
+      <OfflineState v-else-if="protectLogsError && !protectLogsLoaded" :retry="loadProtectLogs" />
       <EmptyState v-else-if="!protectLogs.length" bare title="暂无守护记录" :description="`共 ${protectLogsTotal} 条记录`" icon="i-carbon-security" />
       <template v-else>
         <ul class="protect-log-list panel-list list-divider">

@@ -1,5 +1,5 @@
 import { effectiveAutomation } from '../../config/automation-modules';
-import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, FertilizerLandType, IntervalConfig, PlantingStrategy, QuietHoursConfig } from '../../types/config';
+import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, FertilizerLandType, FriendBlacklistProfile, IntervalConfig, PlantingStrategy, QuietHoursConfig } from '../../types/config';
 export {};
 
 const sharedState = require('./shared-state');
@@ -110,6 +110,7 @@ function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof gl
         friendsListCacheTtlSec: cfg.friendsListCacheTtlSec,
         friendBlacklist: [...(cfg.friendBlacklist || [])],
         ranchFriendBlacklist: [...(cfg.ranchFriendBlacklist || [])],
+        friendBlacklistProfiles: cfg.friendBlacklistProfiles,
         plantBlacklist: [...(cfg.plantBlacklist || [])],
         stealDelaySeconds: Math.max(0, Math.min(300, Number(cfg.stealDelaySeconds) || 0)),
         plantDelaySeconds: Math.max(0, Math.min(60, Number(cfg.plantDelaySeconds) || 0)),
@@ -387,21 +388,43 @@ function getFriendBlacklist(accountId?: unknown): number[] {
     return [...(getAccountConfigSnapshot(accountId).friendBlacklist || [])];
 }
 
-function setFriendBlacklist(accountId: unknown, list: unknown[]): number[] {
-    const current = getAccountConfigSnapshot(accountId);
-    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
-    next.friendBlacklist = Array.isArray(list) ? list.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
-    setAccountConfigSnapshot(accountId, next);
-    return [...next.friendBlacklist];
+type FriendBlacklistKey = 'friendBlacklist' | 'ranchFriendBlacklist';
+type BlacklistProfileInput = { name?: unknown; avatarUrl?: unknown };
+
+function getFriendBlacklistEntries(accountId: unknown, key: FriendBlacklistKey): Array<FriendBlacklistProfile & { gid: number }> {
+    const config = getAccountConfigSnapshot(accountId);
+    return config[key].map(gid => {
+        const profile = config.friendBlacklistProfiles[gid];
+        return { gid, name: profile?.name || '', avatarUrl: profile?.avatarUrl || '' };
+    });
 }
 
-function addFriendToBlacklist(accountId: unknown, gid: unknown): boolean {
+function saveFriendBlacklist(accountId: unknown, key: FriendBlacklistKey, list: unknown[], profile?: BlacklistProfileInput & { gid: number }): number[] {
+    const config = getAccountConfigSnapshot(accountId);
+    config[key] = Array.isArray(list) ? list.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
+    if (profile) {
+        const saved = config.friendBlacklistProfiles[profile.gid];
+        const name = typeof profile.name === 'string' ? profile.name.trim() : '';
+        const avatarUrl = typeof profile.avatarUrl === 'string' ? profile.avatarUrl.trim() : '';
+        config.friendBlacklistProfiles[profile.gid] = {
+            name: (name === '未命名好友' ? '' : name) || saved?.name || '',
+            avatarUrl: avatarUrl || saved?.avatarUrl || '',
+        };
+    }
+    return setAccountConfigSnapshot(accountId, config)[key];
+}
+
+function setFriendBlacklist(accountId: unknown, list: unknown[], profile?: BlacklistProfileInput & { gid: number }): number[] {
+    return saveFriendBlacklist(accountId, 'friendBlacklist', list, profile);
+}
+
+function addFriendToBlacklist(accountId: unknown, gid: unknown, profile?: BlacklistProfileInput): boolean {
     const gidNum = Number(gid);
     if (!gidNum || gidNum <= 0) return false;
     const current = getFriendBlacklist(accountId);
     if (current.includes(gidNum)) return false;
     const newList = [...current, gidNum];
-    setFriendBlacklist(accountId, newList);
+    setFriendBlacklist(accountId, newList, profile && { ...profile, gid: gidNum });
     return true;
 }
 
@@ -409,20 +432,16 @@ function getRanchFriendBlacklist(accountId?: unknown): number[] {
     return [...(getAccountConfigSnapshot(accountId).ranchFriendBlacklist || [])];
 }
 
-function setRanchFriendBlacklist(accountId: unknown, list: unknown[]): number[] {
-    const current = getAccountConfigSnapshot(accountId);
-    const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
-    next.ranchFriendBlacklist = Array.isArray(list) ? list.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
-    setAccountConfigSnapshot(accountId, next);
-    return [...next.ranchFriendBlacklist];
+function setRanchFriendBlacklist(accountId: unknown, list: unknown[], profile?: BlacklistProfileInput & { gid: number }): number[] {
+    return saveFriendBlacklist(accountId, 'ranchFriendBlacklist', list, profile);
 }
 
-function addRanchFriendToBlacklist(accountId: unknown, gid: unknown): boolean {
+function addRanchFriendToBlacklist(accountId: unknown, gid: unknown, profile?: BlacklistProfileInput): boolean {
     const gidNum = Number(gid);
     if (!gidNum || gidNum <= 0) return false;
     const current = getRanchFriendBlacklist(accountId);
     if (current.includes(gidNum)) return false;
-    setRanchFriendBlacklist(accountId, [...current, gidNum]);
+    setRanchFriendBlacklist(accountId, [...current, gidNum], profile && { ...profile, gid: gidNum });
     return true;
 }
 
@@ -497,6 +516,7 @@ module.exports = {
     getFriendsListCacheTtlSec,
     setFriendsListCacheTtlSec,
     getFriendBlacklist,
+    getFriendBlacklistEntries,
     setFriendBlacklist,
     addFriendToBlacklist,
     getRanchFriendBlacklist,

@@ -1,7 +1,7 @@
 import type { LegacyAutoCodeRefreshConfig } from '../../types/config';
 import type { NotificationTypes } from '../../config/notification-types';
 import type { CaptureSettings, GlobalConfig, LoginSettings, OfflineReminder, SystemConfig, UIConfig } from '../../types/config';
-import { normalizeFarmActivityEvents, normalizeNotificationTypes } from '../../config/notification-types';
+import { mergeOfflineReminderConfig, normalizeFarmActivityEvents, normalizeNotificationTypes } from '../../config/notification-types';
 export {};
 
 const { DEFAULT_CLIENT_VERSION, DEFAULT_WX_CLIENT_VERSION, DEFAULT_TIME_ZONE, DEFAULT_AUTO_CODE_REFRESH: DEFAULT_OFFLINE_RECOVERY, normalizeAutoCodeRefresh: normalizeOfflineRecovery, normalizeTimeZone, resolveClientVersionUpdatedAt } = require('../../config/config');
@@ -67,12 +67,8 @@ function normalizeOfflineReminder(input: unknown): OfflineReminder {
                 token: String(entry.token ?? '').trim(),
                 wxPusherUid: String(entry.wxPusherUid ?? '').trim(),
             };
-        }
-        if (!channelCredentials[key]!.token && key === channel) {
-            channelCredentials[key]!.token = token;
-        }
-        if (!channelCredentials[key]!.wxPusherUid && key === channel) {
-            channelCredentials[key]!.wxPusherUid = wxPusherUid;
+        } else if (key === channel) {
+            channelCredentials[key] = { token, wxPusherUid };
         }
     }
     const notificationTypes: Partial<NotificationTypes> = { farmActivity: false };
@@ -83,9 +79,9 @@ function normalizeOfflineReminder(input: unknown): OfflineReminder {
     return {
         channel,
         endpoint,
-        token,
+        token: channelCredentials[channel]!.token,
         secret,
-        wxPusherUid,
+        wxPusherUid: channelCredentials[channel]!.wxPusherUid,
         channelCredentials,
         title,
         msg,
@@ -220,8 +216,7 @@ function setOfflineReminder(cfg: Partial<OfflineReminder> | undefined, accountId
         globalConfig.accountOfflineReminders = {};
     const current = normalizeOfflineReminder(globalConfig.accountOfflineReminders[id] || {});
     const next = normalizeOfflineReminder({
-        ...current,
-        ...cfg,
+        ...mergeOfflineReminderConfig(current, cfg || {}),
         notificationTypes: { ...current.notificationTypes, ...cfg?.notificationTypes },
         mysteryMessages: { ...current.mysteryMessages, ...cfg?.mysteryMessages },
     });

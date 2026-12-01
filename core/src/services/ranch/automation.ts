@@ -4,6 +4,7 @@ import type { FriendPatrolProgress } from './friends';
 import { getRanchFriendList, refreshRanchFriendStatus } from './friend-roster';
 import { inFriendQuietHours } from '../friend/visit-strategy';
 import { postToMaster } from '../friend/gid-manager';
+import { getLastRewardCheckAt, recordRewardCheck, REWARD_CHECK_INTERVAL_MS } from '../daily-completion';
 export {};
 
 const { RANCH_SWITCH_KEYS, RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled } = require('../../config/ranch-automation');
@@ -35,10 +36,8 @@ let cycleChanged = false;
 let ownRecheckUsed = false;
 const completedPhases = new Set<string>();
 const completedSteps = new Set<string>();
-const pendingBookKinds = new Set<'normal' | 'giant'>();
-const BOOK_CHECK_INTERVAL_MS = 5 * 60_000;
-let nextBookCheckAt = 0;
-let nextBookAttemptAt = 0;
+const BOOK_CHECKS = [['normal', 'ranch_illustrated_normal'], ['giant', 'ranch_illustrated_giant']] as const;
+let nextRewardAttemptAt = 0;
 let shedCheckPending = true;
 let shedNotifyRevision = 0;
 const PATROL_SLICE_MS = 5000;
@@ -99,7 +98,6 @@ function nextDeferredSteal() {
 
 function reportFriendOutcome(outcome: any, name: string): void {
     const confirmed = outcome.status === 'confirmed';
-    if (confirmed) daily.markTasksChanged();
     ownRecheckUsed = false;
     log('牧场', `${name}：${outcome.notice}`, {
         module: 'ranch', event: `ranch_${outcome.action}`, result: confirmed ? 'ok' : 'skipped',
@@ -118,13 +116,6 @@ function noteRanchFacilities(facilities: any[]): boolean {
     if (shedCheckPending) return false;
     shedCheckPending = true;
     wakeRanchCheck('ranch_activate_shed');
-    return true;
-}
-
-function noteBookReward(kind: 'normal' | 'giant', available: boolean): boolean {
-    if (pendingBookKinds.has(kind) === available) return false;
-    if (available) pendingBookKinds.add(kind);
-    else pendingBookKinds.delete(kind);
     return true;
 }
 
@@ -161,7 +152,7 @@ function noteMarketVisit(raw: any): boolean {
     requestMarketCheck();
     return true;
 }
-const due = (state: any) => !state.doneToday && Date.now() >= (state.nextCheckAt || 0);
+const rewardDueAt = (state: { doneToday: boolean; nextCheckAt: number }) => state.doneToday ? Infinity : state.nextCheckAt;
 
 function ownRoutinePending(auto: RanchAutomationConfig): boolean {
     const work = RANCH_SWITCH_KEYS.some((key: keyof RanchAutomationConfig) => !FRIEND_SWITCHES.has(key) && ![
@@ -169,14 +160,23 @@ function ownRoutinePending(auto: RanchAutomationConfig): boolean {
         'ranch_market_organic', 'ranch_friend_patrol', ...RANCH_MARKET_SWITCH_KEYS,
     ].includes(key) && auto[key]);
     return !!(cycleStartedAt || work || auto.ranch_activate_shed && shedCheckPending
-        || auto.ranch_task && due(daily.getTaskRoutineState()) || auto.ranch_share && due(daily.getShareRoutineState())
-        || auto.ranch_daily_benefit && due(daily.getBenefitRoutineState())
         || isRanchMarketEnabled(auto) && marketCheckPending);
 }
 
-function ranchBookAt(auto: RanchAutomationConfig): number {
-    if (!auto.ranch_illustrated || cycleStartedAt) return Infinity;
-    return Math.max(nextBookAttemptAt, retryAt, pendingBookKinds.size > 0 ? 0 : nextBookCheckAt);
+function bookDueAt(key: typeof BOOK_CHECKS[number][1]): number {
+    const lastAt = getLastRewardCheckAt(key);
+    return lastAt ? lastAt + REWARD_CHECK_INTERVAL_MS : 0;
+}
+
+function ranchRewardAt(auto: RanchAutomationConfig): number {
+    if (cycleStartedAt) return Infinity;
+    const nextAt = Math.min(
+        auto.ranch_task ? rewardDueAt(daily.getTaskRoutineState()) : Infinity,
+        auto.ranch_share ? rewardDueAt(daily.getShareRoutineState()) : Infinity,
+        auto.ranch_daily_benefit ? rewardDueAt(daily.getBenefitRoutineState()) : Infinity,
+        ...(auto.ranch_illustrated ? BOOK_CHECKS.map(([, key]) => bookDueAt(key)) : []),
+    );
+    return Math.max(nextAt, nextRewardAttemptAt, retryAt);
 }
 
 function getRoutineState() {
@@ -189,10 +189,10 @@ function getRoutineState() {
     const quotaDates = quiet ? [] : enabledActions.map(action => interactions.getInteractionQuotaResetAt(action));
     const friendAt = quotaDates.includes(0) ? nextFriendPatrolAt : Infinity;
     const deferredAt = nextDeferredSteal()?.readyAt ?? Infinity;
-    const bookAt = ranchBookAt(auto);
+    const rewardAt = ranchRewardAt(auto);
     return {
-        doneToday: Math.min(ownAt, friendAt, deferredAt) === Infinity && bookAt > Date.now(),
-        nextCheckAt: Math.min(ownAt, friendAt, deferredAt, bookAt, quietRecheckAt, ...quotaDates.filter(at => at > 0)),
+        doneToday: Math.min(ownAt, friendAt, deferredAt) === Infinity && rewardAt > Date.now(),
+        nextCheckAt: Math.min(ownAt, friendAt, deferredAt, rewardAt, quietRecheckAt, ...quotaDates.filter(at => at > 0)),
     };
 }
 
@@ -327,8 +327,8 @@ async function run(options: RoutineOptions = {}): Promise<void> {
     const auto: RanchAutomationConfig = getAutomation();
     const now = Date.now();
     const ownDue = ownRoutinePending(auto) && now >= nextCheckAt;
-    const bookOnly = !ownDue && now >= ranchBookAt(auto);
-    if (!ownDue && !bookOnly) {
+    const rewardsOnly = !ownDue && now >= ranchRewardAt(auto);
+    if (!ownDue && !rewardsOnly) {
         const deferred = nextDeferredSteal();
         if (deferred && deferred.readyAt <= Date.now()) {
             const { gid, name } = deferred;
@@ -355,13 +355,13 @@ async function run(options: RoutineOptions = {}): Promise<void> {
         if (Date.now() >= nextFriendPatrolAt && FRIEND_ACTIONS.some(canInteract)) await runFriendPatrol(options);
         return;
     }
-    if (!bookOnly) {
+    if (!rewardsOnly) {
         if (!cycleStartedAt) cycleStartedAt = now;
         nextCheckAt = cycleStartedAt + require('../../config/ranch-automation').getRanchPatrolIntervalMs(auto);
     }
     const shedNotifyAtStart = shedNotifyRevision;
     const defer = () => {
-        if (bookOnly) nextBookAttemptAt = Date.now() + SCENE_REENTRY_MS;
+        if (rewardsOnly) nextRewardAttemptAt = Date.now() + SCENE_REENTRY_MS;
         else nextCheckAt = Date.now() + SCENE_REENTRY_MS;
     };
     try {
@@ -390,7 +390,7 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                 completedPhases.add(name);
             }
             checkpoint();
-            let raw = bookOnly ? null : await loadRaw(cells);
+            let raw = rewardsOnly ? null : await loadRaw(cells);
             const available = (id: number) => {
                 const funds = balance(raw.bag, id);
                 return BigInt(funds.total) - BigInt(funds.locked) - BigInt(reservations.forCurrentAccount().reserved(`item:${id}`));
@@ -430,7 +430,7 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                 }
             };
             // 已完成的产出可以提前复查，随后先给本轮的其他待办一次执行机会。
-            if (!bookOnly) updateDeadline(!ownRecheckUsed);
+            if (!rewardsOnly) updateDeadline(!ownRecheckUsed);
             const affordable = (good: any, wanted: number) => {
                 const money = available(good.price.id);
                 const count = money > 0n ? money / BigInt(good.price.count) : 0n;
@@ -480,7 +480,7 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                     } else {
                         log('牧场', `${quote.label}${result.notice ? `：${result.notice}` : '完成'}`, { module: 'ranch', event: `ranch_${action}`, result: 'ok' });
                     }
-                    if (!bookOnly) {
+                    if (!rewardsOnly) {
                         raw = await loadRaw();
                         updateDeadline();
                     }
@@ -490,7 +490,6 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                     const canBucketFull = action === 'useCan' && error.code === 1003002
                         && /罐头容器已(?:达到上限|满)/.test(error.errorMessage ?? error.message);
                     if (canBucketFull || ['INSUFFICIENT_BALANCE', 'RESERVE_PROTECTED', 'PENDING_CONFIRMATION', 'RANCH_OFFER_CHANGED', 'RANCH_EXCHANGE_UNAVAILABLE', 'GOODS_UNAVAILABLE', 'RANCH_STATE_CHANGED'].includes(error.code)) {
-                        if (action === 'claimIllustrated' && error.code === 'RANCH_OFFER_CHANGED') pendingBookKinds.add(input.kind);
                         completedSteps.add(step);
                         markStep(action);
                         if (canLabel) logCanFeed(canLabel, `暂未执行：${error.message}`, 'skipped');
@@ -502,27 +501,36 @@ async function run(options: RoutineOptions = {}): Promise<void> {
             }
 
             async function checkBooks(): Promise<void> {
-                if (enabled('ranch_illustrated') && Date.now() >= nextBookCheckAt) {
-                    nextBookCheckAt = Date.now() + BOOK_CHECK_INTERVAL_MS;
-                    pendingBookKinds.add('normal');
-                    pendingBookKinds.add('giant');
-                }
-                for (const kind of ['normal', 'giant'] as const) {
-                    if (!enabled('ranch_illustrated') || !pendingBookKinds.delete(kind)) continue;
+                for (const [kind, key] of BOOK_CHECKS) {
+                    if (!enabled('ranch_illustrated') || Date.now() < bookDueAt(key)) continue;
+                    checkpoint();
+                    recordRewardCheck(key);
                     completedSteps.delete(`claimIllustrated:${JSON.stringify({ kind })}`);
                     try {
                         await act('ranch_illustrated', 'claimIllustrated', { kind });
                     } catch (cause: any) {
-                        if (cause.outcomeUnknown || cause.code === 'RANCH_RESULT_UNKNOWN') pendingBookKinds.delete(kind);
-                        else pendingBookKinds.add(kind);
-                        throw cause;
+                        if (cause.code === 'RANCH_PATROL_YIELD') throw cause;
+                        markStep();
+                        log('牧场', `图鉴检查失败：${cause.message}`, { module: 'ranch', event: 'ranch_illustrated', result: 'error', kind });
                     }
                 }
             }
 
-            if (bookOnly) {
+            async function claimDailyRewards(): Promise<void> {
+                if (enabled('ranch_task') && Date.now() >= rewardDueAt(daily.getTaskRoutineState())) {
+                    checkpoint(); await daily.claimTasks(); markStep();
+                }
+                if (enabled('ranch_share') && Date.now() >= rewardDueAt(daily.getShareRoutineState())) {
+                    checkpoint(); await daily.claimShare(); markStep();
+                }
+                if (enabled('ranch_daily_benefit') && Date.now() >= rewardDueAt(daily.getBenefitRoutineState())) {
+                    checkpoint(); await daily.claimBenefit(); markStep();
+                }
+            }
+
+            if (rewardsOnly) {
                 await checkBooks();
-                if (cycleChanged && enabled('ranch_task')) daily.markTasksChanged();
+                await claimDailyRewards();
                 defer();
                 resetCycle();
                 return;
@@ -769,32 +777,26 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                 await act('ranch_feed_organic', 'feed', { all: true, bucketType: 1 });
             });
 
-            async function claimDailyRewards(): Promise<void> {
-                if (cycleChanged && !completedPhases.has('tasks')) daily.markTasksChanged();
-                await phase('tasks', async () => { if (enabled('ranch_task') && due(daily.getTaskRoutineState())) { checkpoint(); await daily.claimTasks(); markStep(); } });
-                await phase('share', async () => { if (enabled('ranch_share') && due(daily.getShareRoutineState())) { checkpoint(); await daily.claimShare(); markStep(); } });
-                await phase('benefit', async () => { if (enabled('ranch_daily_benefit') && due(daily.getBenefitRoutineState())) { checkpoint(); await daily.claimBenefit(); markStep(); } });
-            }
             await claimDailyRewards();
             lastCycleEndAt = Date.now();
             const shedDue = enabled('ranch_activate_shed') && shedCheckPending && shedNotifyAtStart !== shedNotifyRevision;
             const nextRoutine = Math.min(nextCheckAt, nextActionAt, cycleChanged ? lastCycleEndAt + 30_000 : Infinity);
             nextCheckAt = Math.max(lastCycleEndAt + SCENE_REENTRY_MS, shedDue ? lastCycleEndAt : nextRoutine);
-            nextBookAttemptAt = lastCycleEndAt + SCENE_REENTRY_MS;
+            nextRewardAttemptAt = lastCycleEndAt + SCENE_REENTRY_MS;
             retryAt = 0;
             resetCycle();
         });
     } catch (error: any) {
         if (error.code === 'RANCH_PATROL_YIELD') {
             defer();
-            if (bookOnly) resetCycle();
+            if (rewardsOnly) resetCycle();
             return;
         }
         resetCycle();
         if (error.code === 'RANCH_AUTOMATION_DISABLED') return;
-        if (bookOnly) {
-            nextBookAttemptAt = Date.now() + BOOK_CHECK_INTERVAL_MS;
-            log('牧场', `图鉴复查失败：${error.message}`, { module: 'ranch', event: 'ranch_illustrated', result: 'error' });
+        if (rewardsOnly) {
+            nextRewardAttemptAt = Date.now() + REWARD_CHECK_INTERVAL_MS;
+            log('牧场', `牧场奖励检查失败：${error.message}`, { module: 'ranch', event: 'ranch_reward_check', result: 'error' });
             return;
         }
         nextCheckAt = Date.now() + Math.max(require('../../config/ranch-automation').getRanchPatrolIntervalMs(auto), 10 * 60_000);
@@ -804,7 +806,7 @@ async function run(options: RoutineOptions = {}): Promise<void> {
 }
 
 module.exports = {
-    run, getRoutineState, selectAnimal, requestMarketCheck, noteMarketVisit, noteBookReward, noteRanchFacilities,
+    run, getRoutineState, selectAnimal, requestMarketCheck, noteMarketVisit, noteRanchFacilities,
     resetFriendSchedule: () => { nextFriendPatrolAt = 0; resetFriendCycle(); },
     resetSchedule: () => {
         requestMarketCheck();
@@ -816,8 +818,6 @@ module.exports = {
         nextFriendPatrolAt = 0;
         resetFriendCycle();
         shedCheckPending = true;
-        nextBookCheckAt = 0;
-        nextBookAttemptAt = 0;
         shedNotifyRevision++;
         retryAt = 0;
         resetCycle();

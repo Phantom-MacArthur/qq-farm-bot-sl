@@ -8,7 +8,7 @@ import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
 import { formatCompactAmount } from '@/utils/format-number'
@@ -16,7 +16,7 @@ import { formatCompactAmount } from '@/utils/format-number'
 const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const presence = useAccountPresence()
+const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const { mystery, mysteryLoading, mysteryPurchasing, mysteryHistory, error, notice } = storeToRefs(commerceStore)
 const clock = ref(Date.now())
@@ -86,9 +86,13 @@ function recordDiscountLabel(record: MysteryShopHistoryRecord) {
 
 // 商人状态与购买历史一起刷新：两者互不依赖，历史读失败也不影响当前货品展示。
 function load() {
+  if (isOffline.value)
+    return
   const accountId = String(currentAccountId.value || '')
-  void commerceStore.fetchMystery(accountId)
-  void commerceStore.fetchMysteryHistory(accountId)
+  return Promise.all([
+    commerceStore.fetchMystery(accountId),
+    commerceStore.fetchMysteryHistory(accountId),
+  ])
 }
 
 function purchase() {
@@ -117,7 +121,7 @@ watch(isOffline, (offline) => {
     purchaseDialogOpen.value = false
 })
 // 重新上线时按一次刷新键
-useReconnectRefresh(load)
+useReconnectRefresh(load, presence)
 onMounted(() => {
   mysteryHistory.value = []
   load()
@@ -140,7 +144,7 @@ onUnmounted(() => {
           status-icon="i-carbon-hourglass"
           :currencies="currencies"
           :loading="mysteryLoading"
-          :disabled="!currentAccountId || mysteryPurchasing"
+          :disabled="!currentAccountId || isOffline || mysteryPurchasing || (!mystery && !!error)"
           refresh-label="刷新神秘商人"
           @refresh="load"
         />
@@ -157,9 +161,7 @@ onUnmounted(() => {
         <div v-else-if="mysteryLoading && !mystery" class="shop-loading">
           <span class="i-svg-spinners-90-ring-with-bg" />
         </div>
-        <EmptyState v-else-if="error && !mystery" title="神秘商人读取失败" :description="error" tone="error" bare>
-          <RefreshButton label="重新读取" :loading="mysteryLoading" @click="commerceStore.fetchMystery(currentAccountId)" />
-        </EmptyState>
+        <OfflineState v-else-if="error && !mystery" :retry="load" />
 
         <!-- 商人未在访时不再放空态占位，正文位置交给购买历史；未到访状态由标题栏文案说明。 -->
         <article v-else-if="mystery?.active && mystery.npc" class="merchant-card" aria-label="神秘商人商品">
@@ -199,7 +201,7 @@ onUnmounted(() => {
         </article>
 
         <!-- 购买历史：商人未在访时占正文位置，在访时接在货品卡下方；超出高度在列表内部滚动。 -->
-        <template v-if="currentAccountId && (mystery || mysteryHistory.length)">
+        <template v-if="currentAccountId && presence === 'online' && (mystery || mysteryHistory.length)">
           <p v-if="!mysteryHistory.length" class="history-empty">
             暂无购买记录，手动和自动购买都会记录在这里。
           </p>

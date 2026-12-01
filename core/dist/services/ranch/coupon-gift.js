@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+const daily_completion_1 = require("../daily-completion");
 const { getServerTimeSec, log } = require('../../utils/utils');
 const { rpc, inScene, isUnlocked } = require('./transport');
 const { balance, loadBag, readRanchMallGoods } = require('./state');
@@ -7,17 +8,24 @@ const { error, quantity, signature } = require('./model');
 const reservations = require('./operation-state');
 const RANCH_LIMITED_MALL_SLOT = 7;
 const COUPON_ID = 1002;
-function getOffer(goods, now) {
-    const id = Number(goods.goods_id);
-    if (!Number.isSafeInteger(id) || id <= 0 || !String(goods.name).includes('礼包')
-        || goods.is_available !== true || goods.is_free || goods.is_owned || goods.ad_only || goods.share?.share_only
-        || Number(goods.price?.id) !== COUPON_ID || !goods.reward_items?.length)
+const COUPON_GIFT_ACTION = 'ranch_coupon_gift_buy';
+function isCouponGift(goods) {
+    const id = Number(goods?.goods_id);
+    return Number.isSafeInteger(id) && id > 0 && String(goods.name).includes('礼包')
+        && !goods.is_free && !goods.ad_only && !goods.share?.share_only
+        && Number(goods.price?.id) === COUPON_ID && !!goods.reward_items?.length;
+}
+function getPurchaseLimit(raw) {
+    const type = Number(raw?.limit_type);
+    const limit = Number(raw?.limit_count);
+    const bought = Number(raw?.bought_count);
+    if (![1, 2, 3, 4].includes(type) || !Number.isSafeInteger(limit) || limit <= 0
+        || !Number.isSafeInteger(bought) || bought < 0)
         return null;
-    const limit = goods.purchase_limit;
-    const limitCount = Number(limit?.limit_count);
-    const boughtCount = Number(limit?.bought_count);
-    if (![1, 2, 3, 4].includes(Number(limit?.limit_type)) || !Number.isSafeInteger(limitCount)
-        || !Number.isSafeInteger(boughtCount) || boughtCount < 0 || limitCount <= boughtCount)
+    return { type, remaining: Math.max(0, limit - bought) };
+}
+function getOffer(goods, limit, now) {
+    if (!limit?.remaining || goods.is_available !== true || goods.is_owned)
         return null;
     const startsAt = Number(goods.promotion_start_time || 0);
     const endsAt = Number(goods.promotion_end_time || 0);
@@ -27,27 +35,41 @@ function getOffer(goods, now) {
     const unitPrice = endsAt > now && discount > 0 ? discount : Number(goods.price?.count);
     if (!Number.isSafeInteger(unitPrice) || unitPrice <= 0)
         return null;
-    const count = limitCount - boughtCount;
-    return { id: String(id), count, cost: BigInt(unitPrice) * BigInt(count) };
+    const count = limit.remaining;
+    return { id: String(Number(goods.goods_id)), count, cost: BigInt(unitPrice) * BigInt(count) };
 }
 async function autoBuyRanchCouponGifts(enabled) {
-    if (!enabled() || !isUnlocked())
+    if (!enabled() || !isUnlocked() || (0, daily_completion_1.isDailyComplete)(COUPON_GIFT_ACTION))
         return 0;
     return inScene(async () => {
-        if (!enabled())
+        if (!enabled() || (0, daily_completion_1.isDailyComplete)(COUPON_GIFT_ACTION))
             return 0;
+        const check = (0, daily_completion_1.beginDailyCheck)(COUPON_GIFT_ACTION);
         const catalog = await readRanchMallGoods(RANCH_LIMITED_MALL_SLOT);
         const now = getServerTimeSec();
-        const gifts = catalog.filter(good => getOffer(good, now));
-        if (!gifts.length || !enabled())
+        const gifts = catalog.filter(isCouponGift).map(good => ({ good, limit: getPurchaseLimit(good.purchase_limit) }));
+        let dailyLimitReached = gifts.some(({ limit }) => limit?.type === 1 && limit.remaining === 0);
+        // Include known offers that may open later, even when currently unavailable.
+        let outstanding = gifts.filter(({ good, limit }) => {
+            const endsAt = Number(good.promotion_end_time || 0);
+            return limit?.remaining !== 0 && !(endsAt > 0 && endsAt <= now);
+        }).length;
+        const finishCatalog = () => {
+            if (dailyLimitReached && outstanding === 0)
+                (0, daily_completion_1.recordDailyMark)(check, 'completed');
+        };
+        const availableGifts = gifts.filter(({ good, limit }) => getOffer(good, limit, now));
+        if (!availableGifts.length || !enabled()) {
+            finishCatalog();
             return 0;
+        }
         const operations = reservations.forCurrentAccount();
         const wallet = balance(await loadBag(), COUPON_ID);
         let bought = 0;
-        for (const gift of gifts) {
+        for (const { good: gift, limit } of availableGifts) {
             if (!enabled())
                 break;
-            const offer = getOffer(gift, getServerTimeSec());
+            const offer = getOffer(gift, limit, getServerTimeSec());
             if (!offer)
                 continue;
             const target = `ranch:buyMall:${offer.id}`;
@@ -57,6 +79,7 @@ async function autoBuyRanchCouponGifts(enabled) {
             if (available < offer.cost)
                 continue;
             const label = `自动购买牧场${gift.name} ×${offer.count}`;
+            let receiptLimit = null;
             const confirmed = await operations.spend({
                 target, label, costs: [{ resourceKey: wallet.resourceKey, amount: offer.cost.toString() }], balances: [wallet],
             }, async () => {
@@ -69,14 +92,21 @@ async function autoBuyRanchCouponGifts(enabled) {
                 if (!reply.success || quantity(reply.goods_id) !== offer.id || signature(reply.reward_items) !== signature(expected)) {
                     throw error('RANCH_RESULT_UNKNOWN', '牧场点券礼包购买结果未确认，请核对商城');
                 }
+                receiptLimit = reply.purchase_limit ? getPurchaseLimit(reply.purchase_limit) : { type: limit.type, remaining: 0 };
                 return true;
             });
             if (!confirmed)
                 break;
+            if (receiptLimit?.remaining === 0) {
+                outstanding -= 1;
+                if (receiptLimit.type === 1)
+                    dailyLimitReached = true;
+            }
             wallet.total = (BigInt(wallet.total) - offer.cost).toString();
             bought += offer.count;
             log('牧场', label, { module: 'ranch', event: '点券限时礼包自动购买', result: 'ok' });
         }
+        finishCatalog();
         return bought;
     });
 }

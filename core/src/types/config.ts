@@ -59,6 +59,7 @@ export interface AutomationConfig extends RanchAutomationConfig, Record<keyof ty
   yishu_share: boolean;
   yishu_auto_sell: boolean;
   yishu_plant: boolean;
+  yishu_plant_maturity_limit: boolean;
   yishu_harvest: boolean;
   yishu_use_unshared_price: boolean;
   /** 空值保留旧版 yishu_auto_sell 的保存值。 */
@@ -98,6 +99,11 @@ export interface QuietHoursConfig {
   continueFarm: boolean;
 }
 
+export interface FriendBlacklistProfile {
+  name: string;
+  avatarUrl: string;
+}
+
 export interface AccountConfig {
   automation: AutomationConfig;
   plantingStrategy: PlantingStrategy;
@@ -109,6 +115,7 @@ export interface AccountConfig {
   friendsListCacheTtlSec: number;
   friendBlacklist: number[];
   ranchFriendBlacklist: number[];
+  friendBlacklistProfiles: Record<string, FriendBlacklistProfile>;
   plantBlacklist: number[];
   stealDelaySeconds: number;
   plantDelaySeconds: number;

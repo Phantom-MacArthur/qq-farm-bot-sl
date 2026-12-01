@@ -38,6 +38,7 @@ test('the refresh button format lives in the global stylesheet', () => {
   assert.match(style, /\.panel-refresh \.n-button__content \{[^}]*gap: var\(--ui-toolbar-control-gap\)/, '刷新键图标与文案间距应复用统一令牌')
   assert.match(style, /\.panel-refresh \.n-button__content \{[^}]*white-space: nowrap/, '文案不应换行')
   assert.match(style, /\.panel-refresh__label \{[^}]*white-space: nowrap/, '文案类必须禁止换行')
+  assert.match(style, /\.panel-refresh__label--standard \{[^}]*font-size: var\(--ui-font-size-medium-14\);[^}]*font-weight: var\(--fw-600\);/)
   // 收起文案的唯一开关：页面只改这个变量，几何一律由模板负责
   assert.match(style, /\.panel-refresh__label \{[^}]*display: var\(--refresh-label, inline\)/, '文案必须用 --refresh-label 切换显示，便于页面容器查询一行收起')
   assert.match(style, /\.panel-refresh__icon \{[^}]*font-size: calc\(var\(--n-icon-size/, '图标尺寸必须对齐 naive 的 --n-icon-size，否则会被 flex 压成非正方形')
@@ -47,6 +48,7 @@ test('the RefreshButton component consumes the global format instead of restylin
   const component = readFileSync(new URL('components/ui/RefreshButton.vue', srcDir), 'utf8')
   assert.match(component, /class="panel-refresh"/, '组件必须挂全局 .panel-refresh')
   assert.match(component, /class="panel-refresh__label"/, '组件文案必须用全局 .panel-refresh__label')
+  assert.match(component, /'panel-refresh__label--standard': label\.trim\(\) === '刷新'/)
   assert.match(component, /panel-refresh__icon/, '组件图标必须用全局 .panel-refresh__icon')
   assert.match(component, /type="primary"/, '刷新按钮统一为主色实底')
   // naive 给 #icon 插槽的图标挂了 6px margin-right，收起文案后图标右侧会多出一截死空间
@@ -70,11 +72,18 @@ test('pages collapse the label through --refresh-label instead of restyling the 
 })
 
 test('every refresh button goes through the template', () => {
-  const offenders = listVueFiles(srcDir)
+  const sources = listVueFiles(srcDir)
     .map(file => fileURLToPath(file))
     .map(file => path.relative(srcPath, file).split(path.sep).join('/'))
-    .filter(relative => !RENEW_ICON_EXCEPTIONS.has(relative))
-    .filter(relative => /i-carbon-renew/.test(readFileSync(new URL(relative, srcDir), 'utf8')))
+    .map(relative => [relative, readFileSync(new URL(relative, srcDir), 'utf8')])
+  const literalLabels = sources
+    .filter(([, source]) => [...source.matchAll(/<(button|NButton|BaseButton)\b(?:[^'"<>]|"[^"]*"|'[^']*')*>([\s\S]*?)<\/\1>/g)]
+      .some(([, , content]) => content.replace(/<[^>]*>/g, '').trim() === '刷新'))
+    .map(([relative]) => relative)
+  assert.deepEqual(literalLabels, [], '文案恰好是「刷新」的按钮应使用 RefreshButton')
+  const offenders = sources
+    .filter(([relative, source]) => !RENEW_ICON_EXCEPTIONS.has(relative) && /i-carbon-renew/.test(source))
+    .map(([relative]) => relative)
   assert.deepEqual(offenders, [], '这些文件绕过了 RefreshButton 模板，请改用 <RefreshButton>')
   const muge = readFileSync(new URL('components/activity/center/MugePage.vue', srcDir), 'utf8')
   assert.equal([...muge.matchAll(/<RefreshButton[^>]*title="刷新活动"[^>]*:disabled="busy \|\| !currentAccountId"[^>]*@click="refresh"/g)].length, 1)
@@ -107,7 +116,8 @@ test('访客筛选和刷新归入统一标题栏，保留原事件并防止不�
   assert.match(source, /async function refreshFriendsAndExpandedLands\(\)[^]*?await handleRefreshFriends\(\)[^]*?await refreshFriendLands\(gid\)/)
   assert.equal((source.match(/v-model="interactFilter"/g) || []).length, 1)
   assert.equal((header.match(/@click="refreshInteractRecords"/g) || []).length, 1)
-  assert.match(source, /<OfflineState v-else-if="activeTab === 'visitors'[^"\n]+interactError[^"\n]*" title="请求超时">\s*<template #action>\s*<RefreshButton label="重新加载访客记录" @click="refreshInteractRecords"/)
+  assert.match(source, /interactError\.value && !interactLoaded\.value \? refreshInteractRecords : undefined/)
+  assert.match(source, /<OfflineState v-else-if="firstReadRetry" :retry="firstReadRetry" \/>/)
 })
 
 test('搜索筛选排序与刷新复用标题栏 34px 和内容区 30px 的高度令牌', () => {
@@ -166,7 +176,7 @@ test('筛选框与排序按钮按全部候选项中最长的文案定宽', () =>
 
 test('藏品页：所有藏品平铺在标题栏卡片里，不再显示系列标题与说明行', () => {
   const collections = readFileSync(new URL('components/CollectionsPanel.vue', srcDir), 'utf8')
-  assert.match(collections, /<template #body>\s*(?:<!--[\s\S]*?-->\s*)?<div v-if="visibleItems\.length" class="book-grid">/)
+  assert.match(collections, /<template #body>\s*<OfflineState v-if="isOffline"[^>]*\/>\s*<div v-else-if="visibleItems\.length" class="book-grid">/)
   assert.match(collections, /:style="\{ '--tile-accent': accent \}"/, '稀有度色标挂在单个卡片上')
   assert.doesNotMatch(collections, /BookSection|series\.description|CollectionRulesPopover|visibleSeries/)
 })
@@ -216,7 +226,8 @@ test('背包离线时保留标题栏，只在内容区提示账号未运行', ()
   const template = bag.match(/<template>\s*<div class="panel-fill">([\s\S]*?)<div class="bag-toolbar/)?.[1]
   assert.ok(template, '应能定位到标题栏之前的模板片段')
   assert.doesNotMatch(template, /v-if|v-else|EmptyState/, '标题栏之前不能有状态分支把它整个替换掉')
-  assert.match(bag, /class="panel-scroll-body"[^]*?请先选择账号[^]*?<OfflineState v-else-if="isOffline" \/>[^]*?获取数据失败/)
+  assert.match(bag, /class="panel-scroll-body"[^]*?请先选择账号[^]*?<OfflineState v-else-if="isOffline" \/>\s*<OfflineState\s+v-else-if="firstReadFailed"/)
+  assert.match(bag, /const firstReadFailed = computed\([\s\S]*?bagLoadedAccountId\.value !== currentAccountId\.value/)
 })
 
 test('背包卡片精简：去掉编号/UID、等级与可否出售文案，底栏操作在左、数量在右', () => {
@@ -255,8 +266,8 @@ test('任务页：成长任务并入列表，一行一项并标出奖励与右�
 test('任务页：未选账号与明确离线分开显示，真实错误保留重试', () => {
   const panel = readFileSync(new URL('components/farm/FarmTaskPanel.vue', srcDir), 'utf8')
   const overview = readFileSync(new URL('components/DailyOverview.vue', srcDir), 'utf8')
-  assert.equal([...panel.matchAll(/<OfflineState\b/g)].length, 1)
   assert.match(panel, /请先选择账号[^]*?<OfflineState v-else-if="isOffline" \/>/)
+  assert.match(panel, /<OfflineState v-else-if="dailyGiftsError && !displayedGifts" :retry="refresh" \/>/)
   assert.match(panel, /v-if="dailyGiftsError"[^]*?@click="refresh"/)
   assert.doesNotMatch(panel, /启动账号后读取任务|暂无任务详情|taskEmptyText|empty-text/)
   assert.doesNotMatch(overview, /EmptyState|emptyText/, '列表组件不再自带空状态')
@@ -268,8 +279,8 @@ test('宠物页：离线只显示“账号未运行”，名册与“暂无宠�
   assert.equal(offline.length, 2, '宠物管理与守护记录各一个')
   assert.doesNotMatch(pet, /v-show="!loading && !statusLoading"/, '名册不再独立于状态链显示')
   assert.match(pet, /<template v-else-if="snapshot">\s*<section id="pet-roster"/)
-  assert.match(pet, /获取宠物数据失败[^]*?@click="refreshPetInfo"/)
-  assert.match(pet, /获取守护记录失败" :description="error"[^]*?@click="loadProtectLogs"/)
+  assert.match(pet, /<OfflineState v-else-if="error && !snapshot" :retry="refreshPetInfo" \/>/)
+  assert.match(pet, /<OfflineState v-else-if="protectLogsError && !protectLogsLoaded" :retry="loadProtectLogs" \/>/)
   assert.match(pet, /\$\{isConnected\.value \? ownedCount\.value : 0\}\/\$\{dogs\.value\.length \|\| PET_TOTAL\}/, '离线计数显示 0/总数')
   assert.match(pet, /全部宠物<small>\(\{\{ rosterCount \}\}\)<\/small>/)
 })
@@ -311,8 +322,10 @@ test('离线控件模板：断网图标、状态文字和只重连当前账号�
   assert.match(component, /class="offline-state"/)
   assert.match(component, /i-carbon-connection-signal-off/)
   assert.match(component, /\{\{ title \?\? '账号未运行' \}\}<\/strong>\s*<slot name="action">\s*<RefreshButton\s+label="重新加载账号信息"/)
-  assert.match(component, /:disabled="accountStore\.bulkRunning \|\| !accountStore\.currentAccountId"/)
-  assert.match(component, /@click="accountStore\.reloadCurrentAccount\(\)"/)
+  assert.match(component, /:disabled="disableReload \|\| unavailable \|\| retrying \|\| accountStore\.bulkRunning \|\| !accountStore\.currentAccountId"/)
+  assert.match(component, /@click="reload"/)
+  assert.match(component, /if \(!props\.retry\)\s*return accountStore\.reloadCurrentAccount\(\)/)
+  assert.match(component, /await props\.retry\(\)/)
   const settings = readFileSync(new URL('views/Settings.vue', srcDir), 'utf8')
   assert.match(settings, /@click="accountStore\.startAllAccounts\(\)"[^]*?>全部启动</)
   assert.doesNotMatch(component, /<style/, '不在组件里重复样式')
@@ -325,7 +338,7 @@ test('离线提示一律用 OfflineState，不再用 EmptyState 拼接', () => {
       && /connection-signal-off|账号未登录|title="账号未运行"/.test(source))
     .map(([rel]) => rel)
   assert.deepEqual(offenders, [])
-  const pages = ['components/farm/FarmPanel.vue', 'components/farm/FarmBagPanel.vue', 'components/PetPanel.vue', 'components/IllustratedPanel.vue', 'components/CollectionsPanel.vue', 'views/Friends.vue', 'views/SolarCalendar.vue', 'components/activity/center/ActivityDirectoryPage.vue']
+  const pages = ['components/farm/FarmPanel.vue', 'components/farm/FarmBagPanel.vue', 'components/PetPanel.vue', 'components/IllustratedPanel.vue', 'components/CollectionsPanel.vue', 'views/Friends.vue', 'views/SolarCalendar.vue', 'components/activity/center/ActivityCenterContent.vue']
   for (const page of pages)
     assert.match(readFileSync(new URL(page, srcDir), 'utf8'), /<OfflineState\b/, `${page} 应使用 OfflineState`)
 })
@@ -339,13 +352,11 @@ test('重新上线：只在同一账号离线→在线时执行一次当前页�
   const composable = readFileSync(new URL('composables/useReconnectRefresh.ts', srcDir), 'utf8')
   assert.match(composable, /id && id === prevId && prev === 'offline' && next === 'online'/)
   const pages = new Map([
-    ['components/MutationCatalogPanel.vue', 'load'],
     ['components/catalog/SeedsCatalog.vue', 'handleCalibrate'],
-    ['components/catalog/ItemsCatalog.vue', 'refreshItems'],
-    ['components/commerce/MallCatalogPanel.vue', 'load'],
-    ['components/commerce/MysteryShopPanel.vue', 'load'],
+    ['components/commerce/MallCatalogPanel.vue', 'load, presence'],
+    ['components/commerce/MysteryShopPanel.vue', 'load, presence'],
     ['components/activity/center/ShareRewardActivity.vue', '() => request()'],
-    ['views/SolarCalendar.vue', 'manualRefresh'],
+    ['views/SolarCalendar.vue', 'manualRefresh, presence'],
     ['components/activity/center/ActivityDirectoryPage.vue', '() => load(true)'],
     ['components/activity/center/PetDiaryPage.vue', 'load'],
     ['components/activity/center/MilkTeaPage.vue', '() => request()'],
@@ -375,21 +386,23 @@ test('账号数据面板明确离线时显示提示，确认上线后重读不�
     ['views/Friends.vue', /if \(id !== previousId\)\s*offlineAccountId = ''.*?if \(next === 'offline'\) \{\s*offlineAccountId = id.*?if \(offlineAccountId !== id\) \{\s*loadTabData\(\)\s*return\s*\}\s*offlineAccountId = ''.*?for \(const gid of expandedFriends\.value\)\s*void refreshFriendLands\(gid\)/s],
   ]) {
     const source = readFileSync(new URL(page, srcDir), 'utf8')
-    assert.match(source, /const isOffline = computed\(\(\) => presence\.value === 'offline'\)/, page)
-    assert.match(source, /<OfflineState v-else-if="isOffline" \/>[^]*?presence === 'unknown'/, page)
+    assert.match(source, /const isOffline = computed\(\(\) => presence\.value === 'offline'(?: \|\| presence\.value === 'none')?(?: \|\| firstReadFailed\.value)?\)/, page)
+    assert.match(source, /<OfflineState v-(?:else-)?if="isOffline(?: \|\| !currentAccountId)?"[^>]*\/>/, page)
+    assert.match(source, /presence === 'unknown'/, page)
     assert.match(source, reload, page)
   }
   const friends = readFileSync(new URL('views/Friends.vue', srcDir), 'utf8')
   assert.match(friends, /watch\(currentAccountId, \(\) => \{\s*expandedFriends\.value\.clear\(\)/)
 })
 
-test('土地和图鉴读取失败提供反馈，后台轮询跳过读取失败的土地', () => {
+test('土地和图鉴首次读取失败使用统一重试界面，后台轮询跳过读取失败的土地', () => {
   const read = file => readFileSync(new URL(file, srcDir), 'utf8')
   const farm = read('components/farm/FarmPanel.vue')
   const friends = read('views/Friends.vue')
   const illustrated = read('components/IllustratedPanel.vue')
-  assert.match(farm, /<EmptyState v-else-if="error"[^>]*title="土地读取失败"[^>]*>\s*<NButton secondary @click="refreshFarm">\s*重新读取/)
-  assert.match(illustrated, /<OfflineState v-else-if="isOffline" \/>[^]*?<EmptyState v-else-if="error"[^>]*title="图鉴加载失败"[^>]*>\s*<NButton secondary @click="refresh">重试<\/NButton>/)
+  assert.match(farm, /<OfflineState v-else-if="error" :retry="\(\) => farmStore\.fetchLands\(currentAccountId\)" \/>/)
+  assert.match(illustrated, /firstReadFailed = computed\(\(\) => !!error\.value && !data\.value\)/)
+  assert.match(illustrated, /<template #body>\s*<OfflineState v-if="isOffline" :retry="firstReadFailed && isConnected \? refresh : undefined" \/>/)
   assert.match(friends, /<OfflineState v-else-if="friendLandsError\[friend\.gid\]" class="offline-state--inline" \/>/)
   assert.match(style, /\.offline-state:not\(\.offline-state--inline\)/)
   assert.match(farm, /useIntervalFn\(\(\) => refreshFarmData\(!error\.value\), 60000\)/)
@@ -397,35 +410,40 @@ test('土地和图鉴读取失败提供反馈，后台轮询跳过读取失败�
   assert.match(friends, /friendLandsError\.value\[key\] \? undefined : refreshFriendLands\(key\)/)
 })
 
-test('商城：仅明确离线时显示统一提示，读取失败单独重试', () => {
-  for (const [panel, data, retry] of [
-    ['MallCatalogPanel', 'mall', 'load'],
-    ['MysteryShopPanel', 'mystery', 'commerceStore.fetchMystery(currentAccountId)'],
+test('商城：账号离线和首次读取失败使用统一提示，首次读取失败可重读当前列表', () => {
+  for (const [panel, failure] of [
+    ['MallCatalogPanel', '!mall && error'],
+    ['MysteryShopPanel', 'error && !mystery'],
   ]) {
     const source = readFileSync(new URL(`components/commerce/${panel}.vue`, srcDir), 'utf8')
     assert.match(source, /presence\.value === 'offline'/)
-    assert.equal([...source.matchAll(/<OfflineState\b/g)].length, 1)
-    assert.match(source, /请先选择账号[^]*?<OfflineState v-else-if="isOffline" \/>[^]*?<EmptyState v-else-if="[^"]*error[^"]*" title="[^"]+读取失败"/)
-    const errorState = source.match(/<EmptyState v-else-if="[^"]*error[^"]*"[^>]*>([^]*?)<\/EmptyState>/)?.[1] || ''
-    assert.ok(errorState.includes('label="重新读取"') && errorState.includes(`@click="${retry}"`), data)
+    assert.equal([...source.matchAll(/<OfflineState\b/g)].length, 2)
+    assert.match(source, /请先选择账号[^]*?<OfflineState v-else-if="isOffline" \/>/)
+    assert.ok(source.includes(`<OfflineState v-else-if="${failure}" :retry="load" />`), panel)
   }
   const mystery = readFileSync(new URL('components/commerce/MysteryShopPanel.vue', srcDir), 'utf8')
-  assert.match(mystery, /v-if="currentAccountId && \(mystery \|\| mysteryHistory\.length\)"[^]*?aria-label="购买历史"/)
+  assert.match(mystery, /v-if="currentAccountId && presence === 'online' && \(mystery \|\| mysteryHistory\.length\)"[^]*?class="history-empty"[^]*?aria-label="购买历史"/)
   const page = readFileSync(new URL('views/GameMall.vue', srcDir), 'utf8')
   assert.match(page, /<MysteryShopPanel v-if="activeTab === 'mystery'" \/>\s*<MallCatalogPanel v-else/)
   assert.doesNotMatch(page, /<OfflineState/)
 })
 
-test('活动离线时保留子菜单和标题栏，离线提示上下各留 12px', () => {
+test('活动目录离线时保留入口，进入账号相关的详情才显示提示', () => {
   const read = file => readFileSync(new URL(file, srcDir), 'utf8')
-  assert.match(read('components/activity/center/ActivityCenterContent.vue'), /<ActivityDirectoryPage\s+v-if="!selectedActivity \|\| \(isOffline && selectedActivity !== 'yishuhuanfu'\)"\s+:offline="isOffline"/)
-  assert.match(read('components/activity/center/YishuHuanfuActivityPage.vue'), /const currentActivity = computed\(\(\) => offline\.value \? null : yishuHuanfu\.value\)/)
+  const content = read('components/activity/center/ActivityCenterContent.vue')
+  assert.match(content, /<ActivityDirectoryPage\s+v-if="!selectedActivity"\s+:offline="isOffline"/)
+  assert.match(content, /v-else-if="!canReadAccountDetails && selectedActivity !== 'yishuhuanfu'"[^]*?<OfflineState/)
+  const yishu = read('components/activity/center/YishuHuanfuActivityPage.vue')
+  assert.match(yishu, /const currentActivity = computed\(\(\) => offline\.value \|\| panelUnavailable\.value \? null : yishuHuanfu\.value\)/)
+  assert.match(yishu, /<section v-if="currentAccountId && currentActivity && !firstReadFailed" class="yshf-wallet\b/)
   const directory = read('components/activity/center/ActivityDirectoryPage.vue')
-  assert.match(directory, /<PageTabs\b[^]*?<\/PageTabs>[^]*?class="activity-toolbar panel-titlebar panel-titlebar--flush\b[^"]*"[^]*?class="panel-scroll-body">\s*<OfflineState v-if="offline" \/>/)
-  assert.match(directory, /:disabled="!currentAccountId \|\| offline"/)
+  assert.match(directory, /<PageTabs\b[^]*?<\/PageTabs>[^]*?class="activity-toolbar panel-titlebar panel-titlebar--flush\b[^"]*"[^]*?class="panel-scroll-body"[^]*?v-for="activity in activeCards"/)
+  assert.match(directory, /api\.get\('\/api\/activity\/directory', \{ params: \{ space \}/)
+  assert.match(directory, /timestamp > 0 && Number\.isFinite/)
+  assert.match(directory, /<OfflineState v-else-if="error && !hasActivities && !catalogAvailable"/)
   assert.match(read('style.css'), /\.offline-state\s*\{[^}]*padding:\s*12px 20px;/)
   const friends = read('views/Friends.vue')
-  assert.match(friends, /<OfflineState v-else-if="isOffline" \/>[^]*?<template v-else>[^]*?<div v-else-if="activeTab === 'blacklist'" class="blacklist-tab">/)
+  assert.match(friends, /<OfflineState v-else-if="isOffline \|\| !currentAccountId" :disable-reload="isRecordTab" \/>[^]*?<template v-else>[^]*?<div v-else-if="activeTab === 'blacklist'" class="blacklist-tab">/)
   assert.match(friends, /<div v-if="blacklist\.length === 0" class="blacklist-empty">/)
 })
 
@@ -433,14 +451,13 @@ test('节令、概览、设置和生涯：离线只替换依赖连接的内容',
   const read = file => readFileSync(new URL(file, srcDir), 'utf8')
   for (const page of ['views/Settings.vue', 'components/AccountCareerModal.vue']) {
     const source = read(page)
-    assert.equal([...source.matchAll(/<OfflineState\b/g)].length, 1, page)
     assert.match(source, /<OfflineState v-(?:else-)?if="isOffline" \/>/)
   }
   const solar = read('views/SolarCalendar.vue')
   assert.equal([...solar.matchAll(/<OfflineState\b/g)].length, 1)
   assert.match(solar, /<PageTabs[^>]+seasonId.*?<\/PageTabs>/s)
-  assert.match(solar, /<section v-if="currentAccountId && \(isOffline \|\| calendarData\)"[^>]*>.*?<header v-if="isOffline \|\| season" class="panel-titlebar panel-titlebar--flush\b[^"]*"[^>]*>.*?seasonTabs\.find\(entry => entry\.id === seasonId\)\?\.name.*?<\/header>\s*<div v-if="isOffline" class="panel-scroll-body[^>]*>\s*<OfflineState \/>/s)
-  assert.match(solar, /v-else-if="!isOffline && \(error \|\| !calendarData\)".*?@click="manualRefresh"/s)
+  assert.match(solar, /<section v-if="currentAccountId && \(showOffline \|\| calendarData\)"[^>]*>.*?<header v-if="showOffline \|\| season" class="panel-titlebar panel-titlebar--flush\b[^"]*"[^>]*>.*?seasonTabs\.find\(entry => entry\.id === seasonId\)\?\.name.*?<\/header>\s*<div v-if="showOffline" class="panel-scroll-body[^>]*>\s*<OfflineState :retry=/s)
+  assert.match(solar, /v-else-if="!showOffline && !calendarData".*?@click="manualRefresh"/s)
   assert.doesNotMatch(read('views/Dashboard.vue'), /账号未运行/)
   const settings = read('views/Settings.vue')
   assert.match(settings, /v-else-if="seedOptionsError"[^]*?@click="fetchSeedOptions\(currentAccountId\)"/)

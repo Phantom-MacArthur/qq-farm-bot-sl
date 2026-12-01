@@ -3,9 +3,11 @@ import type { ActivityTab } from '@/components/activity/BottomNav.vue'
 import type { ActivityDirectoryItemDto, ActivityGameplayKey } from '@/stores/activity-center'
 import { useNotification } from 'naive-ui/es/notification'
 import { storeToRefs } from 'pinia'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { resolveActivityGameplay } from '@/components/activity/gameplays'
+import BaseButton from '@/components/ui/BaseButton.vue'
+import OfflineState from '@/components/ui/OfflineState.vue'
 import { useAccountOffline, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useActivityCenterStore } from '@/stores/activity-center'
@@ -42,10 +44,12 @@ const linkedActivity = computed(() => {
 })
 const selectedActivity = ref<ActivityGameplayKey | null>(null)
 const selectedInstanceId = ref('')
+const selectedActivityName = ref('')
 const isOffline = useAccountOffline()
+const canReadAccountDetails = computed(() => !!currentAccountId.value && !isOffline.value)
 const appStore = useAppStore()
-watch([selectedActivity, isOffline], ([activity, offline]) => {
-  appStore.activityUsesCustomLayout = !!activity && !offline && activity !== 'muge' && activity !== 'yishuhuanfu'
+watch([selectedActivity, canReadAccountDetails], ([activity, canRead]) => {
+  appStore.activityUsesCustomLayout = !!activity && canRead && activity !== 'muge' && activity !== 'yishuhuanfu'
 }, { immediate: true })
 const stellarEntryTab = ref<ActivityTab>('travel')
 
@@ -62,6 +66,7 @@ async function openActivity(activity: ActivityDirectoryItemDto) {
 
   selectedActivity.value = gameplay.module.key
   selectedInstanceId.value = activity.instanceId || activity.activityIds.find(id => ['2026092501', '2026110104'].includes(id)) || ''
+  selectedActivityName.value = activity.name
   await loadSelectedActivity()
 }
 
@@ -96,10 +101,9 @@ watch(linkedActivity, (activity, previous) => {
     return
   selectedActivity.value = activity
   selectedInstanceId.value = ''
+  selectedActivityName.value = activity === 'muge' ? '牧歌图鉴手册' : ''
   if (activity)
     void loadSelectedActivity()
-  else if (props.space === 'farm' && isDirectoryRoute.value)
-    void activityStore.refresh(accountId())
 }, { immediate: true })
 
 watch(currentAccountId, () => {
@@ -108,8 +112,6 @@ watch(currentAccountId, () => {
     return
   }
   selectedActivity.value = null
-  if (props.space === 'farm')
-    activityStore.refresh(accountId())
 }, { flush: 'post' })
 
 watch([notice, actionError], ([successMessage, failureMessage]) => {
@@ -139,12 +141,7 @@ watch([notice, actionError], ([successMessage, failureMessage]) => {
   activityStore.clearActionMessages()
 })
 
-useReconnectRefresh(() => selectedActivity.value ? loadSelectedActivity() : activityStore.refresh(accountId()))
-
-onMounted(() => {
-  if (props.space === 'farm' && !linkedActivity.value)
-    activityStore.refresh(accountId())
-})
+useReconnectRefresh(loadSelectedActivity)
 onBeforeUnmount(() => {
   appStore.activityUsesCustomLayout = false
 })
@@ -152,12 +149,23 @@ onBeforeUnmount(() => {
 
 <template>
   <ActivityDirectoryPage
-    v-if="!selectedActivity || (isOffline && selectedActivity !== 'yishuhuanfu')"
+    v-if="!selectedActivity"
     :offline="isOffline"
     :space="space"
     @back="goBack"
     @open="openActivity"
   />
+  <section v-else-if="!canReadAccountDetails && selectedActivity !== 'yishuhuanfu'" class="page-card-surface panel-scroll-layout">
+    <header class="panel-titlebar panel-titlebar--flush margin-shell"><div class="margin-content">
+      <BaseButton size="sm" variant="secondary" @click="goBack">
+        返回活动列表
+      </BaseButton>
+      <strong>{{ selectedActivityName || '活动详情' }}</strong>
+    </div></header>
+    <div class="panel-scroll-body">
+      <OfflineState :title="currentAccountId ? undefined : '请先选择账号'" />
+    </div>
+  </section>
   <MugePage v-else-if="selectedActivity === 'muge'" @back="goBack" />
   <MilkTeaPage v-else-if="selectedActivity === 'milk'" @back="goBack" />
   <ShareRewardActivity v-else-if="selectedActivity === 'happy'" :activity-id="selectedInstanceId" @back="goBack" />

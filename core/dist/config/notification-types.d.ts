@@ -1,3 +1,4 @@
+import type { OfflineReminder } from '../types/config';
 export interface NotificationTypes {
     offline: boolean;
     mysteryArrival: boolean;
@@ -23,4 +24,9 @@ export type PushNotification = {
 });
 export declare function normalizeFarmActivityEvents(input: unknown): FarmActivityEvent[];
 export declare function normalizeNotificationTypes(input?: Partial<NotificationTypes>): NotificationTypes;
+export declare function getOfflinePushCredentials(config: Partial<OfflineReminder>, channel: string): {
+    token: string;
+    wxPusherUid: string;
+};
+export declare function mergeOfflineReminderConfig(saved: Partial<OfflineReminder>, draft: Partial<OfflineReminder>): Partial<OfflineReminder>;
 //# sourceMappingURL=notification-types.d.ts.map

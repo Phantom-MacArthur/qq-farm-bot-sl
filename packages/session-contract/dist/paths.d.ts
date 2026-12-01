@@ -7,6 +7,7 @@ export interface ResolveRuntimePathsOptions {
     defaultRuntimeDir?: string;
     defaultResourceRoot?: string;
     defaultWebRoot?: string;
+    useDefaultWebRootPointer?: boolean;
     defaultShareFilePath?: string;
     platform?: NodeJS.Platform;
 }
@@ -37,6 +38,6 @@ export declare function resolveSessionSocketEndpoint(rawSocketPath: string, plat
     configured: string;
     endpoint: string;
 };
-export declare function resolveWebRootInfo(runtimeDir: string, defaultWebRoot: string, env?: NodeJS.ProcessEnv): WebRootInfo;
+export declare function resolveWebRootInfo(runtimeDir: string, defaultWebRoot: string, env?: NodeJS.ProcessEnv, useDefaultWebRootPointer?: boolean): WebRootInfo;
 export declare function resolveRuntimePaths(options?: ResolveRuntimePathsOptions): RuntimePaths;
 //# sourceMappingURL=paths.d.ts.map
