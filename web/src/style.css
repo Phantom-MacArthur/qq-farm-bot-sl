@@ -1289,15 +1289,29 @@ th {
   white-space: nowrap;
 }
 
+/* 标准刷新文案的字型不随标题栏或商城的按钮样式变化。 */
+.panel-refresh__label--standard {
+  font-size: var(--ui-font-size-medium-14);
+  font-weight: var(--fw-600);
+}
+
 /* —— 账号离线提示统一格式 ——
    账号没运行 / 没连上时，显示断网图标、「账号未运行」和重新加载按钮，不为容器添加边框或背景。
    新页面直接用 components/ui/OfflineState.vue，不要再用 EmptyState 拼离线提示。 */
-.panel-scroll-layout:has(> .panel-scroll-body .offline-state:not(.offline-state--inline)) {
+.panel-scroll-layout:has(
+  > .panel-scroll-body .offline-state:not(.offline-state--inline),
+  > .margin-content > .panel-scroll-body .offline-state:not(.offline-state--inline)
+) {
   row-gap: 0;
   padding-block-end: 0;
 }
 
+.panel-scroll-layout > .margin-content:has(> .panel-scroll-body .offline-state:not(.offline-state--inline)) {
+  margin-block-end: 0;
+}
+
 .offline-state {
+  --ui-disabled-button-weight: var(--fw-600);
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -2237,7 +2251,7 @@ progress.ui-progress-track::-webkit-progress-bar {
   .page-tabs .n-tabs-tab, .shop-asset, .shop-asset b, .shop-bar__status,
   .goods-tag, .goods-price, .goods-price strong, .goods-card__single b,
   .reward-total, .reward-chip b, .shop-message,
-  .empty-state__title, .empty-state__description, .offline-state__title, .offline-state__description,
+  .empty-state__title, .empty-state__description,
   .merchant-status, .merchant-status__text, .merchant-discount, .merchant-offer__qty,
   .merchant-price, .merchant-price strong, .merchant-hint, .history-empty,
   .history-row__name b, .history-row__price, .history-row__discount,
@@ -2261,7 +2275,7 @@ progress.ui-progress-track::-webkit-progress-bar {
   font-weight: normal;
 }
 
-.mall-typography :is(.panel-scroll-body, .purchase-foot, .dialog-actions) :is(button, .n-button) {
+.mall-typography :is(.panel-scroll-body, .purchase-foot, .dialog-actions) :is(button, .n-button):not(:where(.offline-state *)) {
   font-size: var(--ui-font-size-small-13);
   font-weight: normal;
 }

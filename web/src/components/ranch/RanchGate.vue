@@ -5,17 +5,18 @@ import { ref, watch } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
-import { useAccountPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
 
-/** 首次读取失败保留重试入口；已有数据时用轻提示展示错误，待核对操作保留确认入口。 */
-defineEmits<{ retry: [] }>()
+/** 首次读取失败时使用离线界面，已有数据时用轻提示展示错误。 */
+defineProps<{ forceOffline?: boolean }>()
+const emit = defineEmits<{ retry: [] }>()
 const ranch = useRanchStore()
 const { state, error, networkError, busy } = storeToRefs(ranch)
 const toast = useToastStore()
-const presence = useAccountPresence()
+const presence = useAccountPanelPresence()
 watch(error, (message) => {
   if (message && state.value && presence.value !== 'offline')
     toast.error(message)
@@ -34,15 +35,12 @@ async function acknowledge() {
 </script>
 
 <template>
-  <OfflineState v-if="presence === 'offline' || (networkError && !state)" />
+  <slot v-if="forceOffline || presence === 'offline' || (!state && (error || networkError))" name="offline" :retry="presence === 'online' ? () => emit('retry') : undefined">
+    <OfflineState :retry="presence === 'online' ? () => emit('retry') : undefined" />
+  </slot>
   <div v-else-if="!state && !error" class="ranch-gate__loading" role="status" aria-label="正在读取牧场">
     <span class="i-svg-spinners-90-ring-with-bg" />
   </div>
-  <EmptyState v-else-if="!state" tone="error" title="牧场读取失败" :description="error" icon="i-carbon-warning-alt">
-    <NButton secondary @click="$emit('retry')">
-      重新读取
-    </NButton>
-  </EmptyState>
   <EmptyState v-else-if="!state.unlocked" title="牧场尚未开放" :description="state.reason" icon="i-carbon-locked" />
   <template v-else>
     <div v-for="operation in state.pendingOperations" :key="operation.id" class="ranch-gate__message" role="status">

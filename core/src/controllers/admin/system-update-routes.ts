@@ -71,6 +71,28 @@ function mountSystemUpdateRoutes(app: Application): void {
             sendUpdateError(res, err);
         }
     });
+
+    app.get('/api/system/update/git-history', async (req: Request, res: Response) => {
+        try {
+            const data = await systemUpdate.listSystemGitHistory({
+                offset: req.query.offset,
+                head: req.query.head,
+                refresh: req.query.refresh === '1',
+            });
+            res.json({ ok: true, data });
+        } catch (err: any) {
+            sendUpdateError(res, err);
+        }
+    });
+
+    app.post('/api/system/update/rollback-git', requireJson, async (req: Request, res: Response) => {
+        try {
+            const data = await systemUpdate.rollbackSystemGitCommit(req.body?.commit);
+            res.json({ ok: true, data });
+        } catch (err: any) {
+            sendUpdateError(res, err);
+        }
+    });
 }
 
 module.exports = { mountSystemUpdateRoutes };

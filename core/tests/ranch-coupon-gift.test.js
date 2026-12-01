@@ -19,9 +19,15 @@ function gift(overrides = {}) {
 function setup({ catalog = [gift()], total = '200', locked = '0', reserved = '0', unlocked = true, validReceipt = true } = {}) {
     const calls = [];
     const pending = [];
+    const snapshot = { catalog, now, day: 1, completedDay: 0 };
     const signature = items => items.map(item => `${item.id}:${item.count}`).sort().join('|');
     const dependencies = {
-        '../../utils/utils': { getServerTimeSec: () => now, log() {} },
+        '../../utils/utils': { getServerTimeSec: () => snapshot.now, log() {} },
+        '../daily-completion': {
+            beginDailyCheck: action => { assert.equal(action, 'ranch_coupon_gift_buy'); return snapshot.day; },
+            isDailyComplete: action => { assert.equal(action, 'ranch_coupon_gift_buy'); return snapshot.completedDay === snapshot.day; },
+            recordDailyMark: (ticket, status) => { assert.equal(status, 'completed'); snapshot.completedDay = ticket; },
+        },
         './transport': {
             isUnlocked: () => unlocked,
             inScene: async run => { calls.push('scene'); return run(); },
@@ -33,7 +39,7 @@ function setup({ catalog = [gift()], total = '200', locked = '0', reserved = '0'
             },
         },
         './state': {
-            readRanchMallGoods: async slot => { assert.equal(slot, 7); calls.push('catalog'); return catalog; },
+            readRanchMallGoods: async slot => { assert.equal(slot, 7); calls.push('catalog'); return snapshot.catalog; },
             loadBag: async () => { calls.push('bag'); return {}; },
             balance: (_bag, id) => { assert.equal(id, 1002); return { resourceKey: 'item:1002', total, locked }; },
         },
@@ -50,7 +56,7 @@ function setup({ catalog = [gift()], total = '200', locked = '0', reserved = '0'
     };
     const module = { exports: {} };
     vm.runInNewContext(source, { module, exports: module.exports, require: name => dependencies[name] });
-    return { buy: module.exports.autoBuyRanchCouponGifts, calls };
+    return { buy: module.exports.autoBuyRanchCouponGifts, calls, snapshot };
 }
 
 test('ranch coupon gifts use the ranch limited catalog and the current coupon price', async () => {
@@ -83,4 +89,37 @@ test('a ranch coupon purchase with an unconfirmed receipt is not submitted again
     await assert.rejects(buy(() => true), { code: 'RANCH_RESULT_UNKNOWN' });
     assert.equal(await buy(() => true), 0);
     assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] === '21001'), [['21001', 3]]);
+});
+
+test('ranch coupon gifts keep checking until a later offer is also exhausted, then resume the next game day', async () => {
+    const first = gift({ promotion_end_time: 0 });
+    const later = gift({ goods_id: 21002, is_available: false, promotion_start_time: now + 30, promotion_end_time: 0 });
+    const { buy, calls, snapshot } = setup({ catalog: [first, later] });
+    assert.equal(await buy(() => true), 3);
+    assert.equal(snapshot.completedDay, 0);
+    const exhausted = { ...first, is_available: false, purchase_limit: { limit_type: 1, limit_count: 4, bought_count: 4 } };
+    snapshot.catalog = [exhausted, { ...later, is_available: true }];
+    snapshot.now += 30;
+    assert.equal(await buy(() => true), 3);
+    assert.equal(snapshot.completedDay, 1);
+    assert.equal(await buy(() => true), 0);
+    assert.equal(calls.filter(call => call === 'catalog').length, 2);
+    assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0].startsWith('210')), [['21001', 3], ['21002', 3]]);
+
+    snapshot.day += 1;
+    snapshot.catalog = [first];
+    assert.equal(await buy(() => true), 3);
+    assert.equal(calls.filter(call => call === 'catalog').length, 3);
+});
+
+test('ranch coupon gifts pause when every applicable daily limit is already exhausted', async () => {
+    const full = gift({ is_available: false, purchase_limit: { limit_type: 1, limit_count: 4, bought_count: 4 } });
+    const { buy, calls, snapshot } = setup({ catalog: [] });
+    assert.equal(await buy(() => true), 0);
+    assert.equal(snapshot.completedDay, 0);
+    snapshot.catalog = [full];
+    assert.equal(await buy(() => true), 0);
+    assert.equal(snapshot.completedDay, 1);
+    assert.equal(await buy(() => true), 0);
+    assert.deepEqual(calls, ['scene', 'catalog', 'scene', 'catalog']);
 });

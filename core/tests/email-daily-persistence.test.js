@@ -183,14 +183,18 @@ test('状态写入失败时不发送邮箱请求', async (t) => {
     assert.equal(h.methods.length, 0);
 });
 
-test('Worker 登录立即检查邮箱，同日不再轮询，仅跨日重跑日常任务', async (t) => {
+test('mailbox runs with hourly rewards across midnight and respects its own switch', async (t) => {
     const h = emailHarness(t);
+    h.clock.now = Date.parse('2026-11-09T15:45:00Z');
     const email = h.load();
     const filename = path.resolve(__dirname, '../dist/core/worker.js');
+    const hour = 60 * 60_000;
     let tick;
-    let otherRoutines = 0;
+    let nextAt;
+    let savedAt = 0;
+    let charityRuns = 0;
     let shareRuns = 0;
-    const automation = {};
+    const automation = { farm_email_rewards: true, farm_daily_share: true };
     const noop = () => {};
     const modules = {
         'node:worker_threads': {},
@@ -199,59 +203,47 @@ test('Worker 登录立即检查邮箱，同日不再轮询，仅跨日重跑日�
         '../services/email': email,
         '../services/status': { setRecordGoldExpHook: noop },
         '../services/farm-activity-events': { farmActivityEvents: { on: noop } },
+        '../services/daily-completion': {
+            REWARD_CHECK_INTERVAL_MS: hour,
+            getLastRewardCheckAt: () => savedAt,
+            recordRewardCheck: (_key, at) => { savedAt = at; },
+        },
         '../services/automation-lock': { runExclusiveAutomationTask: (_name, run) => Promise.resolve().then(run) },
-        '../services/scheduler': { createScheduler: () => ({ clear: noop, setIntervalTask: (_name, ms, fn) => {
-            assert.equal(ms, 30000);
+        '../services/scheduler': { createScheduler: () => ({ clear: noop, setTimeoutTask: (name, ms, fn) => {
+            assert.equal(name, 'farm_reward_checks');
+            nextAt = h.clock.now + ms;
             tick = fn;
         } }) },
-        '../services/warehouse': { openCharitySettlementGiftPacksSilently: async () => { otherRoutines += 1; } },
+        '../services/warehouse': { openCharitySettlementGiftPacksSilently: async () => { charityRuns += 1; } },
         '../services/share': { checkDailyShareStatus: () => { shareRuns += 1; } },
-        '../services/monthcard': { performDailyMonthCardGift: noop },
-        '../services/mall': { buyFreeGifts: noop },
-        '../services/qqvip': { performDailyVipGift: noop },
         '../utils/network': { networkEvents: { on: noop } },
         '../utils/utils': { ...h.utils, setLogHook: noop },
+        '../utils/request-context': { runWithRequestClass: (_name, run) => run() },
     };
-    const worker = vm.runInNewContext(`${fs.readFileSync(filename, 'utf8')}\n;({
-        configure: applyRuntimeConfig,
-        start() { loginReady = true; startDailyRoutineTimer(); },
-    })`, {
+    const worker = vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\n;({' +
+        'configure: applyRuntimeConfig, async start() { loginReady = true; unifiedSchedulerRunning = true;' +
+        'await runFarmRewardChecks(() => loginReady); scheduleFarmRewardChecks(); } })', {
         exports: {}, Date: h.ClockDate,
         process: { env: { FARM_ACCOUNT_ID: 'worker' }, send: noop, on: noop, once: noop },
         require: name => modules[name] || {},
     }, { filename });
-    const flush = () => new Promise(resolve => setImmediate(resolve));
     worker.configure({});
-    worker.start();
-    await flush();
-    assert.equal(h.methods.length, 2, '登录上线立即检查邮箱');
-    assert.equal(otherRoutines, 1);
-    // 同日多次 30 秒轮询（即使冷却已过）也不再单独检查邮箱
-    h.clock.now += 30 * 1000;
-    tick();
-    await flush();
-    h.clock.now += 30 * 60 * 1000;
-    tick();
-    await flush();
-    assert.equal(h.methods.length, 2, '同日轮询不会重复检查邮箱');
-    assert.equal(otherRoutines, 1, '同日轮询不重跑日常任务');
-    // 跨日（+08 进到 Nov10）：日常任务重跑；邮箱距上次检查已久，随日常任务重新检查
-    h.clock.now = Date.parse('2026-11-09T16:00:00Z');
-    tick();
-    await flush();
-    assert.equal(h.methods.length, 4, '跨日会随日常任务重新检查邮箱');
-    assert.equal(otherRoutines, 2);
-    // 跨日后的同日轮询依旧不再单独检查邮箱
-    h.clock.now += 30 * 1000;
-    tick();
-    await flush();
-    assert.equal(h.methods.length, 4, '跨日检查后的同日轮询不会重请');
+    await worker.start();
+    assert.equal(h.methods.length, 2);
+    assert.equal(charityRuns, 1);
+    assert.equal(shareRuns, 1);
+    assert.equal(nextAt, Date.parse('2026-11-09T16:45:00Z'));
+
+    h.clock.now = nextAt;
+    await tick();
+    assert.equal(h.methods.length, 4);
+    assert.equal(charityRuns, 2);
+    assert.equal(shareRuns, 2);
 
     automation.farm_email_rewards = false;
-    h.clock.now = Date.parse('2026-11-10T16:00:00Z');
-    tick();
-    await flush();
-    assert.equal(h.methods.length, 4, '关闭邮箱后跨日也不会检查邮箱');
-    assert.equal(otherRoutines, 2, '邮箱附带的礼包检查也暂停');
-    assert.equal(shareRuns, 3, '分享礼包仍独立运行');
+    h.clock.now = nextAt;
+    await tick();
+    assert.equal(h.methods.length, 4);
+    assert.equal(charityRuns, 2);
+    assert.equal(shareRuns, 3);
 });

@@ -1,5 +1,6 @@
 import type { Application } from 'express';
 import type { AdminContext } from './context';
+import { getCachedActivityDirectory } from '../../services/activity-directory-cache';
 export {};
 
 /**
@@ -147,17 +148,24 @@ function mountActivityUpdateRoutes(app: Application, ctx: AdminContext): void {
     res.json({ ok: true, ...getActivityUpdateState() });
   });
 
-  app.get('/api/activity/directory', (_req: any, res: any) => {
+  app.get('/api/activity/directory', (req: any, res: any) => {
+    const space = req.query?.space === 'ranch' ? 'ranch' : 'farm';
     const state = getActivityUpdateState();
-    const online = state.report?.online;
+    const online = space === 'farm' ? state.report?.online : null;
+    const hasOnlineCatalog = Boolean((online?.available || online?.stale) && Array.isArray(online.activities));
+    const scannedAt = hasOnlineCatalog ? online.lastSuccessfulScannedAt || online.scannedAt || 0 : 0;
+    const known = getCachedActivityDirectory(space);
+    const cached = known && known.scannedAt >= scannedAt ? known : null;
+    const activities = cached?.activities ?? (hasOnlineCatalog ? online.activities : []);
     res.json({
       ok: true,
-      scannedAt: online?.scannedAt || state.report?.scannedAt || 0,
+      available: Boolean(cached || hasOnlineCatalog),
+      scannedAt: cached?.scannedAt ?? scannedAt,
       knownActivityIds,
-      activities: online?.activities || [],
-      activityWindows: online?.activityWindows || [],
-      groups: online?.groups || [],
-      unknownActivityIds: online?.unknownActivityIds || [],
+      activities,
+      activityWindows: cached?.activities ?? (hasOnlineCatalog ? online.activityWindows || [] : []),
+      groups: hasOnlineCatalog ? online.groups || [] : [],
+      unknownActivityIds: hasOnlineCatalog ? online.unknownActivityIds || [] : [],
     });
   });
 

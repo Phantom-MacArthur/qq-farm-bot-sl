@@ -180,6 +180,7 @@ function getControlConfig(env = process.env) {
         activeWebPath: runtimePaths.webRootPointerFile,
         shareFilePath: runtimePaths.shareFilePath,
         activeReleasesPath: path.join(runtimePaths.runtimeDir, 'active-releases.json'),
+        rollbackPinPath: path.join(runtimePaths.runtimeDir, 'panel-rollback.json'),
         port,
         stopTimeoutMs,
         startTimeoutMs,
@@ -187,10 +188,14 @@ function getControlConfig(env = process.env) {
 }
 
 function writeJsonAtomic(filePath, data) {
+    writeFileAtomic(filePath, JSON.stringify(data, null, 2));
+}
+
+function writeFileAtomic(filePath, data) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
     try {
-        fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+        fs.writeFileSync(tmp, data);
         fs.renameSync(tmp, filePath);
     } finally {
         fs.rmSync(tmp, { force: true });
@@ -218,10 +223,12 @@ function readPidFile(pidPath) {
 
 function readActiveReleases(cfg) {
     const raw = fs.existsSync(cfg.activeReleasesPath) ? JSON.parse(fs.readFileSync(cfg.activeReleasesPath, 'utf8')) : {};
+    const rollback = fs.existsSync(cfg.rollbackPinPath) ? JSON.parse(fs.readFileSync(cfg.rollbackPinPath, 'utf8')) : null;
     return {
         host: raw.host || { active: null, previous: null, history: [] },
         backend: raw.backend || { active: null, previous: null, history: [] },
         web: raw.web || { active: null, previous: null, history: [] },
+        rollback,
     };
 }
 
@@ -236,30 +243,33 @@ function nextReleaseSlot(slot, releaseId, keepBackups = true, discardedId = null
 }
 
 function recordActiveRelease(cfg, kind, releaseId) {
-    const state = readActiveReleases(cfg);
+    const { rollback, ...state } = readActiveReleases(cfg);
     state[kind] = nextReleaseSlot(state[kind], releaseId);
     writeJsonAtomic(cfg.activeReleasesPath, state);
-    return state;
+    return { ...state, rollback };
 }
 
-function writeBackendReleaseMeta(backendRel, pairedWebReleaseId) {
-    const git = spawnSync('git', ['log', '-1', '--format=%H%n%h%n%s'], { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true });
-    const [commit = '', shortCommit = '', commitSubject = ''] = git.status === 0 ? git.stdout.trim().split(/\r?\n/) : [];
+function writeBackendReleaseMeta(backendRel, pairedWebReleaseId, revision) {
+    if (!revision) {
+        const git = spawnSync('git', ['log', '-1', '--format=%H%n%h%n%s'], { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true });
+        const [commit = '', shortCommit = '', commitSubject = ''] = git.status === 0 ? git.stdout.trim().split(/\r?\n/) : [];
+        revision = { commit, shortCommit, commitSubject };
+    }
     writeJsonAtomic(path.join(backendRel.dir, RELEASE_META_FILENAME), {
         releaseId: backendRel.releaseId,
         createdAt: Date.now(),
-        commit,
-        shortCommit,
-        commitSubject,
+        ...revision,
         pairedWebReleaseId,
     });
 }
 
-function createReleaseId(prefix = '') {
+function createReleaseId(prefix = '', shortCommit) {
     const stamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
-    let sha = 'local';
-    const git = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' });
-    if (git.status === 0 && git.stdout.trim()) sha = git.stdout.trim();
+    let sha = shortCommit || 'local';
+    if (!shortCommit) {
+        const git = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' });
+        if (git.status === 0 && git.stdout.trim()) sha = git.stdout.trim();
+    }
     const rand = crypto.randomBytes(2).toString('hex');
     return `${prefix ? `${prefix}-` : ''}${stamp}-${sha}-${rand}`;
 }
@@ -589,7 +599,7 @@ function runCommand(cmd, args, options = {}) {
         : cmd;
     return new Promise((resolve, reject) => {
         const child = spawn(command, useShell ? [] : args, {
-            cwd: REPO_ROOT,
+            cwd: options.cwd || REPO_ROOT,
             env: options.env || process.env,
             stdio: options.quiet ? 'ignore' : ['ignore', captureOutput ? 'pipe' : 'inherit', captureOutput ? 'pipe' : 'inherit'],
             shell: useShell,
@@ -657,13 +667,13 @@ function ensureBuildDependencies() {
     })();
 }
 
-async function buildComponents(components, label) {
-    await ensureBuildDependencies();
+async function buildComponents(components, label, workspaceDir = REPO_ROOT) {
+    if (workspaceDir === REPO_ROOT) await ensureBuildDependencies();
     const pnpm = await (pnpmInvocation ??= resolvePnpmInvocation());
     const env = buildEnv(pnpm.cmd);
-    const args = turboArgs(REPO_ROOT, components);
+    const args = turboArgs(workspaceDir, components);
     if (!VERBOSE_OUTPUT) args.push('--output-logs=new-only');
-    return withProgress(label, progress => runCommand(process.execPath, args, { env, onProgress: progress.updateDetail }));
+    return withProgress(label, progress => runCommand(process.execPath, args, { cwd: workspaceDir, env, onProgress: progress.updateDetail }));
 }
 
 function buildCore() {
@@ -718,21 +728,21 @@ function assertPathIsolatedFromWorkspace(candidateDir, entryFiles, requiredPacka
     }
 }
 
-async function deployPnpmPackage(filterName, candidateDir, onProgress) {
+async function deployPnpmPackage(filterName, candidateDir, onProgress, workspaceDir = REPO_ROOT) {
     const targetArg = process.platform === 'win32'
-        && path.parse(candidateDir).root.toLowerCase() === path.parse(REPO_ROOT).root.toLowerCase()
-        ? path.relative(REPO_ROOT, candidateDir)
+        && path.parse(candidateDir).root.toLowerCase() === path.parse(workspaceDir).root.toLowerCase()
+        ? path.relative(workspaceDir, candidateDir)
         : candidateDir;
 
     // Across Windows drive letters pnpm --legacy cannot resolve a relative destination;
     // stage on REPO_ROOT's drive inside releases/.pnpm-staging first when needed.
     if (process.platform === 'win32'
-        && path.parse(candidateDir).root.toLowerCase() !== path.parse(REPO_ROOT).root.toLowerCase()) {
-        const staging = path.join(REPO_ROOT, 'releases', `.pnpm-staging-${process.pid}-${Date.now()}`);
+        && path.parse(candidateDir).root.toLowerCase() !== path.parse(workspaceDir).root.toLowerCase()) {
+        const staging = path.join(workspaceDir, 'releases', `.pnpm-staging-${process.pid}-${Date.now()}`);
         try {
             fs.mkdirSync(path.dirname(staging), { recursive: true });
-            const relStage = path.relative(REPO_ROOT, staging);
-            await runPnpm(['--config.prefer-offline=true', '--filter', filterName, 'deploy', '--prod', '--legacy', relStage], { onProgress });
+            const relStage = path.relative(workspaceDir, staging);
+            await runPnpm(['--config.prefer-offline=true', '--filter', filterName, 'deploy', '--prod', '--legacy', relStage], { cwd: workspaceDir, onProgress });
             await fs.promises.cp(staging, candidateDir, { recursive: true, dereference: true });
         } finally {
             fs.rmSync(staging, { recursive: true, force: true });
@@ -740,7 +750,7 @@ async function deployPnpmPackage(filterName, candidateDir, onProgress) {
         return;
     }
 
-    await runPnpm(['--config.prefer-offline=true', '--filter', filterName, 'deploy', '--prod', '--legacy', targetArg], { onProgress });
+    await runPnpm(['--config.prefer-offline=true', '--filter', filterName, 'deploy', '--prod', '--legacy', targetArg], { cwd: workspaceDir, onProgress });
 }
 
 function createReleaseDirectory(releasesDir, releaseId) {
@@ -794,11 +804,12 @@ async function stageWebRelease(cfg, options = {}) {
         await buildComponents(['web'], '编译网页端');
     }
     const sourceDir = options.stageFrom ? path.resolve(options.stageFrom) : path.join(REPO_ROOT, 'web', 'dist');
-    if (!fs.existsSync(path.join(sourceDir, 'index.html'))) {
+    if (!fs.statSync(path.join(sourceDir, 'index.html'), { throwIfNoEntry: false })?.isFile()) {
         throw new Error(`Built web output missing index.html at ${sourceDir}`);
     }
     const releaseId = options.releaseId || createReleaseId('web');
-    const previousDir = runningComponents(cfg).web.dir;
+    const { webRoot, fallbackRoots } = resolveWebRootInfo(cfg.runtimeDir, path.join(REPO_ROOT, 'web', 'dist'), cfg.env);
+    const previousDir = [webRoot, ...fallbackRoots].find(dir => fs.existsSync(path.join(dir, 'index.html')));
     const staged = await stageRelease(cfg.webReleasesDir, releaseId, dir =>
         withProgress('保存网页端文件', () => fs.promises.cp(sourceDir, dir, {
             recursive: true, dereference: true, filter: file => file !== path.join(sourceDir, PREVIOUS_WEB_ASSETS),
@@ -823,8 +834,8 @@ function webFallbackRoots(web, removingPrevious) {
     return [fallback];
 }
 
-function activateReleases(cfg, { backend, web, previousBackend, keepBackups = true, restoring = false }) {
-    const previous = readActiveReleases(cfg);
+function activateReleases(cfg, { backend, web, previousBackend, keepBackups = true, restoring = false, confirmedBackendId, clearRollback = false }) {
+    const { rollback: previousRollback, ...previous } = readActiveReleases(cfg);
     const next = { ...previous };
     const savedBackend = previous.backend.restoredBackup && previous.backend.active;
     const discardedBackend = previousBackend && !keepBackups && previousBackend.releaseId !== savedBackend && previousBackend.releaseId !== backend.releaseId
@@ -837,36 +848,56 @@ function activateReleases(cfg, { backend, web, previousBackend, keepBackups = tr
     if (web) {
         const id = web.previousDir && path.relative(cfg.webReleasesDir, web.previousDir);
         const savedWeb = previous.web.restoredBackup && previous.web.active;
+        const confirmedBackend = resolveReleaseDir(cfg.backendReleasesDir, confirmedBackendId);
+        if (confirmedBackend) {
+            const meta = readReleaseMeta(confirmedBackend.dir);
+            const oldConfirmations = Array.isArray(meta?.confirmedWebReleaseIds) ? meta.confirmedWebReleaseIds : [];
+            const confirmedWebReleaseIds = oldConfirmations
+                .filter(id => id !== web.releaseId && resolveReleaseDir(cfg.webReleasesDir, id));
+            const nextMeta = { ...meta, releaseId: confirmedBackendId, confirmedWebReleaseIds: [web.releaseId, ...confirmedWebReleaseIds] };
+            pair = { file: path.join(confirmedBackend.dir, RELEASE_META_FILENAME), meta, nextMeta };
+        }
         if (!keepBackups && id !== web.releaseId && /^web-[\w.-]+$/.test(id)) {
-            if (!backend) {
-                const activeId = runningComponents(cfg).backend?.id || previous.backend.active;
-                const active = resolveReleaseDir(cfg.backendReleasesDir, activeId);
-                const meta = active && readReleaseMeta(active.dir);
-                if (meta && activeId !== savedBackend && (!meta.pairedWebReleaseId || meta.pairedWebReleaseId === id)) {
-                    pair = { id: activeId, file: path.join(active.dir, RELEASE_META_FILENAME), meta };
-                }
+            let replacedPairId;
+            if (pair && confirmedBackendId !== savedBackend && (!pair.meta?.pairedWebReleaseId || pair.meta.pairedWebReleaseId === id)) {
+                pair.nextMeta.pairedWebReleaseId = web.releaseId;
+                replacedPairId = confirmedBackendId;
             }
-            const refs = backendWebReferences(cfg, [discardedBackend?.releaseId, pair?.id]);
+            const refs = backendWebReferences(cfg, [discardedBackend?.releaseId, replacedPairId]);
             if (id !== savedWeb && !refs.includes(id)) discardedWeb = id;
         }
         next.web = nextReleaseSlot(previous.web, web.releaseId, keepBackups, discardedWeb, restoring);
         pointer = { releaseId: web.releaseId, webRoot: web.dir, fallbackRoots: webFallbackRoots(web, Boolean(discardedWeb)), updatedAt: Date.now() };
     }
 
+    // Older running packages can rewrite active-releases.json when cleaning up backups.
+    // Keep the explicit rollback decision in a separate file they do not manage.
+    const nextRollback = restoring
+        ? { backendReleaseId: next.backend.active, webReleaseId: next.web.active }
+        : clearRollback ? null : previousRollback;
     // Publish the web pointer last. Both old packages remain usable if any write fails.
     let stateWritten = false;
     let pairWritten = false;
+    let rollbackWritten = false;
     try {
         if (pair) {
-            writeJsonAtomic(pair.file, { ...pair.meta, pairedWebReleaseId: web.releaseId });
+            writeJsonAtomic(pair.file, pair.nextMeta);
             pairWritten = true;
         }
         writeJsonAtomic(cfg.activeReleasesPath, next);
         stateWritten = true;
+        if (nextRollback !== previousRollback) {
+            writeJsonAtomic(cfg.rollbackPinPath, nextRollback);
+            rollbackWritten = true;
+        }
         if (web) writeJsonAtomic(cfg.activeWebPath, pointer);
     } catch (err) {
+        if (rollbackWritten) writeJsonAtomic(cfg.rollbackPinPath, previousRollback);
         if (stateWritten) writeJsonAtomic(cfg.activeReleasesPath, previous);
-        if (pairWritten) writeJsonAtomic(pair.file, pair.meta);
+        if (pairWritten) {
+            if (pair.meta) writeJsonAtomic(pair.file, pair.meta);
+            else fs.rmSync(pair.file, { force: true });
+        }
         throw err;
     }
     const backendRemoved = !discardedBackend || removeRelease(discardedBackend.dir);
@@ -882,7 +913,7 @@ async function stageBackendRelease(cfg, options = {}) {
             await withProgress('复制服务端文件', () => fs.promises.cp(src, candidateDir, { recursive: true, dereference: true }));
         } else {
             if (!options.skipBuild) await buildCore();
-            await withProgress('打包服务端', progress => deployPnpmPackage('qq-farm-bot', candidateDir, progress.updateDetail));
+            await withProgress('打包服务端', progress => deployPnpmPackage('qq-farm-bot', candidateDir, progress.updateDetail, options.workspaceDir));
             assertPathIsolatedFromWorkspace(candidateDir, ['client.js', 'dist/core/worker.js'], ['@qq-farm-bot/session-contract']);
         }
         const entryJs = path.join(candidateDir, 'client.js');
@@ -897,6 +928,89 @@ function resolveReleaseDir(baseDir, releaseId) {
     if (typeof releaseId !== 'string' || !releaseId.startsWith(path.basename(baseDir) + '-') || !/^[\w.-]+$/.test(releaseId)) return null;
     const dir = path.join(baseDir, releaseId);
     return fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() ? { releaseId, dir } : null;
+}
+
+function inspectPanelPair(cfg, releases) {
+    const backendId = releases.backend.active;
+    const backend = resolveReleaseDir(cfg.backendReleasesDir, backendId);
+    const web = resolveReleaseDir(cfg.webReleasesDir, releases.web.active);
+    const webInfo = resolveWebRootInfo(cfg.runtimeDir, path.join(REPO_ROOT, 'web', 'dist'), cfg.env);
+    const meta = backend && readJsonSafe(path.join(backend.dir, RELEASE_META_FILENAME));
+    const confirmedWebIds = Array.isArray(meta?.confirmedWebReleaseIds) ? meta.confirmedWebReleaseIds : [];
+    const expectedWebIds = [meta?.pairedWebReleaseId, ...confirmedWebIds].filter(Boolean);
+    const pinned = releases.rollback?.backendReleaseId === backendId && releases.rollback?.webReleaseId === web?.releaseId;
+    const paired = backend && web && isFile(path.join(backend.dir, 'client.js')) && isFile(path.join(web.dir, 'index.html'))
+        && (pinned || (meta?.releaseId === backendId && expectedWebIds.includes(web.releaseId)));
+    const pointerMatches = paired && webInfo.source === 'pointer'
+        && webInfo.releaseId === web.releaseId && webInfo.webRoot === web.dir;
+    return {
+        backend,
+        web,
+        webInfo,
+        paired,
+        pointerMatches,
+        detail: `服务端 ${backendId || '无'}，配套网页 ${expectedWebIds.join(' / ') || '无记录'}，已选网页 ${releases.web.active || '无'}，实际网页 ${webInfo.releaseId || '无'}（${webInfo.webRoot}）`,
+    };
+}
+
+function isFile(file) {
+    return fs.statSync(file, { throwIfNoEntry: false })?.isFile() || false;
+}
+
+function readBuildStamp(dir, file) {
+    const stamp = path.join(dir, 'dist', file);
+    return isFile(stamp) ? fs.readFileSync(stamp, 'utf8').trim() : '';
+}
+
+function panelFingerprint(kind, dir) {
+    if (!dir) return '';
+    if (kind === 'web') {
+        const entry = path.join(dir, 'index.html');
+        if (!isFile(entry)) return '';
+        const html = fs.readFileSync(entry, 'utf8');
+        const links = html.matchAll(/(?:src|href)=["'](\/?assets\/[^"'?#]+)/g);
+        for (const [, file] of links) {
+            if (!isFile(path.resolve(dir, file.replace(/^\//, '')))) return '';
+        }
+        return readJsonSafe(path.join(dir, 'version.json'))?.inputHash || '';
+    }
+    return ['client.js', 'dist/core/worker.js'].every(file => isFile(path.join(dir, file)))
+        ? readBuildStamp(dir, 'build-fingerprint') : '';
+}
+
+async function prepareCurrentPanel(cfg, pair, flags, staged) {
+    await ensureBuildDependencies();
+    const fingerprints = await targetFingerprints(REPO_ROOT);
+    const sources = {
+        web: path.resolve(flags['stage-web-from'] || path.join(REPO_ROOT, 'web', 'dist')),
+        backend: path.resolve(flags['stage-backend-from'] || path.join(REPO_ROOT, 'core')),
+    };
+    const needed = ['web', 'backend'].filter(kind => panelFingerprint(kind, pair[kind]?.dir) !== fingerprints[kind]);
+    const needsBuild = () => needed.filter(kind => panelFingerprint(kind, sources[kind]) !== fingerprints[kind]);
+    const build = needsBuild();
+    const invalidPrebuilt = kind => flags['skip-build'] || flags[`stage-${kind}-from`];
+    if (build.some(invalidPrebuilt)) {
+        throw new Error(`前后端发布包配对验证失败。${pair.detail}。预构建产物缺失或与当前源码不匹配（${build.filter(invalidPrebuilt).join('、')}）。`);
+    }
+    if (build.length) {
+        await buildComponents(build, '构建当前版本的面板产物');
+        const invalid = needsBuild();
+        if (invalid.length) throw new Error(`构建后的面板产物与当前源码不匹配（${invalid.join('、')}）。`);
+    }
+    if (needed.includes('web')) {
+        staged.web = await stageWebRelease(cfg, { skipBuild: true, stageFrom: flags['stage-web-from'] });
+    }
+    const targetWeb = staged.web || pair.web;
+    if (needed.includes('backend')) {
+        staged.backend = await stageBackendRelease(cfg, { skipBuild: true, stageFrom: flags['stage-backend-from'] });
+        writeBackendReleaseMeta(staged.backend, targetWeb.releaseId);
+    }
+    const backend = staged.backend || pair.backend;
+    if (panelFingerprint('web', targetWeb.dir) !== fingerprints.web || panelFingerprint('backend', backend.dir) !== fingerprints.backend) {
+        throw new Error('前后端发布包与准备时的构建指纹不一致，请重新执行启动或更新。');
+    }
+    const web = staged.web || (!pair.pointerMatches ? { ...targetWeb, previousDir: pair.webInfo.webRoot } : undefined);
+    return { backend, web, confirmedBackendId: web && !staged.backend ? backend.releaseId : undefined, fingerprints };
 }
 
 function cleanupStaleUnixSocket(cfg, hostState) {
@@ -923,6 +1037,7 @@ function buildRoleEnv(cfg, role, releaseInfo) {
     };
     if (role === 'backend') {
         base.FARM_SHARE_FILE = cfg.shareFilePath;
+        base.FARM_WEB_ROOT_POINTER = cfg.activeWebPath;
         base.FARM_REPO_ROOT = cfg.repoRoot;
         base.FARM_RELEASES_DIR = cfg.releasesDir;
         base.FARM_CONTROL_MANAGED = '1';
@@ -1157,7 +1272,7 @@ function parseFlags(args) {
         }
         const key = arg.slice(2);
         const next = args[i + 1];
-        if (['release', 'web-release', 'stage-host-from', 'stage-backend-from', 'stage-web-from'].includes(key) && next && !next.startsWith('-')) {
+        if (['release', 'web-release', 'commit', 'stage-host-from', 'stage-backend-from', 'stage-web-from'].includes(key) && next && !next.startsWith('-')) {
             flags[key] = next;
             i += 1;
         } else {
@@ -1223,110 +1338,126 @@ async function followLogs(cfg) {
     }
 }
 
+async function startHostForBackend(cfg, releases, backend, flags) {
+    cleanupStaleUnixSocket(cfg, { state: 'absent' });
+    let hostRel = resolveReleaseDir(cfg.hostReleasesDir, releases.host.active);
+    const ipcVersion = readReleaseIpcVersion(backend.dir);
+    const hostFingerprint = readBuildStamp(backend.dir, 'host-fingerprint');
+    if (!ipcVersion) throw new Error('服务端发布包缺少游戏连接协议版本。');
+    if (!hostRel || readReleaseIpcVersion(hostRel.dir) !== ipcVersion || !isFile(path.join(hostRel.dir, 'dist/session/host.js'))
+        || (hostFingerprint && readBuildStamp(hostRel.dir, 'host-fingerprint') !== hostFingerprint)) {
+        hostRel = await stageHostRelease(cfg, { stageFrom: flags['stage-host-from'] || backend.dir });
+        if (readReleaseIpcVersion(hostRel.dir) !== ipcVersion) {
+            removeRelease(hostRel.dir);
+            throw new Error('游戏连接服务发布包与目标服务端的协议版本不一致。');
+        }
+    }
+    const hostPid = spawnDetachedService({
+        command: process.execPath,
+        args: [path.join(hostRel.dir, 'dist/session/host.js')],
+        cwd: hostRel.dir,
+        env: buildRoleEnv(cfg, 'host', hostRel),
+        logFile: path.join(cfg.hostLogDir, 'service.log'),
+        pidFile: cfg.hostPidPath,
+    });
+    const host = await withProgress('启动游戏连接服务', () => waitForHostReady(cfg, hostPid));
+    if (hostRel.releaseId !== releases.host.active) {
+        const recorded = recordActiveRelease(cfg, 'host', hostRel.releaseId);
+        pruneOldReleases(cfg.hostReleasesDir, recorded.host, 2);
+    }
+    return host;
+}
+
+async function deployCurrentPanel(cfg, flags, { explicitUpdate = false } = {}) {
+    const releases = readActiveReleases(cfg);
+    const pair = inspectPanelPair(cfg, explicitUpdate ? { ...releases, rollback: null } : releases);
+    const rollback = !explicitUpdate && releases.rollback;
+    const keepBackups = readBackupEnabled(cfg.runtimeDir);
+    const staged = {};
+    let startedHost;
+    try {
+        let panel;
+        if (rollback) {
+            if (!pair.paired || rollback.backendReleaseId !== pair.backend?.releaseId || rollback.webReleaseId !== pair.web?.releaseId) {
+                throw new Error(`回滚版本的发布包配对验证失败。${pair.detail}。请执行 bash ./update.sh all 切换到当前代码。`);
+            }
+            panel = {
+                backend: pair.backend,
+                web: !pair.pointerMatches ? { ...pair.web, previousDir: pair.webInfo.webRoot } : undefined,
+            };
+            logUpdate(`使用回滚后的服务端 ${pair.backend.releaseId} 和网页端 ${pair.web.releaseId}。`);
+        } else {
+            panel = await prepareCurrentPanel(cfg, pair, flags, staged);
+        }
+
+        let host = await probeHost(cfg);
+        let running = await probeBackend(cfg);
+        if (host.state === 'conflict') throw new Error(`Host conflict: ${host.reason}`);
+        if (running.state === 'conflict') throw new Error(`Backend conflict: ${running.reason}`);
+        if (host.state === 'starting') throw new Error(`session-host already exists (pid=${host.pid}) but IPC is not ready yet; wait and inspect status.`);
+        if (host.state === 'absent') {
+            if (running.state !== 'absent') {
+                await withProgress('停止未连接游戏服务的后端', () => stopBackendProcess(cfg));
+                running = { state: 'absent' };
+            }
+            host = await startHostForBackend(cfg, releases, panel.backend, flags);
+            startedHost = host;
+        } else {
+            if (panel.fingerprints) {
+                const hostRel = resolveReleaseDir(cfg.hostReleasesDir, host.releaseId);
+                const hash = hostRel ? readBuildStamp(hostRel.dir, 'host-fingerprint') : '';
+                const maintenance = hash === panel.fingerprints.host ? '' : hostMaintenanceMessage(hash ? 'changed' : 'unknown');
+                if (maintenance) logUpdate(maintenance);
+            }
+            if (running.state === 'starting') running = await waitForBackendReady(cfg, running.pid, host);
+        }
+
+        const options = { web: panel.web, confirmedBackendId: panel.confirmedBackendId, keepBackups, clearRollback: explicitUpdate };
+        if (!explicitUpdate || running.state !== 'ready' || !running.hostConnected || running.releaseId !== panel.backend.releaseId) {
+            const backend = await swapBackendToRelease(cfg, panel.backend, host, options);
+            logUpdate(`面板服务已启动（后端 pid=${backend.pid}，游戏连接服务 pid=${host.pid}）。`);
+        } else if (panel.web || releases.rollback) {
+            activateReleases(cfg, options);
+            logUpdate(panel.web ? '网页端已切换至当前版本。' : '已恢复当前版本。');
+        } else {
+            logUpdate('已运行当前版本。');
+        }
+        if (keepBackups) {
+            const recorded = readActiveReleases(cfg);
+            if (staged.backend) pruneOldReleases(cfg.backendReleasesDir, recorded.backend);
+            if (staged.web) pruneWebReleases(cfg);
+        }
+        return 0;
+    } catch (err) {
+        const recorded = readActiveReleases(cfg);
+        const current = readLockMetadata(cfg.backendLockPath);
+        const backendAlive = isProcessAlive(readPidFile(cfg.backendPidPath));
+        const pendingWeb = readJsonSafe(cfg.activeWebPath)?.releaseId;
+        const unconfirmedBackend = backendAlive && !current?.releaseId;
+        if (staged.backend && !unconfirmedBackend && current?.releaseId !== staged.backend.releaseId && recorded.backend.active !== staged.backend.releaseId) {
+            removeRelease(staged.backend.dir);
+        }
+        if (staged.web && pendingWeb !== staged.web.releaseId && recorded.web.active !== staged.web.releaseId) {
+            removeRelease(staged.web.dir);
+        }
+        if (startedHost && !backendAlive) {
+            const host = await probeHost(cfg);
+            if (host.state === 'ready' && host.hostInstanceId === startedHost.hostInstanceId && !host.sessions.length) {
+                await stopHostProcess(cfg).catch(stopError => console.error(stopError.message));
+            }
+        }
+        throw err;
+    }
+}
+
 async function cmdStart(cfg, flags) {
     if (flags.rebuild || flags['force-build']) {
-        console.error('已移除 start --rebuild/--force-build；在线更新请执行 `bash ./update.sh`。');
+        console.error('已移除 start --rebuild/--force-build。请运行 bash ./start.sh 自动准备当前版本。');
         return 1;
     }
-
-    await withDeployLock(cfg, async () => {
-        const host = await probeHost(cfg);
-        const backend = await probeBackend(cfg);
-
-        if (host.state === 'conflict') throw new Error(`Host conflict: ${host.reason}`);
-        if (backend.state === 'conflict') throw new Error(`Backend conflict: ${backend.reason}`);
-        if (host.state === 'starting') throw new Error(`session-host already exists (pid=${host.pid}) but IPC is not ready yet; wait and inspect status.`);
-
-        if (host.state === 'absent' && backend.state !== 'absent') {
-            console.log(`Detected stale backend (pid=${backend.pid}) without live session-host; stopping old backend before clean start...`);
-            await stopBackendProcess(cfg);
-        }
-
-        let releases = readActiveReleases(cfg);
-        let activeHost = host;
-        if (host.state === 'absent') {
-            cleanupStaleUnixSocket(cfg, host);
-            let hostRel = resolveReleaseDir(cfg.hostReleasesDir, releases.host?.active);
-            if (!hostRel) {
-                hostRel = await stageHostRelease(cfg, {
-                    skipBuild: Boolean(flags['skip-build']),
-                    stageFrom: flags['stage-host-from'],
-                });
-                releases = recordActiveRelease(cfg, 'host', hostRel.releaseId);
-                pruneOldReleases(cfg.hostReleasesDir, releases.host, 2);
-            }
-            const hostLogFile = path.join(cfg.hostLogDir, 'service.log');
-            const hostPid = spawnDetachedService({
-                command: process.execPath,
-                args: [path.join(hostRel.dir, 'dist', 'session', 'host.js')],
-                cwd: hostRel.dir,
-                env: buildRoleEnv(cfg, 'host', hostRel),
-                logFile: hostLogFile,
-                pidFile: cfg.hostPidPath,
-            });
-            activeHost = await withProgress('启动游戏连接服务', () => waitForHostReady(cfg, hostPid));
-        }
-
-        const latestBackend = await probeBackend(cfg);
-        if (latestBackend.state === 'ready') {
-            console.log(`Already running: session-host pid=${activeHost.pid} (${activeHost.hostInstanceId}), backend pid=${latestBackend.pid} (${latestBackend.backendInstanceId})`);
-            return;
-        }
-        if (latestBackend.state === 'starting') {
-            await waitForBackendReady(cfg, latestBackend.pid, activeHost);
-            console.log(`Backend finished startup; session-host pid=${activeHost.pid} (${activeHost.hostInstanceId})`);
-            return;
-        }
-
-        let webRel = resolveReleaseDir(cfg.webReleasesDir, releases.web?.active);
-        if (!webRel) {
-            const stagedWeb = await stageWebRelease(cfg, {
-                skipBuild: Boolean(flags['skip-build']),
-                stageFrom: flags['stage-web-from'],
-            });
-            activateReleases(cfg, { web: stagedWeb });
-            webRel = stagedWeb;
-            releases = readActiveReleases(cfg);
-        } else if (!fs.existsSync(cfg.activeWebPath)) {
-            writeJsonAtomic(cfg.activeWebPath, { releaseId: webRel.releaseId, webRoot: webRel.dir, fallbackRoots: [], updatedAt: Date.now() });
-        }
-
-        let backendRel = resolveReleaseDir(cfg.backendReleasesDir, releases.backend?.active);
-        if (!backendRel) {
-            backendRel = await stageBackendRelease(cfg, {
-                skipBuild: Boolean(flags['skip-build']),
-                stageFrom: flags['stage-backend-from'],
-            });
-            writeBackendReleaseMeta(backendRel, runningComponents(cfg).web.id);
-            releases = recordActiveRelease(cfg, 'backend', backendRel.releaseId);
-        }
-
-        const backendLogFile = path.join(cfg.backendLogDir, 'service.log');
-        const backendPid = spawnDetachedService({
-            command: process.execPath,
-            args: [path.join(backendRel.dir, 'client.js')],
-            cwd: backendRel.dir,
-            env: buildRoleEnv(cfg, 'backend', backendRel),
-            logFile: backendLogFile,
-            pidFile: cfg.backendPidPath,
-        });
-        try {
-            const startedBackend = await waitForBackendReady(cfg, backendPid, activeHost);
-            console.log(`已启动：会话宿主 pid=${activeHost.pid} (${activeHost.hostInstanceId})，后端 pid=${startedBackend.pid} (${startedBackend.backendInstanceId})`);
-        } catch (err) {
-            // Only clean up the backend we spawned; never stop session-host.
-            if (isProcessAlive(backendPid)) {
-                try { process.kill(backendPid, 'SIGTERM'); } catch {}
-                await stopBackendProcess(cfg).catch(() => {});
-            }
-            throw err;
-        }
-    });
-
-    if (flags.follow) {
-        await followLogs(cfg);
-    }
-    return 0;
+    const exitCode = await withDeployLock(cfg, () => deployCurrentPanel(cfg, flags));
+    if (flags.follow) await followLogs(cfg);
+    return exitCode;
 }
 
 async function cmdStatus(cfg, flags) {
@@ -1378,16 +1509,28 @@ async function swapBackendToRelease(cfg, targetRel, expectedHost, options = {}) 
     if (hostState.state !== 'ready' || hostState.hostInstanceId !== expectedHost.hostInstanceId) {
         throw new Error('构建期间会话宿主已改变，请重新执行更新。');
     }
-    const prevRunningId = runningComponents(cfg).backend?.id;
+    const prevRunningId = (await probeBackend(cfg)).releaseId;
     const prevRel = resolveReleaseDir(cfg.backendReleasesDir, prevRunningId || readActiveReleases(cfg).backend.active);
 
     assertBackendIpc(targetRel.dir, hostState);
 
+    const { web } = options;
+    const previousPointer = web && fs.existsSync(cfg.activeWebPath) ? fs.readFileSync(cfg.activeWebPath) : null;
     await withProgress('停止旧版服务', () => stopBackendProcess(cfg));
 
     const backendLogFile = path.join(cfg.backendLogDir, 'service.log');
     let newPid = 0;
+    let pointerChanged = false;
     try {
+        if (web) {
+            writeJsonAtomic(cfg.activeWebPath, {
+                releaseId: web.releaseId,
+                webRoot: web.dir,
+                fallbackRoots: webFallbackRoots(web, false),
+                updatedAt: Date.now(),
+            });
+            pointerChanged = true;
+        }
         newPid = spawnDetachedService({
             command: process.execPath,
             args: [path.join(targetRel.dir, 'client.js')],
@@ -1396,10 +1539,15 @@ async function swapBackendToRelease(cfg, targetRel, expectedHost, options = {}) 
             logFile: backendLogFile,
             pidFile: cfg.backendPidPath,
         });
-        await waitForBackendReady(cfg, newPid, hostState);
+        const backend = await waitForBackendReady(cfg, newPid, hostState);
         activateReleases(cfg, { backend: targetRel, previousBackend: prevRel, ...options });
+        return backend;
     } catch (err) {
-        await stopBackendProcess(cfg, newPid);
+        if (newPid) await stopBackendProcess(cfg, newPid);
+        if (pointerChanged) {
+            if (previousPointer) writeFileAtomic(cfg.activeWebPath, previousPointer);
+            else fs.rmSync(cfg.activeWebPath, { force: true });
+        }
         if (prevRunningId && prevRel) {
             logUpdate(`切换失败，正在恢复原服务端：${err.message}`);
             const rbPid = spawnDetachedService({
@@ -1430,19 +1578,26 @@ async function cmdUpdate(cfg, positional, flags) {
     }
 
     return withDeployLock(cfg, async () => {
+        if (target === 'all' || readActiveReleases(cfg).rollback) {
+            return deployCurrentPanel(cfg, flags, { explicitUpdate: true });
+        }
         const keepBackups = readBackupEnabled(cfg.runtimeDir);
-        const requested = target === 'all' ? ['web', 'backend'] : [target];
+        const requested = [target];
         const fromSource = requested.filter(key => !flags['skip-build'] && !flags[`stage-${key}-from`]);
+        let running;
+        let fingerprints;
         let selected = requested;
         if (fromSource.length) {
             await ensureBuildDependencies();
-            const plan = compareComponents(await targetFingerprints(REPO_ROOT), runningComponents(cfg));
+            fingerprints = await targetFingerprints(REPO_ROOT);
+            running = runningComponents(cfg);
+            const plan = compareComponents(fingerprints, running);
             selected = requested.filter(key => !fromSource.includes(key) || plan[key]);
             const maintenance = hostMaintenanceMessage(plan.host);
             if (maintenance) logUpdate(maintenance);
         }
         if (!selected.length) {
-            const components = target === 'all' ? '网页端和服务端' : target === 'web' ? '网页端' : '服务端';
+            const components = target === 'web' ? '网页端' : '服务端';
             logUpdate(`${components}无需更新。`);
             return 0;
         }
@@ -1454,7 +1609,7 @@ async function cmdUpdate(cfg, positional, flags) {
         if (build.length) {
             await buildComponents(
                 build,
-                build.length === 2 ? '编译网页端和服务端' : build[0] === 'web' ? '编译网页端' : '编译服务端',
+                target === 'web' ? '编译网页端' : '编译服务端',
             );
         }
         if (host) assertBackendIpc(path.resolve(flags['stage-backend-from'] || path.join(REPO_ROOT, 'core')), host);
@@ -1464,14 +1619,17 @@ async function cmdUpdate(cfg, positional, flags) {
             if (selected.includes('web')) web = await stageWebRelease(cfg, { skipBuild: true, stageFrom: flags['stage-web-from'] });
             if (host) {
                 backend = await stageBackendRelease(cfg, { skipBuild: true, stageFrom: flags['stage-backend-from'] });
-                writeBackendReleaseMeta(backend, web?.releaseId || runningComponents(cfg).web.id);
+                const matchingWebId = fromSource.includes('backend') && running.web.hash === fingerprints.web ? running.web.id : '';
+                writeBackendReleaseMeta(backend, web?.releaseId || matchingWebId);
                 const beforeSwap = await probeHost(cfg);
                 if (beforeSwap.state !== 'ready' || beforeSwap.hostInstanceId !== host.hostInstanceId) {
                     throw new Error('准备新版期间，游戏连接服务发生了变化，已取消切换。');
                 }
                 await swapBackendToRelease(cfg, backend, beforeSwap, { web, keepBackups });
             } else {
-                activateReleases(cfg, { web, keepBackups });
+                const confirmedBackendId = fromSource.includes('web') && running.backend?.hash === fingerprints.backend
+                    ? running.backend.id : undefined;
+                activateReleases(cfg, { web, keepBackups, confirmedBackendId });
             }
         } catch (err) {
             // A failed stop may leave the candidate backend running with its paired web files.
@@ -1527,19 +1685,184 @@ async function cmdStop(cfg, positional) {
     return 0;
 }
 
+function resolveGitRollbackCommit(value) {
+    const commit = typeof value === 'string' ? value.toLowerCase() : '';
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) {
+        throw new Error('请使用 bash ./rollback.sh git --commit <完整提交号>。');
+    }
+    const gitRead = (args) => {
+        const result = spawnSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true });
+        return result.status === 0 ? result.stdout.trim() : '';
+    };
+    const upstream = gitRead(['rev-parse', '--symbolic-full-name', '@{upstream}']);
+    if (!upstream.startsWith('refs/remotes/')) {
+        throw new Error('当前分支没有配置远程跟踪分支，无法按 Git 提交回滚。');
+    }
+    const tip = gitRead(['rev-parse', '--verify', `${upstream}^{commit}`]);
+    const distance = tip && gitRead(['rev-list', '--count', '--first-parent', `${commit}..${tip}`, '--']);
+    if (!/^\d+$/.test(distance) || gitRead(['rev-parse', '--verify', `${tip}~${distance}`]) !== commit) {
+        throw new Error('该提交不在当前远程跟踪分支的主线历史中。');
+    }
+    const [shortCommit, commitSubject = ''] = gitRead(['log', '-1', '--format=%h%n%s', commit, '--']).split(/\r?\n/);
+    return { commit, shortCommit: shortCommit || commit.slice(0, 8), commitSubject };
+}
+
+async function withGitRollbackWorkspace(cfg, commit, prepare) {
+    fs.mkdirSync(cfg.releasesDir, { recursive: true });
+    const parent = fs.realpathSync(cfg.releasesDir);
+    const workspace = fs.mkdtempSync(path.join(parent, '.git-rollback-'));
+    let registered = false;
+    let failed = false;
+    try {
+        await withProgress('检出目标 Git 提交', progress =>
+            runCommand('git', ['-c', 'core.longpaths=true', 'worktree', 'add', '--detach', workspace, commit], { onProgress: progress.updateDetail }));
+        registered = true;
+        return await prepare(workspace);
+    } catch (err) {
+        failed = true;
+        throw err;
+    } finally {
+        try {
+            if (registered || fs.existsSync(path.join(workspace, '.git'))) {
+                await runCommand('git', ['-c', 'core.longpaths=true', 'worktree', 'remove', '--force', workspace]);
+            } else if (path.dirname(path.resolve(workspace)) === parent) {
+                fs.rmSync(workspace, { recursive: true, force: true });
+            }
+        } catch (err) {
+            if (!failed) throw err;
+            logUpdate(`清理临时 Git 工作目录失败：${err.message}`);
+        }
+    }
+}
+
+async function prepareGitRollbackArtifacts(workspace) {
+    if (!isFile(path.join(workspace, 'pnpm-lock.yaml')) || !isFile(path.join(workspace, 'packages/session-contract/package.json'))) {
+        throw new Error('目标提交缺少安装所需的锁文件或会话协议，无法在线回滚。');
+    }
+    await withProgress('安装目标提交的构建依赖', progress =>
+        runPnpm(['install', '--frozen-lockfile', '--prod=false', '--prefer-offline'], { cwd: workspace, onProgress: progress.updateDetail }));
+
+    const sources = { web: path.join(workspace, 'web', 'dist'), backend: path.join(workspace, 'core') };
+    if (isFile(path.join(workspace, 'node_modules/turbo/bin/turbo'))) {
+        const fingerprints = await targetFingerprints(workspace);
+        const build = ['web', 'backend'].filter(kind => panelFingerprint(kind, sources[kind]) !== fingerprints[kind]);
+        if (build.length) {
+            await buildComponents(build, '构建目标提交的面板产物', workspace);
+        }
+        if (!isFile(path.join(workspace, 'packages/session-contract/dist/index.js'))) {
+            await buildComponents(['contract'], '构建目标提交的会话协议', workspace);
+        }
+        return { sources, fingerprints };
+    }
+
+    // Older builds do not stamp their artifacts. Build from a clean set of generated files.
+    for (const rel of ['core/client.js', 'core/dist', 'web/dist', 'packages/session-contract/dist']) {
+        const file = path.join(workspace, rel);
+        const parent = fs.realpathSync(path.dirname(file));
+        const relative = path.relative(workspace, parent);
+        if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+            throw new Error(`目标提交的构建目录不在临时工作目录中：${rel}`);
+        }
+        fs.rmSync(path.join(parent, path.basename(file)), { recursive: true, force: true });
+    }
+    await withProgress('构建目标提交的前后端', progress =>
+        runPnpm(['run', 'build'], { cwd: workspace, onProgress: progress.updateDetail }));
+    return { sources };
+}
+
+function assertGitRollbackReleaseIsolated(dir) {
+    const root = fs.realpathSync(dir);
+    const pending = [root];
+    while (pending.length) {
+        const parent = pending.pop();
+        for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+            const file = path.join(parent, entry.name);
+            if (entry.isDirectory()) pending.push(file);
+            if (entry.isSymbolicLink()) {
+                const relative = path.relative(root, fs.realpathSync(file));
+                if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+                    throw new Error(`目标服务端包仍依赖包外文件：${file}`);
+                }
+            }
+        }
+    }
+}
+
+async function cmdRollbackGit(cfg, commit) {
+    return withDeployLock(cfg, async () => {
+        const revision = resolveGitRollbackCommit(commit);
+        const host = await probeHost(cfg);
+        if (host.state !== 'ready') {
+            throw new Error(`游戏连接服务尚未就绪（${host.state}），无法在线回滚。`);
+        }
+        const running = await probeBackend(cfg);
+        if (running.state !== 'ready' && running.state !== 'absent') {
+            throw new Error(`服务端尚未就绪（${running.state}），无法在线回滚。`);
+        }
+        const releases = readActiveReleases(cfg);
+        const active = resolveReleaseDir(cfg.backendReleasesDir, running.releaseId || releases.backend.active);
+        const baseline = active && readReleaseVersions(active.dir);
+        if (!baseline) throw new Error('无法读取当前运行版本的兼容性信息，已取消回滚。');
+        const keepBackups = readBackupEnabled(cfg.runtimeDir);
+        let web;
+        let backend;
+        try {
+            await withGitRollbackWorkspace(cfg, revision.commit, async (workspace) => {
+                const { sources, fingerprints } = await prepareGitRollbackArtifacts(workspace);
+                web = await stageWebRelease(cfg, {
+                    stageFrom: sources.web,
+                    releaseId: createReleaseId('web', revision.shortCommit),
+                });
+                backend = await stageBackendRelease(cfg, {
+                    skipBuild: true,
+                    workspaceDir: workspace,
+                    releaseId: createReleaseId('backend', revision.shortCommit),
+                });
+                assertGitRollbackReleaseIsolated(backend.dir);
+                if (fingerprints && (panelFingerprint('web', web.dir) !== fingerprints.web
+                    || panelFingerprint('backend', backend.dir) !== fingerprints.backend)) {
+                    throw new Error('已准备的前后端产物与目标 Git 提交不一致，已取消回滚。');
+                }
+                const compat = compareReleaseVersions(readReleaseVersions(backend.dir), baseline, host.ipcVersion);
+                if (!compat.compatible) throw new Error(`拒绝回滚至不兼容版本：${compat.reasons.join('；')}`);
+                writeBackendReleaseMeta(backend, web.releaseId, revision);
+            });
+            await swapBackendToRelease(cfg, backend, host, { web, keepBackups, restoring: true });
+        } catch (err) {
+            const recorded = readActiveReleases(cfg);
+            const current = readLockMetadata(cfg.backendLockPath);
+            const unconfirmedBackend = isProcessAlive(readPidFile(cfg.backendPidPath)) && !current?.releaseId;
+            if (backend && !unconfirmedBackend && current?.releaseId !== backend.releaseId && recorded.backend.active !== backend.releaseId) {
+                removeRelease(backend.dir);
+            }
+            if (web && readJsonSafe(cfg.activeWebPath)?.releaseId !== web.releaseId && recorded.web.active !== web.releaseId) {
+                removeRelease(web.dir);
+            }
+            throw err;
+        }
+        logUpdate(`已回滚到 Git 提交 ${revision.shortCommit}，网页端和服务端已切换。`);
+        return 0;
+    });
+}
+
 function getRollbackWebRelease(cfg, releaseId) {
     if (typeof releaseId !== 'string' || !/^web-[\w.-]+$/.test(releaseId)) {
         throw new Error('缺少对应的前端版本。可单独回滚后端，或使用 --web-release 指定前端版本。');
     }
-    const dir = path.join(cfg.webReleasesDir, releaseId);
-    if (!fs.existsSync(path.join(dir, 'index.html'))) throw new Error(`Target web release missing: ${releaseId}`);
-    return { releaseId, dir, previousDir: runningComponents(cfg).web.dir };
+    const release = resolveReleaseDir(cfg.webReleasesDir, releaseId);
+    if (!release || !isFile(path.join(release.dir, 'index.html'))) {
+        throw new Error(`Target web release missing: ${releaseId}`);
+    }
+    const { webRoot, fallbackRoots } = resolveWebRootInfo(cfg.runtimeDir, path.join(REPO_ROOT, 'web', 'dist'), cfg.env);
+    const previousDir = [webRoot, ...fallbackRoots].find(dir => isFile(path.join(dir, 'index.html')));
+    return { ...release, previousDir };
 }
 
 async function cmdRollback(cfg, positional, flags) {
     const target = (positional[0] || 'backend').toLowerCase();
+    if (target === 'git') return cmdRollbackGit(cfg, flags.commit);
     if (!['all', 'backend', 'web'].includes(target)) {
-        throw new Error(`Unsupported rollback target: ${target}. Use all, backend, or web.`);
+        throw new Error(`Unsupported rollback target: ${target}. Use all, backend, web, or git --commit <sha>.`);
     }
     return withDeployLock(cfg, async () => {
         const keepBackups = readBackupEnabled(cfg.runtimeDir);
@@ -1550,6 +1873,12 @@ async function cmdRollback(cfg, positional, flags) {
             throw new Error(`No previous ${target === 'all' ? 'backend' : target} release recorded to roll back to (pass --release <id>).`);
         }
         if (target === 'web') {
+            const backend = resolveReleaseDir(cfg.backendReleasesDir, releases.backend.active);
+            const lock = readLockMetadata(cfg.backendLockPath);
+            if (!backend || !isFile(path.join(backend.dir, 'client.js'))
+                || (lock && isProcessAlive(lock.pid, lock.processStart) && lock.releaseId !== backend.releaseId)) {
+                throw new Error('无法确认当前服务端发布包，请配套回滚前后端。');
+            }
             activateReleases(cfg, { web: getRollbackWebRelease(cfg, targetId), keepBackups, restoring: true });
             console.log(`Rolled back web to ${targetId}.`);
             return 0;
@@ -1570,6 +1899,14 @@ async function cmdRollback(cfg, positional, flags) {
         const web = target === 'all'
             ? getRollbackWebRelease(cfg, flags['web-release'] || readReleaseMeta(rel.dir)?.pairedWebReleaseId)
             : null;
+        if (!web) {
+            const currentWeb = resolveReleaseDir(cfg.webReleasesDir, releases.web.active);
+            const pointer = resolveWebRootInfo(cfg.runtimeDir, path.join(REPO_ROOT, 'web', 'dist'), cfg.env);
+            if (!currentWeb || !isFile(path.join(currentWeb.dir, 'index.html'))
+                || pointer.source !== 'pointer' || pointer.releaseId !== currentWeb.releaseId || pointer.webRoot !== currentWeb.dir) {
+                throw new Error('无法确认当前网页发布包，请配套回滚前后端。');
+            }
+        }
         await runCommand(process.execPath, ['--check', path.join(rel.dir, 'client.js')]);
         await swapBackendToRelease(cfg, rel, host, { web, keepBackups, restoring: true });
         if (web) {

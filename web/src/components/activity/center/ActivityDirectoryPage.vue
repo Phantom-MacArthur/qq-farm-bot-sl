@@ -7,8 +7,8 @@ import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import { activityHasGameplay } from '@/components/activity/gameplays'
 import PageTabs from '@/components/PageTabs.vue'
-import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
+import OfflineState from '@/components/ui/OfflineState.vue'
 import { useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { normalizeActivityDirectory, useActivityCenterStore } from '@/stores/activity-center'
@@ -42,10 +42,20 @@ const ranchLoading = ref(false)
 const ranchError = ref('')
 const ranchLoadedAccountId = ref('')
 const ranchClockOffset = ref(0)
+const savedCatalog = ref<{ space: typeof props.space, activities: ActivityDirectoryItemDto[] } | null>(null)
+const catalogLoading = ref(false)
+const catalogError = ref('')
 let directorySequence = 0
-const activities = computed(() => props.space === 'ranch' ? ranchDirectory.value : farmActivities.value)
-const loading = computed(() => props.space === 'ranch' ? ranchLoading.value : farmLoading.value)
-const error = computed(() => props.space === 'ranch' ? ranchError.value : farmError.value)
+let catalogSequence = 0
+const accountActivities = computed(() => props.space === 'ranch' ? ranchDirectory.value : farmActivities.value)
+const currentCatalog = computed(() => savedCatalog.value?.space === props.space ? savedCatalog.value : null)
+const usingPublicDirectory = computed(() => props.offline || !currentAccountId.value)
+const activities = computed(() => !usingPublicDirectory.value && accountDataLoaded.value && !accountError.value
+  ? accountActivities.value
+  : currentCatalog.value?.activities ?? accountActivities.value)
+const loading = computed(() => catalogLoading.value || (!usingPublicDirectory.value && (props.space === 'ranch' ? ranchLoading.value : farmLoading.value)))
+const accountError = computed(() => props.space === 'ranch' ? ranchError.value : farmError.value)
+const error = computed(() => usingPublicDirectory.value ? catalogError.value : accountError.value || catalogError.value)
 const loadedAccountId = computed(() => props.space === 'ranch' ? ranchLoadedAccountId.value : farmLoadedAccountId.value)
 const serverNow = computed(() => props.space === 'ranch' ? farmNow.value - farmClockOffset.value + ranchClockOffset.value : farmNow.value)
 
@@ -58,6 +68,7 @@ const dateFormatter = new Intl.DateTimeFormat('zh-CN', {
 })
 
 const accountDataLoaded = computed(() => !!currentAccountId.value && loadedAccountId.value === String(currentAccountId.value))
+const catalogAvailable = computed(() => Boolean(currentCatalog.value || (!usingPublicDirectory.value && accountDataLoaded.value && !accountError.value)))
 const stellarDetailsAvailable = computed(() => !!(season.value || shop.value || constellation.value || solarTerms.value))
 const displayActivities = computed<ActivityDirectoryItemDto[]>(() => {
   const entries: ActivityDirectoryItemDto[] = activities.value.length > 0
@@ -144,15 +155,43 @@ const hasActivities = computed(() => displayActivities.value.length > 0)
 function accountId() {
   return String(currentAccountId.value || '')
 }
-async function load(force = false) {
-  if (props.space === 'ranch') {
-    if (props.offline) {
-      directorySequence++
-      ranchLoading.value = false
+
+async function loadPublicDirectory() {
+  const space = props.space
+  const version = ++catalogSequence
+  catalogLoading.value = true
+  catalogError.value = ''
+  try {
+    const { data } = await api.get('/api/activity/directory', { params: { space }, skipErrorToast: true } as any)
+    if (version !== catalogSequence || space !== props.space)
       return false
+    if (!data?.ok)
+      throw new Error(data?.error || '读取活动目录失败')
+    if (data.available || (Array.isArray(data.activities) && data.activities.length > 0)) {
+      savedCatalog.value = { space, activities: normalizeActivityDirectory(data.activities) }
+      return true
     }
+    return false
+  }
+  catch (cause: any) {
+    if (version === catalogSequence)
+      catalogError.value = cause?.message || '读取活动目录失败'
+    return false
+  }
+  finally {
+    if (version === catalogSequence)
+      catalogLoading.value = false
+  }
+}
+
+async function load(force = false) {
+  const version = ++directorySequence
+  if (usingPublicDirectory.value) {
+    ranchLoading.value = false
+    return loadPublicDirectory()
+  }
+  if (props.space === 'ranch') {
     const id = accountId()
-    const version = ++directorySequence
     if (ranchLoadedAccountId.value !== id)
       ranchDirectory.value = []
     ranchError.value = ''
@@ -169,13 +208,16 @@ async function load(force = false) {
       if (!response.data?.ok)
         throw new Error(response.data?.error || '读取牧场活动失败')
       ranchDirectory.value = normalizeActivityDirectory(response.data.data.activities)
+      savedCatalog.value = { space: 'ranch', activities: ranchDirectory.value }
       ranchClockOffset.value = response.data.data.serverTime * 1000 - Date.now()
       ranchLoadedAccountId.value = id
       return true
     }
     catch (cause: any) {
-      if (version === directorySequence && id === accountId())
+      if (version === directorySequence && id === accountId()) {
         ranchError.value = cause?.message || '读取牧场活动失败'
+        return loadPublicDirectory()
+      }
       return false
     }
     finally {
@@ -183,17 +225,31 @@ async function load(force = false) {
         ranchLoading.value = false
     }
   }
-  return force ? activityStore.refresh(accountId()) : activityStore.lazyLoad(accountId())
+  const id = accountId()
+  const loaded = await (force ? activityStore.refresh(id) : activityStore.lazyLoad(id))
+  if (version !== directorySequence || id !== accountId() || props.space !== 'farm' || usingPublicDirectory.value)
+    return loaded
+  if (loaded) {
+    savedCatalog.value = { space: 'farm', activities: farmActivities.value }
+    return true
+  }
+  return loadPublicDirectory()
 }
 
-watch([currentAccountId, () => props.space, () => props.offline], () => {
-  if (props.space === 'ranch')
-    void load(true)
+watch([currentAccountId, () => props.space], () => {
+  void load(true)
 }, { immediate: true })
-onUnmounted(() => directorySequence++)
+watch(() => props.offline, (offline) => {
+  if (offline)
+    void load(true)
+})
+onUnmounted(() => {
+  directorySequence++
+  catalogSequence++
+})
 function validActivityTime(value: unknown): number | null {
   const timestamp = Number(value)
-  return Number.isFinite(timestamp) && Number.isFinite(new Date(timestamp).getTime()) ? timestamp : null
+  return timestamp > 0 && Number.isFinite(new Date(timestamp).getTime()) ? timestamp : null
 }
 function activityStatus(activity: ActivityDirectoryItemDto): ActivityStatus {
   const startTime = validActivityTime(activity.startTime)
@@ -263,9 +319,13 @@ const editionCounts = computed(() => {
 /** 进行中页签的卡片：限时活动在前，常驻条目紧随其后。 */
 const activeCards = computed(() => [...currentActivities.value, ...standingActivities.value])
 /** 标题栏计数：按当前页签切换口径，「进行中」统计页签内的活动数，「往期活动」统计已结束数。 */
-const activitySummary = computed(() => currentTab.value === 'past'
-  ? `已结束的活动：${pastActivities.value.length}`
-  : `进行中的活动：${activeCards.value.length}`)
+const activitySummary = computed(() => {
+  if (!catalogAvailable.value && !hasActivities.value)
+    return '活动目录'
+  return currentTab.value === 'past'
+    ? `已结束的活动：${pastActivities.value.length}`
+    : `进行中的活动：${activeCards.value.length}`
+})
 function activityDisplayName(activity: ActivityDirectoryItemDto) {
   return activity.gameplayKey === 'pet' ? '萌宠日记' : activity.name
 }
@@ -334,41 +394,31 @@ useReconnectRefresh(() => load(true))
         <RefreshButton
           title="刷新活动"
           :loading="loading"
-          :disabled="!currentAccountId || offline"
+          :disabled="loading"
           @click="load(true)"
         />
       </span></div>
       <div class="panel-scroll-body">
-        <OfflineState v-if="offline" />
-        <div v-else-if="!currentAccountId" class="picker-state">
-        <div class="i-carbon-user-avatar" />
-        <strong>请先选择账号</strong>
-        <span>选择账号后查看当前活动</span>
-      </div>
-      <div v-else-if="loading && !accountDataLoaded" class="picker-state">
+      <div v-if="loading && !hasActivities" class="picker-state">
         <div class="activity-spinner picker-spinner" />
         <strong>正在加载活动</strong>
       </div>
-      <div v-else-if="error && !hasActivities" class="picker-state">
-        <div class="i-carbon-warning-alt" />
-        <strong>活动加载失败</strong>
-        <span>{{ error }}</span>
-        <button type="button" :disabled="loading" @click="load(true)">
-          重新加载
-        </button>
-      </div>
-      <div v-else-if="accountDataLoaded && !loading && !hasActivities" class="picker-state empty-activities">
+      <OfflineState v-else-if="error && !hasActivities && !catalogAvailable" :retry="props.offline ? undefined : () => load(true)" />
+      <div v-else-if="!catalogAvailable && !hasActivities" class="picker-state empty-activities">
         <div class="i-carbon-calendar" />
-        <strong>当前无活动</strong>
-        <span>服务器暂未返回活动配置</span>
+        <strong>活动目录尚未同步</strong>
+        <span>账号连上游戏并同步活动后，这里会保留活动入口。</span>
         <button type="button" @click="load(true)">
           刷新活动
         </button>
       </div>
+      <p v-else-if="currentTab === 'active' ? !activeCards.length : !pastActivities.length" class="m-3 text-center text-[var(--ui-muted)]">
+        {{ currentTab === 'active' ? '当前没有进行中的活动' : '当前没有往期活动' }}
+      </p>
       <div v-else class="picker-sections">
         <!-- 进行中：限时活动与常驻条目统一用卡片；常驻用橙黄描边区分。 -->
         <section v-if="currentTab === 'active'" class="picker-section" aria-label="进行中活动">
-          <div v-if="activeCards.length" class="picker-list">
+          <div class="picker-list">
             <button
               v-for="activity in activeCards"
               :key="activity.id"
@@ -401,14 +451,11 @@ useReconnectRefresh(() => load(true))
               </span>
             </button>
           </div>
-          <p v-else class="picker-section__empty">
-            当前没有进行中的活动
-          </p>
         </section>
 
         <!-- 往期活动：与「宠物管理」的宠物列表同款行式列表，不再按月份分组。 -->
         <section v-else class="picker-section" aria-label="往期活动">
-          <ul v-if="pastActivities.length" id="past-activities-list" class="past-list">
+          <ul id="past-activities-list" class="past-list">
             <li v-for="row in pastActivities" :key="row.key" class="past-row">
               <div class="past-row__identity">
                 <span class="past-row__avatar"><img v-if="activityIconSrc(row.activity)" :src="activityIconSrc(row.activity)" alt=""><span v-else class="i-carbon-calendar" /></span>
@@ -424,9 +471,6 @@ useReconnectRefresh(() => load(true))
               </div>
             </li>
           </ul>
-          <p v-else class="picker-section__empty">
-            当前没有往期活动
-          </p>
         </section>
       </div>
       </div>
@@ -479,17 +523,6 @@ useReconnectRefresh(() => load(true))
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.picker-section__empty {
-  /* 空态框与卡片边缘留白，与列表行一致 */
-  margin: 0 16px;
-  padding: 18px 16px;
-  border: 1px dashed var(--ui-border-strong);
-  border-radius: var(--ui-radius-card);
-  color: var(--ui-muted);
-  font-size: var(--ui-font-size-small-13);
-  text-align: center;
 }
 
 /* 标题栏格式走全局 .panel-titlebar + --flush（卡片本身无内边距，不做出血）；

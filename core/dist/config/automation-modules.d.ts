@@ -24,6 +24,7 @@ export declare const ACTIVITY_AUTOMATION_DEFAULTS: {
     yishu_auto_sell: boolean;
     yishu_claim_commission: boolean;
     yishu_plant: boolean;
+    yishu_plant_maturity_limit: boolean;
     yishu_harvest: boolean;
     yishu_use_unshared_price: boolean;
     yishu_sell_mode: AutomationConfig["yishu_sell_mode"];

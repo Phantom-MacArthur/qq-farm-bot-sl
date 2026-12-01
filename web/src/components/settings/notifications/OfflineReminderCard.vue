@@ -114,7 +114,7 @@ const activeWxPusherUid = computed({
           />
         </div>
       </div>
-
+      <p class="text-sm text-gray-500">保存后，通知只通过所选渠道发送。</p>
     </div>
   </div>
 </template>

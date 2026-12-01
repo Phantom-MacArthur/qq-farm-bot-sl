@@ -992,7 +992,8 @@ let lastYishuPlantNotice = '';
 function canPlantYishuOnLand(land: any): boolean {
     const now = getServerTimeSec();
     const end = getYishuActivityEnd(now);
-    return !!land?.unlocked && end > now && estimateYishuLand(land, now, end).eligible;
+    return !!land?.unlocked && end > now
+        && estimateYishuLand(land, now, end, getAutomation().yishu_plant_maturity_limit).eligible;
 }
 
 async function plantYishuLands(lands: any[], empty: number[], pacing: PlantingPacing, mode: 'automatic' | 'preferred' = 'automatic') {
@@ -1002,7 +1003,8 @@ async function plantYishuLands(lands: any[], empty: number[], pacing: PlantingPa
     if (!end) return null;
     const candidates = lands.filter(land => land.unlocked && empty.includes(toNum(land.id)));
     if (!candidates.length) return null;
-    const plans = candidates.map(land => estimateYishuLand(land, now, end));
+    const limitMaturityTime = getAutomation().yishu_plant_maturity_limit;
+    const plans = candidates.map(land => estimateYishuLand(land, now, end, limitMaturityTime));
     const seeds = await getBagSeeds();
     const count = toNum(seeds.find((seed: any) => toNum(seed.seedId) === YISHU_SEED_ID)?.count);
     if (count <= 0) return null;

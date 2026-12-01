@@ -229,13 +229,16 @@ async function sendWxPusherWechatMessage(payload: any = {}, post: any = axios.po
     return mapWxPusherResponse(response);
 }
 
-function sendNotification(payload: any): Promise<PushResult> {
+function sendNotification(payload: any, isChannelActive?: () => boolean): Promise<PushResult> {
     // 测试与实际推送共用发送时隙。平台回包慢时，后续消息仍按发送间隔排队。
     const slot = notificationSlot.then(async () => {
         let remaining = nextNotificationAt - performance.now();
         while (remaining > 0) {
             await delay(Math.ceil(remaining));
             remaining = nextNotificationAt - performance.now();
+        }
+        if (isChannelActive && !isChannelActive()) {
+            return { result: { ok: false, code: 'channel_changed', msg: '推送渠道已切换', raw: null } };
         }
         nextNotificationAt = performance.now() + NOTIFICATION_INTERVAL_MS;
         const send = payload.channel === 'wxpusher' ? sendWxPusherMessage

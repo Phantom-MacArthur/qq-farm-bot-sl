@@ -67,7 +67,7 @@ function submitGrass(count: number) {
     <div class="facility-bar panel-titlebar panel-titlebar--flush margin-shell"><span class="margin-content">
         <span class="facility-bar__stock"><img :src="RANCH_IMAGE(7001)" alt="">牧草库存 <b>{{ formatCount(state?.grass ?? 0) }}</b></span>
         <div class="page-toolbar__actions">
-          <RefreshButton label="刷新设施" :loading="refreshing" @click="refreshManually" />
+          <RefreshButton label="刷新设施" :loading="refreshing" :disabled="disabled" @click="refreshManually" />
         </div>
       </span></div>
 

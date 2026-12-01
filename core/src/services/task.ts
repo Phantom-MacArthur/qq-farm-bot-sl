@@ -1,20 +1,17 @@
-export {};
+import { beginDailyCheck, isDailyComplete, recordDailyMark } from './daily-completion';
 /**
  * 任务系统 - 自动领取任务奖励
  */
 
 const { isAutomationOn } = require('../models/store');
-const { sendMsgAsync, networkEvents } = require('../utils/network');
+const { sendMsgAsync } = require('../utils/network');
 const { types } = require('../utils/proto');
-const { toLong, toNum, log, logWarn, sleep, getSystemDateKey } = require('../utils/utils');
+const { toLong, toNum, log, logWarn, sleep } = require('../utils/utils');
 const { describeRewardItems, mergeRewardItems } = require('../utils/reward-items');
 const { recordFarmReward } = require('./farm-reward-history');
-const { createScheduler } = require('./scheduler');
 
 let checking: boolean = false;
-let taskClaimDoneDateKey: string = '';
 let taskClaimLastAt: number = 0;
-const taskScheduler: any = createScheduler('task');
 
 // ============ 任务 API ============
 
@@ -158,7 +155,7 @@ function normalizeTaskInfo(taskInfo: any): NormalizedTaskInfo {
     };
 }
 
-async function checkAndClaimActives(actives: any[]): Promise<{ scanned: number; claimed: number; errors: number }> {
+async function checkAndClaimActives(actives: any[], dailyCheck: ReturnType<typeof beginDailyCheck>): Promise<{ scanned: number; claimed: number; errors: number }> {
     const list: any[] = Array.isArray(actives) ? actives : [];
     let scanned: number = 0;
     let claimed: number = 0;
@@ -169,7 +166,8 @@ async function checkAndClaimActives(actives: any[]): Promise<{ scanned: number; 
         const claimable: any[] = rewards.filter((r: any) => toNum(r.status) === 2);
         if (!claimable.length) continue;
         scanned += claimable.length;
-        const pointIds: number[] = claimable.map((r: any) => toNum(r.point_id)).filter((n: number) => n > 0);
+        const pointIds: number[] = claimable.map((r: any) => toNum(r.point_id))
+            .filter((n: number) => n > 0 && (activeType !== 1 || !isDailyComplete('farm_task', `active:${n}`)));
         if (!pointIds.length) continue;
         const typeName: string = activeType === 1 ? '日活跃' : (activeType === 2 ? '周活跃' : `活跃${activeType}`);
         try {
@@ -178,6 +176,9 @@ async function checkAndClaimActives(actives: any[]): Promise<{ scanned: number; 
             });
             const reply: any = await claimDailyReward(activeType, pointIds);
             const items: any[] = reply.items || [];
+            if (activeType === 1 && items.length > 0) {
+                for (const id of pointIds) recordDailyMark(dailyCheck, 'completed', { item: `active:${id}` });
+            }
             recordFarmReward('task_claim', describeRewardItems(items), `${typeName}奖励`);
             if (items.length > 0) {
                 log('活跃', `${typeName} 领取: ${getRewardSummary(items)}`, {
@@ -249,6 +250,7 @@ async function checkAndClaimTasks(): Promise<void> {
     if (!isAutomationOn('task')) return;
     checking = true;
     try {
+        const dailyCheck = beginDailyCheck('farm_task');
         const reply: any = await getTaskInfo();
         if (!reply.task_info) { checking = false; return; }
 
@@ -259,7 +261,8 @@ async function checkAndClaimTasks(): Promise<void> {
             if (refreshed && refreshed.task_info) normalized = normalizeTaskInfo(refreshed.task_info);
         }
 
-        const dailyClaimable: any[] = analyzeTaskList(normalized.dailyTasks, 'daily');
+        const dailyClaimable: any[] = isDailyComplete('farm_task') ? [] : analyzeTaskList(normalized.dailyTasks, 'daily')
+            .filter(task => !isDailyComplete('farm_task', `task:${task.id}`));
         const growthClaimable: any[] = analyzeTaskList(normalized.growthTasks, 'growth');
         const mainClaimable: any[] = analyzeTaskList(normalized.otherTasks, 'main');
         const claimable: any[] = [...dailyClaimable, ...growthClaimable, ...mainClaimable];
@@ -275,7 +278,10 @@ async function checkAndClaimTasks(): Promise<void> {
             let dailyClaimSuccess: number = 0;
             for (const task of claimable) {
                 const ok: boolean = await doClaim(task);
-                if (task.category === 'daily' && ok) dailyClaimSuccess += 1;
+                if (task.category === 'daily' && ok) {
+                    dailyClaimSuccess += 1;
+                    recordDailyMark(dailyCheck, 'completed', { item: `task:${task.id}` });
+                }
             }
             if (dailyClaimable.length > 0 && dailyClaimSuccess === 0) {
                 log('任务', '每日任务本次未领取成功', {
@@ -283,7 +289,11 @@ async function checkAndClaimTasks(): Promise<void> {
                 });
             }
         }
-        await checkAndClaimActives(normalized.actives);
+        const dailyTasks = normalized.dailyTasks.filter(task => toNum(task.id) > 0);
+        if (dailyTasks.length >= 3 && dailyTasks.every(task => task.is_claimed || isDailyComplete('farm_task', `task:${toNum(task.id)}`))) {
+            recordDailyMark(dailyCheck, 'completed');
+        }
+        await checkAndClaimActives(normalized.actives, dailyCheck);
     } catch (e: any) {
         logWarn('任务', `检查任务失败: ${e.message}`, {
             module: 'task', event: '扫描任务', result: 'error'
@@ -307,7 +317,6 @@ async function doClaim(task: any): Promise<boolean> {
         log('任务', `领取(${categoryName}): ${task.desc}${multipleStr} → ${rewardStr}`, {
             module: 'task', event: '领取任务', result: 'ok', taskId: task.id, shared: useShare
         });
-        taskClaimDoneDateKey = getSystemDateKey();
         taskClaimLastAt = Date.now();
         await sleep(300);
         if (task.category === 'growth') {
@@ -322,67 +331,19 @@ async function doClaim(task: any): Promise<boolean> {
     }
 }
 
-function onTaskInfoNotify(taskInfo: any, context?: { globalSceneId?: number }): void {
-    if (!taskInfo) return;
-    if (context?.globalSceneId === 2) {
-        if (isAutomationOn('ranch_task') && require('./ranch/state').taskList({ task_info: taskInfo }).some((task: any) => task.canClaim)) {
-            require('./ranch/daily').markTasksChanged();
-            require('./ranch/automation').resetSchedule();
-        }
-        return;
-    }
-    if (!isAutomationOn('task')) return;
-
-    const normalized: NormalizedTaskInfo = normalizeTaskInfo(taskInfo);
-    const claimable: any[] = [
-        ...analyzeTaskList(normalized.dailyTasks, 'daily'),
-        ...analyzeTaskList(normalized.growthTasks, 'growth'),
-        ...analyzeTaskList(normalized.otherTasks, 'main'),
-    ];
-    const actives: any[] = normalized.actives;
-    const hasClaimable: boolean = claimable.length > 0;
-    if (!hasClaimable && actives.length === 0) return;
-    if (hasClaimable) log('任务', `有 ${claimable.length} 个任务可领取，准备自动领取...`, {
-        module: 'task', event: '领取任务', result: 'plan', count: claimable.length
-    });
-    taskScheduler.setTimeoutTask('task_claim_debounce', 1000, () => require('./automation-lock').runExclusiveAutomationTask('task_claim_notify', async () => {
-        if (hasClaimable) await claimTasksFromList(claimable);
-        await checkAndClaimActives(actives);
-    }, { detached: true }));
-}
-
-async function claimTasksFromList(claimable: any[]): Promise<void> {
-    if (!isAutomationOn('task')) return;
-    for (const task of claimable) {
-        await doClaim(task);
-    }
-}
-
-// ============ 初始化 ============
-
-function initTaskSystem(): void {
-    cleanupTaskSystem();
-    networkEvents.on('taskInfoNotify', onTaskInfoNotify);
-    taskScheduler.setTimeoutTask('task_init_bootstrap', 4000, () =>
-        require('./automation-lock').runExclusiveAutomationTask('task_init', checkAndClaimTasks, { detached: true }));
-}
-
 function cleanupTaskSystem(): void {
-    networkEvents.off('taskInfoNotify', onTaskInfoNotify);
-    taskScheduler.clearAll();
     checking = false;
 }
 
 module.exports = {
     checkAndClaimTasks,
-    initTaskSystem,
     cleanupTaskSystem,
     claimTaskReward,
     doClaim, // 供手动领取使用
     normalizeTaskInfo,
     getTaskClaimDailyState: () => ({
         key: 'task_claim',
-        doneToday: taskClaimDoneDateKey === getSystemDateKey(),
+        doneToday: isDailyComplete('farm_task'),
         lastClaimAt: taskClaimLastAt,
     }),
     getTaskDailyStateLikeApp: async (propagateErrors: boolean = false) => {

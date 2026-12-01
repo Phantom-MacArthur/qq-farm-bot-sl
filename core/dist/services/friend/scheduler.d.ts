@@ -47,7 +47,7 @@ export declare function startFriendCheckLoop(options?: StartOptions): void;
 export declare function stopFriendCheckLoop(): void;
 export declare function refreshFriendCheckLoop(delayMs?: number): void;
 /**
- * 处理服务器推送的好友申请
+ * 记录服务器推送的好友申请
  */
 export declare function onFriendApplicationReceived(applications: any[]): void;
 export declare function isHelpExpLimitReached(): boolean;

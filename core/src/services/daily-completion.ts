@@ -1,24 +1,38 @@
 import { createHash } from 'node:crypto';
 
-const DAILY = ['farm_daily_share', 'farm_free_gifts', 'farm_month_card_gift', 'farm_vip_gift', 'ranch_share', 'ranch_daily_benefit'] as const;
+export const REWARD_CHECK_INTERVAL_MS = 60 * 60_000;
+const DAILY = ['farm_task', 'farm_daily_share', 'farm_free_gifts', 'farm_month_card_gift', 'farm_vip_gift', 'ranch_task', 'ranch_share', 'ranch_daily_benefit',
+    'mall_coupon_gift_buy', 'ranch_coupon_gift_buy'] as const;
 const ACTIVITY = ['yishu_claim_seed', 'yishu_share'] as const;
 export type DailyAction = typeof DAILY[number] | typeof ACTIVITY[number];
+type RewardCheck = 'farm' | 'ranch_task' | 'ranch_share' | 'ranch_daily_benefit'
+    | 'ranch_illustrated_normal' | 'ranch_illustrated_giant' | 'friend_applications';
 type Result = 'completed' | 'pending_confirmation';
 type Mark = { status: Result; at: number; count?: string };
 type DayRecord = { dateKey: string; mark?: Mark; items?: Record<string, Mark> };
-type LedgerFile = { version: 1; operations: Partial<Record<DailyAction, DayRecord>> };
+type PeriodicCheck = RewardCheck | 'farm_auto_sell';
+type LedgerFile = { version: 1; operations: Partial<Record<DailyAction, DayRecord>>; checks?: Partial<Record<PeriodicCheck, number>> };
 type Context = { file: string; dateKey: string };
 type Ticket = Context & { action: DailyAction };
 type Options = { item?: string; count?: string };
 const cache = new Map<string, LedgerFile>();
 
 function useGameDate(action: DailyAction): boolean {
-    return action === 'ranch_share' || action === 'ranch_daily_benefit' || action === 'yishu_claim_seed' || action === 'yishu_share';
+    return action === 'ranch_task' || action === 'ranch_share' || action === 'ranch_daily_benefit' || action === 'yishu_claim_seed' || action === 'yishu_share'
+        || action === 'mall_coupon_gift_buy' || action === 'ranch_coupon_gift_buy';
+}
+
+function accountLedgerFile(): string | null {
+    const accountId = process.env.FARM_ACCOUNT_ID;
+    if (!accountId) return null;
+    const gid = String(require('../utils/network').getUserState?.()?.gid ?? '');
+    if (!/^[1-9]\d*$/.test(gid)) return null;
+    const platform = require('../config/config').CONFIG.platform;
+    const id = createHash('sha256').update(JSON.stringify([accountId, platform, gid])).digest('hex');
+    return require('../config/runtime-paths').getDataFile(`daily-completion/${id}.json`);
 }
 
 function context(action: DailyAction): Context | null {
-    const accountId = process.env.FARM_ACCOUNT_ID;
-    if (!accountId) return null;
     const clock = require('../utils/utils');
     const sample = clock.getServerClockSample?.();
     if (!sample || !Number.isFinite(sample.ms) || !Number.isFinite(sample.nowMs)) return null;
@@ -27,12 +41,8 @@ function context(action: DailyAction): Context | null {
         : clock.getSystemDateKey(ms);
     const dateKey = format(sample.nowMs);
     if (!dateKey || format(sample.ms) !== dateKey) return null;
-    const gid = String(require('../utils/network').getUserState?.()?.gid ?? '');
-    if (!/^[1-9]\d*$/.test(gid)) return null;
-    const platform = require('../config/config').CONFIG.platform;
-    const id = createHash('sha256').update(JSON.stringify([accountId, platform, gid])).digest('hex');
-    const file = require('../config/runtime-paths').getDataFile(`daily-completion/${id}.json`);
-    return { file, dateKey };
+    const file = accountLedgerFile();
+    return file ? { file, dateKey } : null;
 }
 
 function load(file: string): LedgerFile {
@@ -48,6 +58,27 @@ function load(file: string): LedgerFile {
 function applicableMark(mark: Mark | undefined): Mark | undefined {
     return mark && ['completed', 'pending_confirmation'].includes(mark.status) && Number.isFinite(mark.at) ? mark : undefined;
 }
+
+function save(file: string, ledger: LedgerFile): void {
+    try { require('./json-db').writeJsonFileAtomic(file, ledger, 0); }
+    catch (error: any) { require('../utils/utils').logWarn?.('系统', `保存每日完成状态失败：${error.message}`); }
+}
+
+export function getLastPeriodicCheckAt(key: PeriodicCheck): number {
+    const file = accountLedgerFile();
+    const at = file ? load(file).checks?.[key] : 0;
+    return typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= Date.now() ? at : 0;
+}
+
+export function recordPeriodicCheck(key: PeriodicCheck, at: number = Date.now()): void {
+    const file = accountLedgerFile();
+    if (!file || !Number.isFinite(at) || at <= 0) return;
+    const ledger = load(file);
+    ledger.checks = { ...ledger.checks, [key]: at };
+    save(file, ledger);
+}
+
+export { getLastPeriodicCheckAt as getLastRewardCheckAt, recordPeriodicCheck as recordRewardCheck };
 
 export function beginDailyCheck(action: DailyAction): Ticket | null {
     const scope = context(action);
@@ -83,8 +114,7 @@ export function recordDailyMark(ticket: Ticket | null, status: Result | 'clear_p
     else if (mark) row.items = { ...row.items, [item]: mark };
     else if (row.items) delete row.items[item];
     ledger.operations[ticket.action] = row;
-    try { require('./json-db').writeJsonFileAtomic(ticket.file, ledger, 0); }
-    catch (error: any) { require('../utils/utils').logWarn?.('系统', `保存每日完成状态失败：${error.message}`); }
+    save(ticket.file, ledger);
 }
 
 export function getDailyCompletionSnapshot() {

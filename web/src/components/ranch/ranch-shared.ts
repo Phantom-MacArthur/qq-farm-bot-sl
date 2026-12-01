@@ -3,7 +3,7 @@ import type { RanchItem, RanchQuote, RanchView } from '@/stores/ranch'
 import { useIntervalFn, useNow } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, inject, onBeforeUnmount, provide, ref, watch } from 'vue'
-import { useAccountPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
@@ -58,7 +58,8 @@ export function provideRanchActions(): RanchActions {
   let actionsMounted = true
   onBeforeUnmount(() => { actionsMounted = false; pending.value = null })
   const pending = ref<RanchPending | null>(null)
-  const disabled = computed(() => loading.value || busy.value || !!pending.value)
+  const presence = useAccountPanelPresence()
+  const disabled = computed(() => presence.value !== 'online' || loading.value || busy.value || !!pending.value)
 
   async function execute(chosen: RanchPending) {
     const sessionVersion = ranch.ranchAccountSessionVersion
@@ -111,7 +112,7 @@ export function provideRanchActions(): RanchActions {
       return
     const sessionVersion = ranch.ranchAccountSessionVersion
     const quote = await ranch.quote(accountId, action, input)
-    if (!quote || !actionsMounted || sessionVersion !== ranch.ranchAccountSessionVersion || accountId !== String(currentAccountId.value || ''))
+    if (!quote || !actionsMounted || presence.value !== 'online' || sessionVersion !== ranch.ranchAccountSessionVersion || accountId !== String(currentAccountId.value || ''))
       return
     if (quote.skipped) {
       toast.info('当前没有可操作项目')
@@ -133,7 +134,7 @@ export function provideRanchActions(): RanchActions {
 
   async function confirm() {
     const chosen = pending.value
-    if (!chosen || busy.value || chosen.accountId !== String(currentAccountId.value || ''))
+    if (!chosen || presence.value !== 'online' || busy.value || chosen.accountId !== String(currentAccountId.value || ''))
       return
     await execute(chosen)
   }
@@ -147,6 +148,10 @@ export function provideRanchActions(): RanchActions {
   })
   watch(currentAccountId, () => {
     pending.value = null
+  })
+  watch(presence, (connection) => {
+    if (connection !== 'online')
+      pending.value = null
   })
 
   const actions: RanchActions = { pending, disabled, request, requestDirect, confirm, cancel: () => (pending.value = null) }
@@ -165,7 +170,7 @@ export function useRanchActions(): RanchActions {
 export function useRanchLoader(view: RanchView, params: () => { shopId?: number, hostGid?: string } = () => ({})) {
   const ranch = useRanchStore()
   const { currentAccountId } = storeToRefs(useAccountStore())
-  const presence = useAccountPresence()
+  const presence = useAccountPanelPresence()
   async function refresh() {
     const id = String(currentAccountId.value || '')
     if (!id || presence.value !== 'online' || ranch.busy)

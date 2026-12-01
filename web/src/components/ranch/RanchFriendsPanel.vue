@@ -14,7 +14,9 @@ import RanchAnimalCard from '@/components/ranch/RanchAnimalCard.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
@@ -23,6 +25,8 @@ import { formatCountdown } from '@/utils/format-countdown'
 const ranch = useRanchStore()
 const { state, loading, refreshing, error } = storeToRefs(ranch)
 const { currentAccountId } = storeToRefs(useAccountStore())
+const presence = useAccountPanelPresence()
+const isOffline = computed(() => presence.value === 'offline' || presence.value === 'none')
 const toast = useToastStore()
 const { disabled, request, requestDirect } = useRanchActions()
 const { remainingSeconds } = useRanchClock()
@@ -39,12 +43,15 @@ const query = ref('')
 const failedAvatars = ref<Record<string, boolean>>({})
 const activeTab = ref<'friends' | 'visitors' | 'blacklist'>('friends')
 const showBlacklist = computed(() => activeTab.value === 'blacklist')
-const blacklistGids = ref<number[]>([])
+const isRecordTab = computed(() => activeTab.value !== 'friends')
+interface BlacklistFriend { gid: number, name: string, avatarUrl: string }
+const blacklist = ref<BlacklistFriend[]>([])
+const blacklistLoaded = ref(false)
 const blacklistLoading = ref(false)
 const blacklistSaving = ref(false)
 const blacklistError = ref('')
 const blacklistBusy = computed(() => blacklistLoading.value || blacklistSaving.value)
-const blacklistedSet = computed(() => new Set(blacklistGids.value))
+const blacklistedSet = computed(() => new Set(blacklist.value.map(item => item.gid)))
 let blacklistRequest = 0
 let alive = true
 onBeforeUnmount(() => alive = false)
@@ -53,9 +60,13 @@ function isCurrentBlacklist(id: string, request: number) {
   return alive && id === String(currentAccountId.value || '') && request === blacklistRequest
 }
 
+function updateBlacklist(data: { entries?: BlacklistFriend[], gids: number[] }) {
+  blacklist.value = data.entries ?? data.gids.map(gid => ({ gid, name: '', avatarUrl: '' }))
+}
+
 async function loadBlacklist() {
   const id = String(currentAccountId.value || '')
-  if (!id || blacklistBusy.value)
+  if (!id || presence.value !== 'online' || blacklistBusy.value)
     return
   const request = ++blacklistRequest
   blacklistLoading.value = true
@@ -66,7 +77,8 @@ async function loadBlacklist() {
       return
     if (!data?.ok)
       throw new Error(getApiErrorMessage(data, '牧场黑名单读取失败'))
-    blacklistGids.value = data.data.gids
+    updateBlacklist(data.data)
+    blacklistLoaded.value = true
   }
   catch (cause) {
     if (isCurrentBlacklist(id, request))
@@ -78,7 +90,7 @@ async function loadBlacklist() {
   }
 }
 
-async function toggleBlacklist(gid: string | number) {
+async function toggleBlacklist(gid: string | number, profile?: { name: string, avatarUrl?: string }) {
   const id = String(currentAccountId.value || '')
   if (!id || blacklistBusy.value || blacklistError.value)
     return
@@ -86,12 +98,14 @@ async function toggleBlacklist(gid: string | number) {
   blacklistSaving.value = true
   try {
     const blacklisted = !blacklistedSet.value.has(Number(gid))
-    const { data } = await api.post('/api/ranch-friend-blacklist/toggle', { gid: Number(gid), blacklisted }, { headers: { 'x-account-id': id }, skipErrorToast: true } as any)
+    const { data } = await api.post('/api/ranch-friend-blacklist/toggle', {
+      gid: Number(gid), blacklisted, name: profile?.name, avatarUrl: profile?.avatarUrl,
+    }, { headers: { 'x-account-id': id }, skipErrorToast: true } as any)
     if (!isCurrentBlacklist(id, request))
       return
     if (!data?.ok)
       throw new Error(getApiErrorMessage(data, '牧场黑名单保存失败'))
-    blacklistGids.value = data.data.gids
+    updateBlacklist(data.data)
     if (data.data.blacklisted && Number(selected.value) === Number(gid)) {
       selected.value = ''
       grassDialogGid.value = ''
@@ -116,10 +130,10 @@ function setActiveTab(value: string) {
     void loadBlacklist()
 }
 
-/** 黑名单视图条目：好友列表里能对上的补名称/头像，纯 GID 的兜底展示。 */
-const blacklistItems = computed(() => blacklistGids.value.map((gid) => {
+const blacklistItems = computed(() => blacklist.value.map(({ gid, name, avatarUrl }) => {
   const friend = friends.value.find(f => Number(f.gid) === gid) || state.value?.friends?.find((f: any) => Number(f.gid) === gid)
-  return { gid, name: friend?.name || '未命名好友', avatarUrl: friend?.avatarUrl || '' }
+  const ranchName = friend?.name === '未命名好友' ? '' : friend?.name
+  return { gid, name: ranchName || name || `GID ${gid}`, avatarUrl: friend?.avatarUrl || avatarUrl }
 }))
 
 const visible = computed(() => {
@@ -167,7 +181,7 @@ async function loadList(id: string) {
 
 // 打开面板即满足“打开好友面板”任务条件：先静默上报，再读取好友列表。
 async function enter(id: string) {
-  const current = () => alive && id === String(currentAccountId.value || '')
+  const current = () => alive && presence.value === 'online' && id === String(currentAccountId.value || '')
   ranch.invalidateRanchReadRequests()
   await nextTick()
   if (!current())
@@ -183,21 +197,33 @@ async function enter(id: string) {
     error.value = reportError
 }
 
-watch(currentAccountId, (id) => {
+watch(currentAccountId, (id, previousId) => {
   selected.value = ''
   refreshingDetail.value = null
   friends.value = []
   listLoaded.value = false
-  activeTab.value = 'friends'
+  if (id && previousId)
+    activeTab.value = 'friends'
   blacklistRequest++
-  blacklistGids.value = []
+  blacklist.value = []
+  blacklistLoaded.value = false
   blacklistError.value = ''
   blacklistLoading.value = false
   blacklistSaving.value = false
-  void loadBlacklist()
-  if (id)
+  if (!id)
+    ranch.clearRanchAccountState()
+}, { immediate: true })
+
+watch([currentAccountId, presence], ([id, connection]) => {
+  if (id && connection === 'online') {
+    void loadBlacklist()
     void enter(String(id))
-  else ranch.clearRanchAccountState()
+  }
+  else if (connection === 'offline') {
+    selected.value = ''
+    mischiefTarget.value = ''
+    ranch.clearRanchAccountState(String(id || ''))
+  }
 }, { immediate: true })
 
 function onFriendRowClick(event: MouseEvent, friend: any) {
@@ -286,35 +312,33 @@ function chooseMischiefPen(ranchId: string) {
       <NTab name="blacklist">
         <span class="inline-flex items-center gap-2">
           <span class="i-carbon-rule-cancelled" />黑名单
-          <span v-if="blacklistGids.length" class="text-xs text-red-500">{{ blacklistGids.length }}</span>
+          <span v-if="blacklist.length" class="text-xs text-red-500">{{ blacklist.length }}</span>
         </span>
       </NTab>
     </PageTabs>
 
     <section class="friends-card panel-scroll-layout page-card-surface rounded-2xl margin-shell"><span class="margin-content">
       <header class="friends-head panel-titlebar shrink-0 margin-shell" aria-label="牧场好友页面操作栏"><span class="margin-content">
-        <span class="friends__count">{{ activeTab === 'visitors' ? '最近访客' : showBlacklist ? `共 ${blacklistGids.length} 人` : `共 ${visible.length}/${friends.length} 位好友` }}</span>
+        <span class="friends__count">{{ activeTab === 'visitors' ? '最近访客' : showBlacklist ? `共 ${blacklist.length} 人` : `共 ${visible.length}/${friends.length} 位好友` }}</span>
         <div v-if="activeTab !== 'visitors'" class="page-toolbar__actions friends-toolbar">
           <BaseInput v-if="!showBlacklist" v-model="query" type="search" placeholder="搜索好友名称" clearable />
           <RefreshButton
             :title="showBlacklist ? '刷新黑名单' : '刷新好友列表'"
             :loading="showBlacklist ? blacklistLoading : listRefreshing || (loading && !selected)"
-            :disabled="showBlacklist ? !currentAccountId || blacklistBusy : !currentAccountId || listRefreshing || (disabled && !loading)"
+            :disabled="presence !== 'online' || (showBlacklist ? blacklistBusy : listRefreshing || (disabled && !loading))"
             @click="showBlacklist ? loadBlacklist() : reloadList()"
           />
         </div>
       </span></header>
 
       <div class="panel-scroll-body panel-scroll-body--bleed">
-        <div v-if="showBlacklist" class="blacklist">
+        <EmptyState v-if="!currentAccountId && !isRecordTab" title="请先选择账号" description="添加并选择账号后查看好友" icon="i-carbon-user-avatar" />
+        <OfflineState v-else-if="isOffline" :disable-reload="isRecordTab" />
+        <div v-else-if="showBlacklist" class="blacklist">
           <p v-if="blacklistLoading" class="text-sm text-gray-500" role="status">
             读取黑名单中…
           </p>
-          <EmptyState v-else-if="blacklistError" title="牧场黑名单读取失败" :description="blacklistError" tone="error" icon="i-carbon-warning-alt">
-            <NButton secondary @click="loadBlacklist">
-              重新读取
-            </NButton>
-          </EmptyState>
+          <OfflineState v-else-if="blacklistError && !blacklistLoaded" :retry="loadBlacklist" />
           <div v-else-if="!blacklistItems.length" class="blacklist-empty">
             <div class="i-carbon-user-x-ray mb-3 text-4xl text-gray-300 dark:text-gray-500" />
             <span class="text-gray-500 dark:text-gray-400">暂无黑名单好友</span>
@@ -335,7 +359,9 @@ function chooseMischiefPen(ranchId: string) {
           </ul>
         </div>
 
-        <EmptyState v-else-if="activeTab === 'visitors'" class="friends__empty" title="牧场访客记录暂不可用" icon="i-carbon-recently-viewed" />
+        <p v-else-if="activeTab === 'visitors'" class="friends__visitor-notice" role="status">
+          牧场访客记录暂不可用
+        </p>
 
         <RanchGate v-else @retry="reloadList">
           <div v-if="loading && !listLoaded" class="friends__loading" role="status" aria-label="正在读取好友">
@@ -386,7 +412,7 @@ function chooseMischiefPen(ranchId: string) {
                     <template #icon><span class="i-carbon-debug" /></template>
                     捣乱
                   </NButton>
-                  <NDropdown trigger="click" placement="bottom-end" :options="[{ key: 'blacklist', label: blacklistedSet.has(Number(friend.gid)) ? '移出黑名单' : '加入黑名单', disabled: blacklistBusy || !!blacklistError }]" @select="toggleBlacklist(friend.gid)">
+                  <NDropdown trigger="click" placement="bottom-end" :options="[{ key: 'blacklist', label: blacklistedSet.has(Number(friend.gid)) ? '移出黑名单' : '加入黑名单', disabled: blacklistBusy || !!blacklistError }]" @select="toggleBlacklist(friend.gid, friend)">
                     <NButton size="small" quaternary circle title="更多操作" aria-label="更多操作">
                       <template #icon><span class="i-carbon-overflow-menu-horizontal" /></template>
                     </NButton>
@@ -469,6 +495,16 @@ function chooseMischiefPen(ranchId: string) {
   --panel-pad: 16px;
   --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: var(--panel-pad); --inset-left: var(--panel-pad);
   overflow: clip;
+}
+
+.friends-card:has(.blacklist__list, .friends__visitor-notice) {
+  --inset-bottom: 0;
+}
+
+.friends__visitor-notice {
+  margin: 12px var(--panel-pad);
+  color: var(--ui-muted);
+  text-align: center;
 }
 
 .friends-head,

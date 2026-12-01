@@ -11,13 +11,13 @@ import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useToastStore } from '@/stores/toast'
 
 const { currentAccountId, currentAccount } = storeToRefs(useAccountStore())
 const running = computed(() => !!currentAccount.value?.running)
-const presence = useAccountPresence()
+const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const toast = useToastStore()
 /** 与 core/src/activity-data/solar-calendar.json 的 seasons 保持一致；离线首次进入页面时撑起页签栏。 */
@@ -30,6 +30,8 @@ const calendarData = ref<any>(null)
 const lastSeasons = ref<{ id: number, name: string }[]>([])
 const busy = ref(false)
 const error = ref('')
+const firstReadFailed = computed(() => !!error.value && !calendarData.value)
+const showOffline = computed(() => isOffline.value || firstReadFailed.value)
 const seasonId = ref(0)
 const questionId = ref(0)
 const answer = ref<number | null>(null)
@@ -213,7 +215,7 @@ watch(isOffline, (offline) => {
   }
 })
 // 重新上线时按一次刷新键
-useReconnectRefresh(manualRefresh)
+useReconnectRefresh(manualRefresh, presence)
 onUnmounted(() => sequence++)
 </script>
 
@@ -230,7 +232,7 @@ onUnmounted(() => sequence++)
       <strong>请先选择账号</strong>
       <small>节令进度按当前账号读取</small>
     </div>
-    <div v-else-if="!isOffline && (error || !calendarData)" class="solar-empty">
+    <div v-else-if="!showOffline && !calendarData" class="solar-empty">
       <span :class="busy ? 'i-carbon-renew animate-spin' : 'i-carbon-calendar'" />
       <strong>{{ error || (busy ? '正在读取节令日历' : '暂未获取到节令日历') }}</strong>
       <RefreshButton
@@ -241,10 +243,10 @@ onUnmounted(() => sequence++)
       />
     </div>
 
-    <section v-if="currentAccountId && (isOffline || calendarData)" class="solar-panel page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
-      <header v-if="isOffline || season" class="panel-titlebar panel-titlebar--flush margin-shell" aria-label="季度进度"><span class="margin-content">
-        <div v-if="isOffline" class="season-bar__progress">
-          <strong>{{ seasonTabs.find(entry => entry.id === seasonId)?.name }}</strong>
+    <section v-if="currentAccountId && (showOffline || calendarData)" class="solar-panel page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
+      <header v-if="showOffline || season" class="panel-titlebar panel-titlebar--flush margin-shell" aria-label="季度进度"><span class="margin-content">
+        <div v-if="showOffline" class="season-bar__progress">
+          <strong>{{ seasonTabs.find(entry => entry.id === seasonId)?.name }}已点亮</strong>
         </div>
         <div v-else-if="season" class="season-bar__progress">
           <strong>{{ season.name }}已点亮</strong>
@@ -256,13 +258,13 @@ onUnmounted(() => sequence++)
         <RefreshButton
           class="solar-refresh"
           :loading="manualRefreshing"
-          :disabled="isOffline || busy"
+          :disabled="showOffline || busy"
           @click="manualRefresh"
         />
       </span></header>
 
-      <div v-if="isOffline" class="panel-scroll-body solar-content">
-        <OfflineState />
+      <div v-if="showOffline" class="panel-scroll-body solar-content">
+        <OfflineState :retry="firstReadFailed && !isOffline ? manualRefresh : undefined" />
       </div>
       <div v-else class="panel-scroll-body solar-content">
         <div v-if="season?.rewards.length" class="season-reward">

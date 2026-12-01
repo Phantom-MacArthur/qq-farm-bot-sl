@@ -897,7 +897,8 @@ let lastYishuPlantNotice = '';
 function canPlantYishuOnLand(land) {
     const now = getServerTimeSec();
     const end = (0, yishuhuanfu_1.getYishuActivityEnd)(now);
-    return !!land?.unlocked && end > now && (0, yishuhuanfu_plan_1.estimateYishuLand)(land, now, end).eligible;
+    return !!land?.unlocked && end > now
+        && (0, yishuhuanfu_plan_1.estimateYishuLand)(land, now, end, getAutomation().yishu_plant_maturity_limit).eligible;
 }
 async function plantYishuLands(lands, empty, pacing, mode = 'automatic') {
     if (mode === 'automatic' && getAutomation().yishu_plant !== true)
@@ -909,7 +910,8 @@ async function plantYishuLands(lands, empty, pacing, mode = 'automatic') {
     const candidates = lands.filter(land => land.unlocked && empty.includes(toNum(land.id)));
     if (!candidates.length)
         return null;
-    const plans = candidates.map(land => (0, yishuhuanfu_plan_1.estimateYishuLand)(land, now, end));
+    const limitMaturityTime = getAutomation().yishu_plant_maturity_limit;
+    const plans = candidates.map(land => (0, yishuhuanfu_plan_1.estimateYishuLand)(land, now, end, limitMaturityTime));
     const seeds = await getBagSeeds();
     const count = toNum(seeds.find((seed) => toNum(seed.seedId) === yishuhuanfu_1.YISHU_SEED_ID)?.count);
     if (count <= 0)

@@ -4,7 +4,7 @@ exports.AUTOMATION_MODULE_DEFAULTS = exports.ACTIVITY_AUTOMATION_DEFAULTS = expo
 exports.effectiveAutomation = effectiveAutomation;
 const yishuhuanfu_1 = require("./yishuhuanfu");
 exports.FARM_DAILY_DEFAULTS = {
-    farm_illustrated: false,
+    farm_illustrated: true,
     farm_email_rewards: true,
     farm_free_gifts: true,
     farm_daily_share: true,
@@ -27,6 +27,7 @@ exports.ACTIVITY_AUTOMATION_DEFAULTS = {
     yishu_auto_sell: true,
     yishu_claim_commission: true,
     yishu_plant: true,
+    yishu_plant_maturity_limit: true,
     yishu_harvest: true,
     yishu_use_unshared_price: false,
     yishu_sell_mode: '',

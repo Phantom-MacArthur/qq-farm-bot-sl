@@ -17,7 +17,7 @@ interface PendingOperation {
     message: string;
 }
 
-// 每个账号的结果未知写入保留到人工核对，重启也不自动重发。
+// 需要保护的操作按账号保留到核对，重启也不自动重发。
 function forCurrentAccount() {
     const accountId = process.env.FARM_ACCOUNT_ID;
     if (!accountId) throw error('RANCH_ACCOUNT_REQUIRED', '牧场操作缺少账号标识');
@@ -29,7 +29,10 @@ function forCurrentAccount() {
             || row.costs.some((cost: any) => !/^item:\d+$/.test(cost.resourceKey) || !/^\d+$/.test(cost.amount)))) {
             throw error('RANCH_STATE_INVALID', '牧场待核对记录格式错误，请检查数据文件');
         }
-        return records;
+        const retained = records.filter(row => !/^ranch:produce(?::|$)/.test(row.target)
+            && !(row.label === '孵化生产' && row.costs.length === 0));
+        if (retained.length !== records.length) save(retained);
+        return retained;
     }
     function save(records: PendingOperation[]): void { writeJsonFileAtomic(file, records); }
     function reserved(key: string): string {

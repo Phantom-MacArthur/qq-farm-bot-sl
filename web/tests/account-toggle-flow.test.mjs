@@ -73,6 +73,8 @@ test('switching the selected account drops previous HTTP and socket logs before 
 function makePresenceHarness(t) {
   const messages = []
   let backendUnavailable = 0
+  const browserOnline = vue.ref(true)
+  const panel = vue.reactive({ reconnecting: false })
   const apiModule = loadSource('../src/api/index.ts', {
     '@/stores/app-update': { useAppUpdateStore: () => ({ reconnecting: false, notifyBackendReachable() {}, notifyBackendUnavailable() { backendUnavailable++ }, observeBuildId() {} }) },
     '@/utils/panel-update': loadSource('../src/utils/panel-update.ts'),
@@ -81,21 +83,45 @@ function makePresenceHarness(t) {
   })
   const account = vue.reactive({ currentAccountId: apiModule.selectedAccountId, currentAccount: { running: true } })
   const status = vue.reactive({ status: null })
-  const { useReconnectRefresh } = loadSource('../src/composables/useReconnectRefresh.ts', {
+  const { useAccountPanelPresence, useReconnectRefresh } = loadSource('../src/composables/useReconnectRefresh.ts', {
+    '@vueuse/core': { useOnline: () => browserOnline },
     '@/api': apiModule,
     '@/stores/account': { useAccountStore: () => account },
+    '@/stores/app-update': { useAppUpdateStore: () => panel },
     '@/stores/status': { useStatusStore: () => status },
   })
   let refreshes = 0
   const scope = vue.effectScope()
   t.after(() => scope.stop())
   const presence = scope.run(() => useReconnectRefresh(() => refreshes++))
+  const panelPresence = scope.run(useAccountPanelPresence)
   function connect(id, response) {
     status.status = { accountId: id, connection: { connected: true } }
     apiModule.confirmAccountConnection(id, true, response)
   }
-  return { account, status, api: apiModule.default, presence, messages, connect, refreshes: () => refreshes, backendUnavailable: () => backendUnavailable }
+  return { account, status, api: apiModule.default, presence, panelPresence, browserOnline, panel, messages, connect, refreshes: () => refreshes, backendUnavailable: () => backendUnavailable }
 }
+
+test('account panels show the offline state while the browser or panel reconnects', (t) => {
+  const { account, presence, panelPresence, connect, browserOnline, panel } = makePresenceHarness(t)
+  account.currentAccountId = 'a'
+  connect('a')
+  assert.equal(panelPresence.value, 'online')
+
+  browserOnline.value = false
+  assert.equal(panelPresence.value, 'offline')
+  assert.equal(presence.value, 'online')
+
+  panel.reconnecting = true
+  browserOnline.value = true
+  assert.equal(panelPresence.value, 'offline')
+
+  panel.reconnecting = false
+  assert.equal(panelPresence.value, 'online')
+  account.currentAccountId = ''
+  browserOnline.value = false
+  assert.equal(panelPresence.value, 'none')
+})
 
 test('a farm request timing out does not mark the backend or the account offline', async t => {
   const { account, api, presence, connect, backendUnavailable } = makePresenceHarness(t)

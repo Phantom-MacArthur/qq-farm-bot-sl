@@ -45,15 +45,33 @@ function mountCommerceRoutes(app, ctx) {
             }
         };
     };
+    async function readRanchBlacklist(accountId) {
+        const entries = store.getFriendBlacklistEntries(accountId, 'ranchFriendBlacklist');
+        if (entries.some(item => !item.name) && typeof ctx.provider.getFriendsCache === 'function') {
+            // 只复用已有的农场好友资料，避免读取黑名单时额外进入游戏场景。
+            try {
+                const friends = await ctx.provider.getFriendsCache(accountId);
+                const byGid = new Map((Array.isArray(friends) ? friends : []).map(friend => [Number(friend?.gid), friend]));
+                for (const item of entries) {
+                    const friend = byGid.get(item.gid);
+                    const name = String(friend?.name || '').trim();
+                    item.name ||= (name === '未命名好友' ? '' : name) || String(friend?.remark || '').trim();
+                    item.avatarUrl ||= friend?.avatarUrl || friend?.avatar_url || '';
+                }
+            }
+            catch { /* 未登录时也可以读取本地黑名单。 */ }
+        }
+        return { gids: entries.map(item => item.gid), entries };
+    }
     app.get('/api/ranch/automation-options', (_req, res) => res.json({ ok: true, data: require('../../config/ranch-automation').RANCH_ANIMAL_OPTIONS }));
     app.get('/api/ranch', withAccount((accountId, req) => ctx.provider.getRanchState(accountId, String(req.query.view || 'animals'), req.query.shopId === undefined ? undefined : Number(req.query.shopId), req.query.hostGid === undefined ? undefined : String(req.query.hostGid))));
     app.post('/api/ranch/illustrated/clear-new', withAccount((accountId) => ctx.provider.clearRanchIllustratedNew(accountId)));
     app.post('/api/ranch/:action/quote', withAccount((accountId, req) => ctx.provider.prepareRanchAction(accountId, String(req.params.action), req.body)));
     app.post('/api/ranch/:action', withAccount((accountId, req) => ctx.provider.operateRanch(accountId, String(req.params.action), req.body)));
     // 牧场拜访黑名单：非好友（服务端拒绝拜访）等不再巡查与展示。
-    app.get('/api/ranch-friend-blacklist', withAccount(async (accountId) => ({ gids: store.getRanchFriendBlacklist(accountId) })));
+    app.get('/api/ranch-friend-blacklist', withAccount(readRanchBlacklist));
     app.post('/api/ranch-friend-blacklist/toggle', withAccount(async (accountId, req) => {
-        const { gid: rawGid, blacklisted } = req.body || {};
+        const { gid: rawGid, blacklisted, name, avatarUrl } = req.body || {};
         const gid = Number(rawGid);
         if (!Number.isSafeInteger(gid) || gid <= 0)
             throw Object.assign(new Error('缺少有效的 gid'), { code: 'MISSING_GID' });
@@ -63,12 +81,12 @@ function mountCommerceRoutes(app, ctx) {
         const current = store.getRanchFriendBlacklist(accountId);
         const alreadyBlacklisted = current.includes(gid);
         const wanted = blacklisted ?? !alreadyBlacklisted;
-        if (wanted === alreadyBlacklisted)
-            return { gids: current, blacklisted: wanted };
-        const next = store.setRanchFriendBlacklist(accountId, wanted ? [...current, gid] : current.filter((item) => item !== gid));
-        if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function')
-            ctx.provider.broadcastConfig(accountId);
-        return { gids: next, blacklisted: wanted };
+        if (wanted !== alreadyBlacklisted) {
+            store.setRanchFriendBlacklist(accountId, wanted ? [...current, gid] : current.filter((item) => item !== gid), wanted ? { gid, name, avatarUrl } : undefined);
+            if (typeof ctx.provider.broadcastConfig === 'function')
+                ctx.provider.broadcastConfig(accountId);
+        }
+        return { ...await readRanchBlacklist(accountId), blacklisted: wanted };
     }));
     app.get('/api/solar-calendar', withAccount((accountId) => ctx.provider.getSolarCalendar(accountId)));
     app.post('/api/solar-calendar/:action', withAccount((accountId, req) => ctx.provider.operateSolarCalendar(accountId, req.params.action, req.body)));

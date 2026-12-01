@@ -54,6 +54,10 @@ const hint = computed(() => props.title || props.label)
       :class="{ 'animate-spin': loading }"
       aria-hidden="true"
     />
-    <span v-if="!iconOnly" class="panel-refresh__label">{{ label }}</span>
+    <span
+      v-if="!iconOnly"
+      class="panel-refresh__label"
+      :class="{ 'panel-refresh__label--standard': label.trim() === '刷新' }"
+    >{{ label }}</span>
   </NButton>
 </template>

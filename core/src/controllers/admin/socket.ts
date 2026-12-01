@@ -83,12 +83,13 @@ function setupSocketIO(ctx: AdminContext): void {
     };
 
     try {
-        const pointerFile = getRuntimePaths().webRootPointerFile;
-        const pointerDir = path.dirname(pointerFile);
-        const pointerName = path.basename(pointerFile);
-        if (fs.existsSync(pointerDir)) {
-            webWatcher = fs.watch(pointerDir, (_eventType: string, filename: string | Buffer | null) => {
-                if (filename && String(filename) !== pointerName) return;
+        const paths = getRuntimePaths();
+        const versionFile = paths.webRootPointerFile || path.join(paths.webRoot, 'version.json');
+        const watchDir = path.dirname(versionFile);
+        const watchName = path.basename(versionFile);
+        if (fs.existsSync(watchDir)) {
+            webWatcher = fs.watch(watchDir, (_eventType: string, filename: string | Buffer | null) => {
+                if (filename && String(filename) !== watchName) return;
                 if (webWatchTimer) clearTimeout(webWatchTimer);
                 webWatchTimer = setTimeout(notifyIfWebChanged, 150);
                 webWatchTimer.unref?.();

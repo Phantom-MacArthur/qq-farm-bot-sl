@@ -6,7 +6,7 @@ import DailyOverview from '@/components/DailyOverview.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
 
@@ -15,7 +15,7 @@ const accountStore = useAccountStore()
 const { dailyGifts, dailyGiftsLoading, dailyGiftsError, status, loading: statusLoading, realtimeConnected } = storeToRefs(statusStore)
 const { currentAccountId, currentAccount } = storeToRefs(accountStore)
 
-const presence = useAccountPresence()
+const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const isConnected = computed(() => presence.value === 'online')
 const displayedGifts = computed(() => {
@@ -84,7 +84,7 @@ watch([currentAccountId, presence], ([id, next], [prevId]) => {
           <RefreshButton
             title="刷新任务"
             :loading="manualRefreshing"
-            :disabled="!isConnected"
+            :disabled="!isConnected || (!!dailyGiftsError && !displayedGifts)"
             @click="refreshTasksOnDemand"
           />
         </div>
@@ -95,6 +95,7 @@ watch([currentAccountId, presence], ([id, next], [prevId]) => {
         <div v-else-if="dailyGiftsLoading || statusLoading || presence === 'unknown'" class="flex justify-center py-12">
           <span class="i-carbon-circle-dash animate-spin text-4xl" />
         </div>
+        <OfflineState v-else-if="dailyGiftsError && !displayedGifts" :retry="refresh" />
         <template v-else>
           <div v-if="dailyGiftsError" class="task-error flex shrink-0 items-center justify-between gap-3 text-sm" role="alert">
             <span>{{ dailyGiftsError }}</span>

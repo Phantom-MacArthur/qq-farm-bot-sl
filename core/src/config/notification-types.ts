@@ -1,3 +1,5 @@
+import type { OfflineReminder } from '../types/config';
+
 export interface NotificationTypes {
     offline: boolean;
     mysteryArrival: boolean;
@@ -33,5 +35,33 @@ export function normalizeNotificationTypes(input?: Partial<NotificationTypes>): 
         mysteryArrival: input?.mysteryArrival !== false,
         mysteryPurchase: input?.mysteryPurchase !== false,
         farmActivity: input?.farmActivity === true,
+    };
+}
+
+export function getOfflinePushCredentials(config: Partial<OfflineReminder>, channel: string) {
+    const credentials = config.channelCredentials?.[channel] ?? config;
+    return {
+        token: String(credentials.token ?? '').trim(),
+        wxPusherUid: String(credentials.wxPusherUid ?? '').trim(),
+    };
+}
+
+export function mergeOfflineReminderConfig(saved: Partial<OfflineReminder>, draft: Partial<OfflineReminder>): Partial<OfflineReminder> {
+    const savedChannel = String(saved.channel ?? '').trim().toLowerCase();
+    const channel = String(draft.channel ?? savedChannel).trim().toLowerCase();
+    const channelCredentials = { ...saved.channelCredentials, ...draft.channelCredentials };
+    const previous = channelCredentials[channel] ?? (channel === savedChannel ? getOfflinePushCredentials(saved, channel) : { token: '', wxPusherUid: '' });
+    if (channel && !draft.channelCredentials && (draft.token !== undefined || draft.wxPusherUid !== undefined)) {
+        channelCredentials[channel] = {
+            token: draft.token ?? previous.token,
+            wxPusherUid: draft.wxPusherUid ?? previous.wxPusherUid,
+        };
+    }
+    return {
+        ...saved,
+        ...draft,
+        channel,
+        channelCredentials,
+        ...(channelCredentials[channel] ?? previous),
     };
 }

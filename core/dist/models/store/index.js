@@ -29,6 +29,7 @@ module.exports = {
     getFriendsListCacheTtlSec: accountConfig.getFriendsListCacheTtlSec,
     setFriendsListCacheTtlSec: accountConfig.setFriendsListCacheTtlSec,
     getFriendBlacklist: accountConfig.getFriendBlacklist,
+    getFriendBlacklistEntries: accountConfig.getFriendBlacklistEntries,
     setFriendBlacklist: accountConfig.setFriendBlacklist,
     addFriendToBlacklist: accountConfig.addFriendToBlacklist,
     getRanchFriendBlacklist: accountConfig.getRanchFriendBlacklist,

@@ -23,6 +23,7 @@ exports.stopFriendCheckLoop = stopFriendCheckLoop;
 exports.refreshFriendCheckLoop = refreshFriendCheckLoop;
 exports.onFriendApplicationReceived = onFriendApplicationReceived;
 exports.isHelpExpLimitReached = isHelpExpLimitReached;
+const daily_completion_1 = require("../daily-completion");
 const { CONFIG } = require('../../config/config');
 const crypto = require('node:crypto');
 const { getUserState, getGatewayLoad, networkEvents } = require('../../utils/network');
@@ -34,7 +35,6 @@ const { runExclusiveAutomationTask } = require('../automation-lock');
 const { readJsonFile, writeJsonFileAtomic } = require('../json-db');
 const { setOperationLimitsCallback } = require('../farm');
 const { isAutomationOn, getFriendBlacklist, getStealDelaySeconds, getAutoAcceptFriendMinLevel, getAutoAcceptRequireOwnLevel, } = require('../../models/store');
-const { sellAllFruits } = require('../warehouse');
 const { getAllFriends, acceptFriends, rejectFriends, getApplications, } = require('./api');
 const { evaluateLevelFilter, } = require('./application-filter');
 const { extractReplyFriends, canScanFriend, clearAllInvalidKnownFriendGidCooldowns, } = require('./gid-manager');
@@ -52,6 +52,7 @@ let externalSchedulerMode = false;
 let friendLoopGeneration = 0;
 let lastResetDate = ''; // 上次重置日期 (YYYY-MM-DD)
 const friendScheduler = createScheduler('friend');
+const FRIEND_APPLICATION_CHECK_TASK = 'friend_check_applications';
 const operationLimits = new Map();
 let canGetHelpExp = true;
 let helpAutoDisabledByLimit = false;
@@ -420,15 +421,6 @@ async function checkFriends(options = {}) {
                 module: 'friend', event: '好友巡查跳过', reason: 'exp_limit', count: midRoundExpSkipped,
             });
         }
-        // 偷菜后自动出售
-        if (totalActions.steal > 0) {
-            try {
-                await runExclusiveAutomationTask('friend_sell', () => (canContinue() ? sellAllFruits() : undefined), { detached: true });
-            }
-            catch {
-                // ignore
-            }
-        }
         // 生成总结日志
         const summary = [];
         if (totalActions.steal > 0)
@@ -476,14 +468,13 @@ function startFriendCheckLoop(options = {}) {
     friendLoopRunning = true;
     // 注册操作限制更新回调，从农场检查中获取限制信息
     setOperationLimitsCallback(updateOperationLimits);
-    // 监听好友申请推送 (微信同玩)
+    // 推送只记录收到申请，是否处理由定时检查决定。
     networkEvents.on('friendApplicationReceived', onFriendApplicationReceived);
     if (!externalSchedulerMode) {
         // 延迟 5 秒后启动循环，等待登录和首次农场检查完成
         friendScheduler.setTimeoutTask('friend_check_loop', 5000, () => friendCheckLoop());
     }
-    // 启动时检查一次待处理的好友申请
-    friendScheduler.setTimeoutTask('friend_check_bootstrap_applications', 3000, () => (runExclusiveAutomationTask('friend_applications_bootstrap', checkAndAcceptApplications).catch(() => null)));
+    scheduleFriendApplicationCheck();
     // 好友宠物每日同步（自带启动错峰与定时重试）
     petSyncRef().startFriendPetSyncTimer();
 }
@@ -499,12 +490,38 @@ function stopFriendCheckLoop() {
     friendScheduler.clearAll();
 }
 function refreshFriendCheckLoop(delayMs = 200) {
-    if (!friendLoopRunning || externalSchedulerMode)
+    if (!friendLoopRunning)
+        return;
+    scheduleFriendApplicationCheck();
+    if (externalSchedulerMode)
         return;
     friendScheduler.setTimeoutTask('friend_check_loop', Math.max(0, delayMs), () => friendCheckLoop());
 }
 // ============ 自动同意好友申请 (微信同玩) ============
-let applicationQueue = Promise.resolve();
+function scheduleFriendApplicationCheck() {
+    if (!friendLoopRunning || !isAutomationOn('friend_auto_accept') || friendScheduler.has(FRIEND_APPLICATION_CHECK_TASK))
+        return;
+    const now = Date.now();
+    const lastCheckAt = (0, daily_completion_1.getLastRewardCheckAt)('friend_applications');
+    if (!lastCheckAt)
+        (0, daily_completion_1.recordRewardCheck)('friend_applications', now);
+    const delayMs = Math.max(0, (lastCheckAt || now) + daily_completion_1.REWARD_CHECK_INTERVAL_MS - now);
+    const generation = friendLoopGeneration;
+    const canCheck = () => (friendLoopRunning && generation === friendLoopGeneration && isAutomationOn('friend_auto_accept'));
+    friendScheduler.setTimeoutTask(FRIEND_APPLICATION_CHECK_TASK, delayMs, async () => {
+        try {
+            if (canCheck()) {
+                await runExclusiveAutomationTask(FRIEND_APPLICATION_CHECK_TASK, () => checkAndAcceptApplications(canCheck));
+            }
+        }
+        finally {
+            if (generation === friendLoopGeneration) {
+                friendScheduler.clear(FRIEND_APPLICATION_CHECK_TASK);
+                scheduleFriendApplicationCheck();
+            }
+        }
+    });
+}
 function getApplicationFilterConfig() {
     return {
         minLevel: getAutoAcceptFriendMinLevel(),
@@ -512,54 +529,42 @@ function getApplicationFilterConfig() {
         ownLevel: toNum((getUserState() || {}).level),
     };
 }
-function enqueueApplications(applications) {
-    applicationQueue = applicationQueue
-        .then(() => runExclusiveAutomationTask('friend_applications_push', () => processFriendApplications(applications)))
-        .catch((e) => {
-        logWarn('申请', `处理好友申请失败: ${e && e.message ? e.message : e}`);
-    });
-}
 /**
- * 处理服务器推送的好友申请
+ * 记录服务器推送的好友申请
  */
 function onFriendApplicationReceived(applications) {
     if (!Array.isArray(applications) || applications.length === 0)
         return;
     const names = applications.map((a) => a.name || '未命名好友').join(', ');
     log('申请', `收到 ${applications.length} 个好友申请: ${names}`);
-    enqueueApplications(applications);
 }
 /**
  * 检查并处理所有待处理的好友申请
  */
-async function checkAndAcceptApplications() {
-    if (!isAutomationOn('friend_auto_accept'))
+async function checkAndAcceptApplications(canCheck) {
+    if (!canCheck())
         return;
+    (0, daily_completion_1.recordRewardCheck)('friend_applications', Date.now());
     try {
         const reply = await getApplications();
-        const applications = reply.applications || [];
-        if (applications.length === 0)
+        const applications = reply?.applications;
+        if (!canCheck() || !Array.isArray(applications) || applications.length === 0)
             return;
         const names = applications.map((a) => a.name || '未命名好友').join(', ');
         log('申请', `发现 ${applications.length} 个待处理申请: ${names}`);
-        await processFriendApplications(applications);
+        await processFriendApplications(applications, canCheck);
     }
     catch {
         // 静默失败，可能是 QQ 平台不支持
     }
 }
-async function processFriendApplications(applications) {
-    if (!isAutomationOn('friend_auto_accept'))
-        return;
-    const list = Array.isArray(applications) ? applications : [];
-    if (list.length === 0)
-        return;
+async function processFriendApplications(applications, canCheck) {
     const config = getApplicationFilterConfig();
     const accountId = process.env.FARM_ACCOUNT_ID || '';
     const blacklist = new Set(getFriendBlacklist(accountId));
     const toAccept = [];
     const toReject = [];
-    for (const app of list) {
+    for (const app of applications) {
         const gid = toNum(app && app.gid);
         const name = (app && app.name) || '未命名好友';
         const level = toNum(app && app.level);
@@ -580,7 +585,8 @@ async function processFriendApplications(applications) {
         log('申请', `拒绝 ${item.name}: ${item.reason}`);
     }
     await rejectFriendsWithRetry(toReject.map((item) => item.gid));
-    await acceptFriendsWithRetry(toAccept);
+    if (canCheck())
+        await acceptFriendsWithRetry(toAccept);
 }
 async function rejectFriendsWithRetry(gids) {
     if (gids.length === 0)

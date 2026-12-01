@@ -1,6 +1,8 @@
+import { useOnline } from '@vueuse/core'
 import { computed, watch } from 'vue'
 import { hasAccountOfflineResponse } from '@/api'
 import { useAccountStore } from '@/stores/account'
+import { useAppUpdateStore } from '@/stores/app-update'
 import { useStatusStore } from '@/stores/status'
 
 /* 账号在线状态：
@@ -38,11 +40,22 @@ export function useAccountOffline() {
   return computed(() => presence.value === 'offline')
 }
 
+export function usePanelUnavailable() {
+  const browserOnline = useOnline()
+  const appUpdate = useAppUpdateStore()
+  return computed(() => !browserOnline.value || appUpdate.reconnecting)
+}
+
+export function useAccountPanelPresence() {
+  const presence = useAccountPresence()
+  const panelUnavailable = usePanelUnavailable()
+  return computed<AccountPresence>(() => presence.value !== 'none' && panelUnavailable.value ? 'offline' : presence.value)
+}
+
 /* 同一账号由离线变为在线时，执行一次页面刷新按钮的处理函数。
    切换账号不算重新上线，各页面自己的切号加载逻辑照旧。 */
-export function useReconnectRefresh(refresh: () => unknown) {
+export function useReconnectRefresh(refresh: () => unknown, presence = useAccountPresence()) {
   const accountStore = useAccountStore()
-  const presence = useAccountPresence()
   watch([() => accountStore.currentAccountId, presence], ([id, next], [prevId, prev]) => {
     if (id && id === prevId && prev === 'offline' && next === 'online')
       void refresh()

@@ -17,6 +17,7 @@ export const SOLAR_REWARD_OPTIONS = [
 export const YISHU_ACTIVITY_OPTIONS = [
   { key: 'yishu_claim_seed', label: '每日领取红薯种子' },
   { key: 'yishu_plant', label: '空地优先种红薯' },
+  { key: 'yishu_plant_maturity_limit', label: '最晚成熟时间限制' },
   { key: 'yishu_harvest', label: '自动收获成熟红薯' },
   { key: 'yishu_share', label: '每日分享铺子' },
   { key: 'yishu_claim_commission', label: '领取收购提成' },
@@ -35,6 +36,7 @@ export const YISHU_SELL_DEFAULTS = {
 export const YISHU_AUTOMATION_DEFAULTS = {
   yishu_claim_seed: true,
   yishu_plant: true,
+  yishu_plant_maturity_limit: true,
   yishu_harvest: true,
   yishu_share: true,
   yishu_claim_commission: true,

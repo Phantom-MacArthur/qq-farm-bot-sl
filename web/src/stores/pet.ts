@@ -76,11 +76,14 @@ export const usePetStore = defineStore('pet', () => {
   const protectLogs = ref<PetProtectLog[]>([])
   const protectLogsTotal = ref(0)
   const protectLogsLoading = ref(false)
+  const protectLogsLoaded = ref(false)
+  const protectLogsError = ref('')
   const claimingGifts = ref(false)
   const giftError = ref('')
   const error = ref('')
   const accountId = ref('')
   let requestSequence = 0
+  let protectLogsSequence = 0
   let giftRequestSequence = 0
 
   const dogs = computed(() => snapshot.value?.dogs || [])
@@ -89,6 +92,7 @@ export const usePetStore = defineStore('pet', () => {
 
   function clear() {
     requestSequence++
+    protectLogsSequence++
     giftRequestSequence++
     snapshot.value = null
     loading.value = false
@@ -97,6 +101,8 @@ export const usePetStore = defineStore('pet', () => {
     protectLogs.value = []
     protectLogsTotal.value = 0
     protectLogsLoading.value = false
+    protectLogsLoaded.value = false
+    protectLogsError.value = ''
     claimingGifts.value = false
     giftError.value = ''
     error.value = ''
@@ -105,31 +111,33 @@ export const usePetStore = defineStore('pet', () => {
 
   async function fetchProtectLogs(requestedAccountId: string) {
     const id = String(requestedAccountId || '').trim()
-    if (!id || protectLogsLoading.value)
+    if (!id || accountId.value !== id || protectLogsLoading.value)
       return false
+    const sequence = ++protectLogsSequence
     protectLogsLoading.value = true
-    error.value = ''
+    protectLogsError.value = ''
     try {
       const res = await api.get('/api/pets/protect-logs', {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      if (!res.data?.ok) {
-        error.value = getApiErrorMessage(res.data, '获取守护记录失败')
+      if (sequence !== protectLogsSequence || accountId.value !== id)
         return false
-      }
-      if (accountId.value === id) {
-        protectLogs.value = (res.data.data?.logs || []) as PetProtectLog[]
-        protectLogsTotal.value = Number(res.data.data?.total || protectLogs.value.length)
-      }
+      if (!res.data?.ok)
+        throw new Error(getApiErrorMessage(res.data, '获取守护记录失败'))
+      protectLogs.value = (res.data.data?.logs || []) as PetProtectLog[]
+      protectLogsTotal.value = Number(res.data.data?.total || protectLogs.value.length)
+      protectLogsLoaded.value = true
       return true
     }
     catch (cause: any) {
-      error.value = getApiErrorMessage(cause, '获取守护记录失败')
+      if (sequence === protectLogsSequence && accountId.value === id)
+        protectLogsError.value = getApiErrorMessage(cause, '获取守护记录失败')
       return false
     }
     finally {
-      protectLogsLoading.value = false
+      if (sequence === protectLogsSequence)
+        protectLogsLoading.value = false
     }
   }
 
@@ -325,6 +333,8 @@ export const usePetStore = defineStore('pet', () => {
     protectLogs,
     protectLogsTotal,
     protectLogsLoading,
+    protectLogsLoaded,
+    protectLogsError,
     claimingGifts,
     giftError,
     error,

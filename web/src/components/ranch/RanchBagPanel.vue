@@ -185,7 +185,7 @@ watch(category, () => {
             <span class="i-carbon-checkbox-checked" aria-hidden="true" />
             <span class="panel-multiselect-toggle__label">{{ batchAction ? '取消' : '多选' }}</span>
           </NButton>
-          <RefreshButton title="刷新背包" :loading="loading" @click="refresh" />
+          <RefreshButton title="刷新背包" :loading="loading" :disabled="disabled" @click="refresh" />
         </div>
       </div>
     </header>
@@ -263,6 +263,9 @@ watch(category, () => {
 <style scoped>
 .ranch-bag {
   overflow: clip;
+}
+.ranch-bag:has(> .panel-scroll-body > .offline-state) {
+  flex: 0 1 auto;
 }
 .bag-toolbar {
   display: flex;

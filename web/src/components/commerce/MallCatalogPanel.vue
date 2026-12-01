@@ -12,7 +12,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
 import { useToastStore } from '@/stores/toast'
@@ -27,7 +27,7 @@ const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const route = useRoute()
 const { currentAccountId } = storeToRefs(accountStore)
-const presence = useAccountPresence()
+const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const { mall, mallLoading, purchasingGoodsId, error, notice } = storeToRefs(commerceStore)
 const selected = ref<MallGoodsDto | null>(null)
@@ -118,7 +118,9 @@ function discountRemaining(goods: MallGoodsDto) {
 }
 
 function load() {
-  commerceStore.fetchMall(String(currentAccountId.value || ''), slotType, propsShop)
+  if (isOffline.value)
+    return
+  return commerceStore.fetchMall(String(currentAccountId.value || ''), slotType, propsShop)
 }
 
 function choose(goods: MallGoodsDto) {
@@ -154,7 +156,7 @@ watch(isOffline, (offline) => {
     selected.value = null
 })
 // 重新上线时按一次刷新键
-useReconnectRefresh(load)
+useReconnectRefresh(load, presence)
 watch(mall, () => {
   if (selected.value)
     selected.value = mall.value?.goods.find(goods => goods.id === selected.value?.id) || null
@@ -177,7 +179,7 @@ onUnmounted(() => {
           class="mall-shopbar"
           :currencies="currencies"
           :loading="mallLoading"
-          :disabled="!currentAccountId"
+          :disabled="!currentAccountId || isOffline || (!mall && !!error)"
           refresh-label="刷新商城"
           @refresh="load"
         >
@@ -207,9 +209,7 @@ onUnmounted(() => {
         <div v-else-if="mallLoading && !mall" class="shop-loading">
           <span class="i-svg-spinners-90-ring-with-bg" />
         </div>
-        <EmptyState v-else-if="!mall && error" title="商城读取失败" :description="error" tone="error" bare>
-          <RefreshButton label="重新读取" :loading="mallLoading" @click="load" />
-        </EmptyState>
+        <OfflineState v-else-if="!mall && error" :retry="load" />
         <EmptyState v-else-if="filteredGoods.length === 0" title="没有匹配的商品" description="换个分类或关键词试试" icon="i-carbon-search-locate" />
 
         <section v-else class="goods-grid" aria-live="polite">

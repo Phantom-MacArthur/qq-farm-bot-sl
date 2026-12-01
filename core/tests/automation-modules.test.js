@@ -33,8 +33,21 @@ test('saved choices survive pausing and resuming cards across both scenes', () =
     assert.equal(resumed.ranch_buy, true);
     assert.equal(resumed.ranch_sell, false);
     assert.equal(resumed.ranch_grass_buy, false);
-    assert.equal(normalizeAccountConfig({}).automation.farm_illustrated, false);
     assert.equal(effectiveAutomation({ ...paused, activity_enabled: true, task: false }).farm_illustrated, true);
+});
+
+test('farm and ranch illustrated rewards default to enabled and preserve explicit choices', () => {
+    const newAccount = normalizeAccountConfig({}).automation;
+    assert.equal(newAccount.farm_illustrated, true);
+    assert.equal(newAccount.ranch_illustrated, true);
+
+    const farmDisabled = normalizeAccountConfig({ automation: { farm_illustrated: false } }).automation;
+    assert.equal(farmDisabled.farm_illustrated, false);
+    assert.equal(farmDisabled.ranch_illustrated, true);
+
+    const ranchDisabled = normalizeAccountConfig({ automation: { ranch_illustrated: false } }).automation;
+    assert.equal(ranchDisabled.farm_illustrated, true);
+    assert.equal(ranchDisabled.ranch_illustrated, false);
 });
 
 test('free shed unlock is enabled for legacy accounts and follows the facilities gate', () => {

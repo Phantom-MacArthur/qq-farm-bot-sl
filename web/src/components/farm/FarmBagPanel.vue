@@ -12,7 +12,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useFarmStore } from '@/stores/farm'
 import { useBagStore } from '@/stores/bag'
@@ -28,13 +28,17 @@ const statusStore = useStatusStore()
 const toastStore = useToastStore()
 
 const { currentAccountId } = storeToRefs(accountStore)
-const { items, loading: bagLoading, originalItems } = storeToRefs(bagStore)
+const { items, loading: bagLoading, originalItems, loadedAccountId: bagLoadedAccountId, fetchError: bagError } = storeToRefs(bagStore)
 const { snapshot: petSnapshot, activeDog, error: petError } = storeToRefs(petStore)
 const { loading: statusLoading, error: statusError, realtimeConnected } = storeToRefs(statusStore)
 
-const presence = useAccountPresence()
+const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const isConnected = computed(() => presence.value === 'online')
+const firstReadFailed = computed(() => (
+  (!!bagError.value || (!!statusError.value && !statusLoading.value))
+  && bagLoadedAccountId.value !== currentAccountId.value
+))
 
 const imageErrors = ref<Record<string, boolean>>({})
 
@@ -380,7 +384,7 @@ async function handleUseClick(item: any) {
 
 async function handleConfirm() {
   const { action, item, selectedItems, useCount } = confirmModal.value
-  if (!currentAccountId.value)
+  if (!currentAccountId.value || !isConnected.value)
     return
 
   confirmModal.value.loading = true
@@ -798,6 +802,8 @@ watch(currentAccountId, () => {
 
 // 首次确认在线或重连时直接读背包，不等轮询。
 watch([currentAccountId, presence], ([id, next]) => {
+  if (next === 'offline')
+    confirmModal.value.show = false
   if (next === 'online') {
     imageErrors.value = {}
     void bagStore.fetchBag(id)
@@ -828,7 +834,7 @@ useIntervalFn(loadBag, 60000)
             size="medium"
             :type="multiSelectEnabled ? 'default' : 'primary'"
             :secondary="!multiSelectEnabled"
-            :disabled="!isConnected"
+            :disabled="!isConnected || firstReadFailed"
             :aria-label="multiSelectEnabled ? '取消' : '多选'"
             :title="multiSelectEnabled ? '取消' : '多选'"
             @click="toggleMultiSelect"
@@ -840,7 +846,7 @@ useIntervalFn(loadBag, 60000)
             title="刷新背包"
             size="medium"
             :loading="manualRefreshing"
-            :disabled="!isConnected"
+            :disabled="!isConnected || firstReadFailed"
             @click="refreshBagOnDemand"
           />
         </div>
@@ -849,17 +855,10 @@ useIntervalFn(loadBag, 60000)
       <div class="panel-scroll-body">
         <EmptyState v-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
         <OfflineState v-else-if="isOffline" />
-        <div v-else-if="statusError && !statusLoading" class="bag-status-error" role="alert">
-          <div class="mb-2 text-lg font-bold">
-            获取数据失败
-          </div>
-          <div class="text-sm">
-            {{ statusError }}
-          </div>
-          <NButton secondary @click="refreshBagOnDemand">
-            重新读取
-          </NButton>
-        </div>
+        <OfflineState
+          v-else-if="firstReadFailed"
+          :retry="refreshBagOnDemand"
+        />
 
       <div v-else-if="bagLoading || statusLoading || presence === 'unknown'" class="flex justify-center py-12">
         <span class="i-carbon-circle-dash animate-spin text-4xl" />
@@ -1158,15 +1157,6 @@ useIntervalFn(loadBag, 60000)
 .bag-toolbar__actions {
   flex: none;
   flex-wrap: nowrap;
-}
-
-.bag-status-error {
-  padding: 32px;
-  border: 2px solid rgba(239, 68, 68, 0.2);
-  border-radius: 12px;
-  color: rgb(239, 68, 68);
-  background: rgba(239, 68, 68, 0.06);
-  text-align: center;
 }
 
 .bag-toolbar__actions :deep(.n-button) {

@@ -30,7 +30,6 @@ const { toNum, getServerTimeSec, getSystemClockMinutes, log, logWarn, sleep, ran
 const { getCurrentPhase, buildLandMap, buildLandDetail, getPlantStatusFlags, isOccupiedSlaveLand, } = require('../farm');
 const { getCareerInfoOrNull } = require('../career');
 const { recordOperation } = require('../stats');
-const { sellAllFruits } = require('../warehouse');
 const { getAllFriends, delFriend, enterFriendFarm, leaveFriendFarm, helpFarming, stealHarvest, putInsects, putWeeds, putInsectsDetailed, putWeedsDetailed, } = require('./api');
 const { extractReplyFriends, parseRpcErrorCode, isInvalidFriendAccessError, getInvalidKnownFriendGidSet, getEffectiveKnownQqFriendGids, hasDueFriendSummary, postToMaster, removeKnownFriendGid, } = require('./gid-manager');
 const { PROTECT_DOG_ID, getFriendDogState, getFriendDogId } = require('./pet-cache');
@@ -566,18 +565,6 @@ async function doFriendOperation(friendGid, opType, propagateErrors = false) {
             count = await runBatchWithFallback(target, (ids) => stealHarvest(gid, ids), (ids) => stealHarvest(gid, ids), propagateErrors);
             if (count > 0) {
                 recordOperation('steal', count);
-                // 手动偷取成功后立即尝试出售一次果实
-                try {
-                    await sellAllFruits();
-                }
-                catch (e) {
-                    logWarn('仓库', `手动偷取后自动出售失败: ${e.message}`, {
-                        module: 'warehouse',
-                        event: '偷菜后出售',
-                        result: 'error',
-                        mode: 'manual',
-                    });
-                }
             }
             return { ok: true, opType, count, message: `偷取完成 ${count} 块` };
         }

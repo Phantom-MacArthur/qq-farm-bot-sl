@@ -22,7 +22,7 @@ import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useFriendStore } from '@/stores/friend'
 import { useToastStore } from '@/stores/toast'
@@ -38,13 +38,17 @@ const {
   loading,
   friendsListState,
   friendsError,
+  friendsLoaded,
   friendLands,
   friendLandsLoading,
   friendLandsError,
   friendLandsLoaded,
   friendCareer,
   blacklist,
+  blacklistLoaded,
+  blacklistError,
   interactRecords,
+  interactLoaded,
   interactLoading,
   interactError,
   interactionItems,
@@ -63,7 +67,7 @@ const isQqAccount = computed(() => {
   const platform = String(acc.platform || 'qq').toLowerCase()
   return platform === 'qq'
 })
-const presence = useAccountPresence()
+const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const currentAccountRunning = computed(() => presence.value === 'online')
 
@@ -139,6 +143,14 @@ const TABS = [
 type TabKey = typeof TABS[number]['key']
 
 const activeTab = ref<TabKey>('friends')
+const isRecordTab = computed(() => activeTab.value !== 'friends')
+const firstReadRetry = computed(() => {
+  if (activeTab.value === 'visitors')
+    return interactError.value && !interactLoaded.value ? refreshInteractRecords : undefined
+  if (activeTab.value === 'blacklist')
+    return blacklistError.value && !blacklistLoaded.value ? refreshBlacklist : undefined
+  return friendsError.value && !friendsLoaded.value ? refreshFriendsAndExpandedLands : undefined
+})
 const friendsLoadedAccount = ref('')
 const blacklistLoadedAccount = ref('')
 const blacklistRefreshing = ref(false)
@@ -632,7 +644,10 @@ async function handleToggleBlacklist(friend: any, e: Event) {
   e.stopPropagation()
   if (!currentAccountId.value)
     return
-  await friendStore.toggleBlacklist(currentAccountId.value, Number(friend.gid))
+  await friendStore.toggleBlacklist(currentAccountId.value, Number(friend.gid), {
+    name: friend.name === '未命名好友' ? friend.remark : friend.name || friend.remark,
+    avatarUrl: friend.avatarUrl,
+  })
 }
 
 async function handleDeleteFriend(friend: any, e: Event) {
@@ -915,6 +930,21 @@ async function refreshKnownFriendSettings(accountId: string) {
     resetSettingsDraft()
 }
 
+const knownFriendSettingsRefreshing = ref(false)
+async function refreshKnownFriendSettingsOnDemand() {
+  const accountId = currentAccountId.value
+  if (!accountId || knownFriendSettingsLoading.value || knownFriendSettingsRefreshing.value)
+    return
+
+  knownFriendSettingsRefreshing.value = true
+  try {
+    await friendStore.fetchKnownFriendSettings(accountId)
+  }
+  finally {
+    knownFriendSettingsRefreshing.value = false
+  }
+}
+
 watch(() => isQqAccount.value ? currentAccountId.value : '', (accountId) => {
   if (accountId)
     void refreshKnownFriendSettings(accountId)
@@ -1053,19 +1083,15 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
       </span></header>
 
       <div class="panel-scroll-body panel-scroll-body--bleed">
-      <EmptyState v-if="!currentAccountId" class="friends-empty" title="请先选择账号" description="添加并选择账号后查看好友" icon="i-carbon-user-avatar" />
+      <EmptyState v-if="!currentAccountId && !isRecordTab" class="friends-empty" title="请先选择账号" description="添加并选择账号后查看好友" icon="i-carbon-user-avatar" />
 
-      <OfflineState v-else-if="isOffline" />
+      <OfflineState v-else-if="isOffline || !currentAccountId" :disable-reload="isRecordTab" />
 
       <div v-else-if="loading || interactLoading || presence === 'unknown'" class="flex justify-center py-12">
         <NSpin size="large" />
       </div>
 
-      <OfflineState v-else-if="activeTab === 'visitors' && /超时|\btimeout\b/i.test(interactError)" title="请求超时">
-        <template #action>
-          <RefreshButton label="重新加载访客记录" @click="refreshInteractRecords" />
-        </template>
-      </OfflineState>
+      <OfflineState v-else-if="firstReadRetry" :retry="firstReadRetry" />
 
       <template v-else>
         <div v-if="activeTab === 'friends'" class="friends-tab space-y-4">
@@ -1092,14 +1118,13 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                 </p>
               </div>
               <div class="flex shrink-0 gap-2">
-                <BaseButton
-                  variant="secondary"
-                  size="sm"
-                  :loading="knownFriendSettingsLoading"
-                  @click="currentAccountId && friendStore.fetchKnownFriendSettings(currentAccountId)"
-                >
-                  刷新
-                </BaseButton>
+                <RefreshButton
+                  size="small"
+                  title="刷新 QQ 好友自动同步设置"
+                  :loading="knownFriendSettingsRefreshing"
+                  :disabled="knownFriendSettingsLoading || knownFriendSettingsRefreshing"
+                  @click="refreshKnownFriendSettingsOnDemand"
+                />
                 <BaseButton
                   variant="primary"
                   size="sm"
@@ -1340,7 +1365,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
             <span class="text-gray-500 dark:text-gray-400">暂无黑名单好友</span>
           </div>
 
-          <div v-else class="space-y-2">
+          <div v-else class="blacklist-list space-y-2">
             <div
               v-for="item in blacklist"
               :key="item.gid"
@@ -1358,7 +1383,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                   <span v-else class="i-carbon-user text-gray-400" />
                 </div>
                 <div>
-                  <span class="font-medium">{{ item.name || '未命名好友' }}</span>
+                  <span class="font-medium">{{ item.name || `GID ${item.gid}` }}</span>
                 </div>
               </div>
               <NButton
@@ -1378,7 +1403,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
             {{ interactError }}
           </div>
 
-          <div v-else-if="visibleInteractRecords.length === 0" class="page-card-surface rounded-2xl bg-white text-center text-gray-500 shadow-md dark:bg-gray-800 margin-shell"><span class="margin-content !m-8">
+          <div v-if="visibleInteractRecords.length === 0" class="page-card-surface rounded-2xl bg-white text-center text-gray-500 shadow-md dark:bg-gray-800 margin-shell"><span class="margin-content !m-8">
             <div class="mx-auto mb-3 text-4xl text-gray-300">
               👀
             </div>
@@ -1551,6 +1576,10 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 
 .friends-card:has(.blacklist-empty) {
   --inset-bottom: 0;
+}
+
+.friends-card:has(.blacklist-list) {
+  --inset-bottom: 12px;
 }
 
 .blacklist-tab:has(> .blacklist-empty) {

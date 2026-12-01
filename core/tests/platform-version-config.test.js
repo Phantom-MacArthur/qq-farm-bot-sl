@@ -178,7 +178,8 @@ test('parallel QQ and WeChat workers select their own protocol, App ID and WASM'
     assert.equal(result[1].host.deviceText, undefined);
     assert.equal(result[1].host.userDataPath, undefined);
     assert.notEqual(result[0].build.file, result[1].build.file);
-    assert.notEqual(result[0].build.sha256, result[1].build.sha256);
+    assert.equal(result[0].build.sha256, result[1].build.sha256);
+    assert.equal(result[0].build.version, result[1].build.version);
 });
 
 test('saving or resetting connection settings never restarts live QQ or WeChat accounts', () => {

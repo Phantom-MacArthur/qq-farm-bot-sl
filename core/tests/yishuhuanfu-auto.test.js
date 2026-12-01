@@ -176,6 +176,15 @@ test('每块土地独立算成熟时刻，恰好 23:30 的种子留到次日', (
     assert.equal(estimateYishuLand({ id: 2, level: 4 }, at('12:00'), at('21:35')).eligible, false);
 });
 
+test('关闭成熟时间限制后，活动开放时可以种下预计次日成熟的红薯', () => {
+    const land = { id: 1, level: 1 };
+    const unrestricted = estimateYishuLand(land, at('23:45'), end, false);
+    assert.equal(unrestricted.deadline, null);
+    assert.equal(unrestricted.matureAt, at('23:45') + 12 * 3600);
+    assert.equal(unrestricted.eligible, true);
+    assert.equal(estimateYishuLand(land, end, end, false).eligible, false);
+});
+
 test('旧版已关卖薯的账号沿用保存值，空配置默认按策略卖', () => {
     assert.equal(yishuSellMode({ yishu_auto_sell: false }), 'off');
     assert.equal(yishuSellMode({ yishu_auto_sell: true, yishu_sell_mode: 'confirm' }), 'scan');

@@ -6,6 +6,7 @@ import RefreshButton from '@/components/ui/RefreshButton.vue'
 import DailyOverview from '@/components/DailyOverview.vue'
 import { useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchGate from '@/components/ranch/RanchGate.vue'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useStatusStore } from '@/stores/status'
@@ -17,7 +18,9 @@ import { useStatusStore } from '@/stores/status'
 const SHARED_GIFTS = ['email_rewards', 'vip_daily_gift', 'month_card_gift']
 
 const statusStore = useStatusStore()
-const { dailyGifts, dailyGiftsLoading, currentAccountConnected: isConnected } = storeToRefs(statusStore)
+const { dailyGifts, dailyGiftsLoading } = storeToRefs(statusStore)
+const presence = useAccountPanelPresence()
+const isConnected = computed(() => presence.value === 'online')
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { state, loading } = storeToRefs(useRanchStore())
 const { refresh: refreshRanch } = useRanchLoader('tasks')
@@ -112,6 +115,9 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
 .ranch-reward-panel {
   margin: 0;
   overflow: clip;
+}
+.ranch-reward-panel:has(> .panel-scroll-body > .offline-state) {
+  flex: 0 1 auto;
 }
 .ranch-reward-toolbar {
   justify-content: flex-end;

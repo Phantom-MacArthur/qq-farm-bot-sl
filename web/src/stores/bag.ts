@@ -8,10 +8,19 @@ export const useBagStore = defineStore('bag', () => {
   const originalItems = ref<any[]>([])
   const systemItems = ref<any[]>([])
   const loading = ref(false)
+  const loadedAccountId = ref('')
+  const fetchError = ref('')
   let pendingFetch: Promise<any[] | undefined> | null = null
   let pendingAccountId = ''
+  let revision = 0
 
   function clearBag() {
+    revision++
+    pendingFetch = null
+    pendingAccountId = ''
+    loading.value = false
+    loadedAccountId.value = ''
+    fetchError.value = ''
     allItems.value = []
     originalItems.value = []
     systemItems.value = []
@@ -30,38 +39,37 @@ export const useBagStore = defineStore('bag', () => {
     const requestedId = String(accountId)
     if (pendingFetch && pendingAccountId === requestedId)
       return pendingFetch
+    if (loadedAccountId.value && loadedAccountId.value !== requestedId)
+      clearBag()
 
+    const requestRevision = ++revision
+    function isCurrent() {
+      const acc = useAccountStore()
+      const curId = String((acc.currentAccountId as { value?: string })?.value ?? acc.currentAccountId ?? '')
+      return requestRevision === revision && curId === requestedId
+    }
+    fetchError.value = ''
     loading.value = true
     const request = (async () => {
       try {
         const res = await api.get('/api/bag', {
           headers: { 'x-account-id': requestedId },
-        })
-        const acc = useAccountStore()
-        const curId = String((acc.currentAccountId as { value?: string })?.value ?? acc.currentAccountId ?? '')
-        if (curId !== requestedId)
+          skipErrorToast: true,
+        } as any)
+        if (!isCurrent())
           return
         if (res.data.ok && res.data.data) {
           allItems.value = Array.isArray(res.data.data.items) ? res.data.data.items : []
           originalItems.value = Array.isArray(res.data.data.originalItems) ? res.data.data.originalItems : []
           systemItems.value = Array.isArray(res.data.data.systemItems) ? res.data.data.systemItems : []
+          loadedAccountId.value = requestedId
           return dashboardItems.value
         }
-        else if (res.data && res.data.ok === false && res.data.error) {
-          allItems.value = []
-          originalItems.value = []
-          systemItems.value = []
-        }
+        fetchError.value = getApiErrorMessage(res.data, '背包读取失败')
       }
       catch (e) {
-        const acc = useAccountStore()
-        const curId = String((acc.currentAccountId as { value?: string })?.value ?? acc.currentAccountId ?? '')
-        if (curId === requestedId) {
-          allItems.value = []
-          originalItems.value = []
-          systemItems.value = []
-        }
-        console.error(e)
+        if (isCurrent())
+          fetchError.value = getApiErrorMessage(e, '背包读取失败')
       }
     })()
     pendingFetch = request
@@ -115,6 +123,8 @@ export const useBagStore = defineStore('bag', () => {
     systemItems,
     dashboardItems,
     loading,
+    loadedAccountId,
+    fetchError,
     fetchBag,
     clearBag,
     useItem,

@@ -1,0 +1,374 @@
+{
+  "normal": [
+    {
+      "id": 5,
+      "name": "黄金",
+      "tag": "无",
+      "image": "/game-config/seed_images_named/mutant/5.png",
+      "effect": "产出 黄金果实",
+      "description": "稀有作物生长过程中随机出现",
+      "probabilities": [
+        {
+          "rarity": 4,
+          "percent": 9.26
+        },
+        {
+          "rarity": 3,
+          "percent": 8.51
+        },
+        {
+          "rarity": 2,
+          "percent": 7.6
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "比熊",
+      "tag": "无",
+      "image": "/game-config/seed_images_named/mutant/15.png",
+      "effect": "售价 ×4",
+      "description": "比熊犬处于看护状态时概率触发",
+      "probabilities": [
+        {
+          "rarity": null,
+          "percent": 4
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "晶辉",
+      "tag": "无",
+      "image": "/game-config/seed_images_named/mutant/14.png",
+      "effect": "数量 ×4",
+      "description": "紫晶及以上土地上随机出现",
+      "probabilities": []
+    },
+    {
+      "id": 1,
+      "name": "冰冻",
+      "tag": "无",
+      "image": "/game-config/seed_images_named/mutant/1.png",
+      "effect": "售价 ×3",
+      "description": "作物生长过程中随机出现",
+      "probabilities": [
+        {
+          "rarity": null,
+          "percent": 3.2
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "爱心",
+      "tag": "无",
+      "image": "/game-config/seed_images_named/mutant/2.png",
+      "effect": "数量 ×3",
+      "description": "作物生长过程中随机出现",
+      "probabilities": [
+        {
+          "rarity": null,
+          "percent": 3.2
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "暗化",
+      "tag": "无",
+      "image": "/game-config/seed_images_named/mutant/3.png",
+      "effect": "售价 ×2",
+      "description": "作物生长过程中随机出现",
+      "probabilities": [
+        {
+          "rarity": null,
+          "percent": 4.8
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "湿润",
+      "tag": "无",
+      "image": "/game-config/seed_images_named/mutant/4.png",
+      "effect": "数量 ×2",
+      "description": "作物生长过程中随机出现",
+      "probabilities": [
+        {
+          "rarity": null,
+          "percent": 4.8
+        }
+      ]
+    }
+  ],
+  "decoration": [
+    {
+      "id": 17,
+      "name": "奶茶",
+      "tag": "装扮",
+      "image": "/game-config/seed_images_named/mutant/17.png",
+      "effect": "产出 金露云酪",
+      "description": "种植森野黄金芽有概率出现",
+      "probabilities": [
+        {
+          "rarity": 4,
+          "percent": 7.7
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "乐园",
+      "tag": "装扮",
+      "image": "/game-config/seed_images_named/mutant/16.png",
+      "effect": "产出 比熊棉花糖",
+      "description": "种植泡泡棉花糖有概率出现",
+      "probabilities": [
+        {
+          "rarity": 4,
+          "percent": 7.7
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "蝶梦",
+      "tag": "装扮",
+      "image": "/game-config/seed_images_named/mutant/11.png",
+      "effect": "产出 蝶梦星铃",
+      "description": "种植星语铃花有概率出现",
+      "probabilities": [
+        {
+          "rarity": 4,
+          "percent": 7.7
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "月华",
+      "tag": "装扮",
+      "image": "/game-config/seed_images_named/mutant/9.png",
+      "effect": "产出 月华宝荷",
+      "description": "种植琉璃宝荷有概率出现",
+      "probabilities": [
+        {
+          "rarity": 4,
+          "percent": 6.6
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "塔塔",
+      "tag": "装扮",
+      "image": "/game-config/seed_images_named/mutant/7.png",
+      "effect": "产出 哈哈南瓜塔",
+      "description": "种植哈哈南瓜有概率出现",
+      "probabilities": [
+        {
+          "rarity": 4,
+          "percent": 6.6
+        }
+      ]
+    }
+  ],
+  "collections": [
+    {
+      "id": 1001,
+      "name": "氧气精灵",
+      "rarityName": "普通",
+      "description": "种植4品及以上普通作物有概率得本系列",
+      "mutationRules": [
+        {
+          "name": "4小时·普通",
+          "probability": 1.2,
+          "guarantee": 120
+        },
+        {
+          "name": "8小时·普通",
+          "probability": 2.3,
+          "guarantee": 60
+        },
+        {
+          "name": "12小时·普通",
+          "probability": 3.3,
+          "guarantee": 40
+        },
+        {
+          "name": "24小时·普通",
+          "probability": 6.5,
+          "guarantee": 20
+        }
+      ],
+      "items": [
+        {
+          "id": 710001,
+          "name": "菇菇氧",
+          "image": "/game-config/seed_images_named/seed_images/710001.png"
+        },
+        {
+          "id": 710002,
+          "name": "冒险氧",
+          "image": "/game-config/seed_images_named/seed_images/710002.png"
+        },
+        {
+          "id": 710003,
+          "name": "轻松氧",
+          "image": "/game-config/seed_images_named/seed_images/710003.png"
+        },
+        {
+          "id": 710004,
+          "name": "阳光氧",
+          "image": "/game-config/seed_images_named/seed_images/710004.png"
+        },
+        {
+          "id": 710005,
+          "name": "元气氧",
+          "image": "/game-config/seed_images_named/seed_images/710005.png"
+        },
+        {
+          "id": 710006,
+          "name": "屁屁氧",
+          "image": "/game-config/seed_images_named/seed_images/710006.png"
+        }
+      ]
+    },
+    {
+      "id": 2001,
+      "name": "萌混过关",
+      "rarityName": "稀有",
+      "description": "种植稀有作物有概率得本系列",
+      "mutationRules": [
+        {
+          "name": "稀有",
+          "probability": 3.3,
+          "guarantee": 40
+        }
+      ],
+      "items": [
+        {
+          "id": 720001,
+          "name": "牛牛捏捏",
+          "image": "/game-config/seed_images_named/seed_images/720001.png"
+        },
+        {
+          "id": 720002,
+          "name": "浣然一新",
+          "image": "/game-config/seed_images_named/seed_images/720002.png"
+        },
+        {
+          "id": 720003,
+          "name": "羊装乖巧",
+          "image": "/game-config/seed_images_named/seed_images/720003.png"
+        },
+        {
+          "id": 720004,
+          "name": "鹿过看看",
+          "image": "/game-config/seed_images_named/seed_images/720004.png"
+        },
+        {
+          "id": 720005,
+          "name": "奇思妙象",
+          "image": "/game-config/seed_images_named/seed_images/720005.png"
+        },
+        {
+          "id": 720006,
+          "name": "鸵鸵贴贴",
+          "image": "/game-config/seed_images_named/seed_images/720006.png"
+        }
+      ]
+    },
+    {
+      "id": 3001,
+      "name": "云途漫客",
+      "rarityName": "珍品",
+      "description": "种植珍品作物有概率得本系列",
+      "mutationRules": [
+        {
+          "name": "珍品",
+          "probability": 3.3,
+          "guarantee": 40
+        }
+      ],
+      "items": [
+        {
+          "id": 730001,
+          "name": "风信灯",
+          "image": "/game-config/seed_images_named/seed_images/730001.png"
+        },
+        {
+          "id": 730002,
+          "name": "青萍渡",
+          "image": "/game-config/seed_images_named/seed_images/730002.png"
+        },
+        {
+          "id": 730003,
+          "name": "枕月舟",
+          "image": "/game-config/seed_images_named/seed_images/730003.png"
+        },
+        {
+          "id": 730004,
+          "name": "橙花舆",
+          "image": "/game-config/seed_images_named/seed_images/730004.png"
+        },
+        {
+          "id": 730005,
+          "name": "莲铃悠",
+          "image": "/game-config/seed_images_named/seed_images/730005.png"
+        },
+        {
+          "id": 730006,
+          "name": "幸风摇",
+          "image": "/game-config/seed_images_named/seed_images/730006.png"
+        }
+      ]
+    },
+    {
+      "id": 4001,
+      "name": "山野风灵",
+      "rarityName": "天工",
+      "description": "种植天工作物有概率得本系列",
+      "mutationRules": [
+        {
+          "name": "天工",
+          "probability": 3.3,
+          "guarantee": 40
+        }
+      ],
+      "items": [
+        {
+          "id": 740001,
+          "name": "清风叶语",
+          "image": "/game-config/seed_images_named/seed_images/740001.png"
+        },
+        {
+          "id": 740002,
+          "name": "晴葵逐光",
+          "image": "/game-config/seed_images_named/seed_images/740002.png"
+        },
+        {
+          "id": 740003,
+          "name": "枫叶知秋",
+          "image": "/game-config/seed_images_named/seed_images/740003.png"
+        },
+        {
+          "id": 740004,
+          "name": "樱舞春歌",
+          "image": "/game-config/seed_images_named/seed_images/740004.png"
+        },
+        {
+          "id": 740005,
+          "name": "荷塘清梦",
+          "image": "/game-config/seed_images_named/seed_images/740005.png"
+        },
+        {
+          "id": 740006,
+          "name": "暖灯雪夜",
+          "image": "/game-config/seed_images_named/seed_images/740006.png"
+        }
+      ]
+    }
+  ]
+}

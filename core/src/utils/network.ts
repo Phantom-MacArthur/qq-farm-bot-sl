@@ -1021,7 +1021,6 @@ function handleNotify(msg: any): void {
             try {
                 const notify = types.IllustratedRewardRedDotNotifyV2.decode(eventBody);
                 networkEvents.emit('illustratedRewardRedDot', notify);
-                networkEvents.emit('ranchBookReward', 'normal', notify.ranch_reward_available);
             } catch {}
             return;
         }

@@ -1,12 +1,12 @@
 import type { PushNotification } from '../config/notification-types';
 import type { OfflineReminder } from '../types/config';
-import { normalizeFarmActivityEvents, normalizeNotificationTypes } from '../config/notification-types';
+import { getOfflinePushCredentials, normalizeFarmActivityEvents, normalizeNotificationTypes } from '../config/notification-types';
 
 export {};
 
 interface ReloginReminderOptions {
     store: any;
-    sendNotification: (payload: any) => Promise<any>;
+    sendNotification: (payload: any, isChannelActive: () => boolean) => Promise<any>;
     log: (tag: string, msg: string, extra?: any) => void;
 }
 
@@ -20,8 +20,6 @@ interface OfflineReminderPayload {
 function createReloginReminderService(options: ReloginReminderOptions) {
     const { store, sendNotification, log } = options;
 
-    // 按渠道从 channelCredentials 解析 token / wxPusherUid；
-    // 若分渠道凭据暂缺，兼容回退到旧版顶层 token / wxPusherUid 字段。
     function resolvePushChannel(cfg: OfflineReminder | undefined):
         | { ok: true; channel: string; token: string; wxPusherUid: string; endpoint: string; secret: string }
         | { ok: false; reason: string } {
@@ -30,12 +28,7 @@ function createReloginReminderService(options: ReloginReminderOptions) {
         const channel = String(cfg.channel || '').trim().toLowerCase();
         if (!channel) return { ok: false, reason: '账号推送通知配置不完整' };
 
-        const credentials = (cfg.channelCredentials && typeof cfg.channelCredentials === 'object')
-            ? cfg.channelCredentials as Record<string, { token?: string; wxPusherUid?: string }>
-            : {};
-        const entry = credentials[channel] || {};
-        const token = String(entry.token || cfg.token || '').trim();
-        const wxPusherUid = String(entry.wxPusherUid || cfg.wxPusherUid || '').trim();
+        const { token, wxPusherUid } = getOfflinePushCredentials(cfg, channel);
         const endpoint = String(cfg.endpoint || '').trim();
         const secret = String(cfg.secret || '').trim();
 
@@ -88,8 +81,10 @@ function createReloginReminderService(options: ReloginReminderOptions) {
                 content,
             };
 
-            const result = await sendNotification(basePayload);
+            const result = await sendNotification(basePayload, () =>
+                String(store.getOfflineReminder?.(accountId)?.channel || '').trim().toLowerCase() === channelCfg.channel);
 
+            if (result?.code === 'channel_changed') return;
             if (result?.ok) {
                 log('系统', `${logLabel}发送成功: ${accountName || accountId || title}`);
             } else {

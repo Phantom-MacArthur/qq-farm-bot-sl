@@ -574,15 +574,12 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const accountId = getAccId(ctx, req);
             const saved = (accountId && store.getOfflineReminder) ? store.getOfflineReminder(accountId) : {};
             const body = (req.body && typeof req.body === 'object') ? req.body : {};
-            const cfg = { ...(saved || {}), ...body };
+            const cfg = mergeOfflineReminderConfig(saved || {}, body);
 
             const channel = String(cfg.channel || '').trim().toLowerCase();
             const endpoint = String(cfg.endpoint || '').trim();
             const secret = String(cfg.secret || '').trim();
-            const credentials = (cfg.channelCredentials && typeof cfg.channelCredentials === 'object') ? cfg.channelCredentials : {};
-            const entry = credentials[channel] || {};
-            const token = String(entry.token || cfg.token || '').trim();
-            const wxPusherUid = String(entry.wxPusherUid || cfg.wxPusherUid || '').trim();
+            const { token, wxPusherUid } = getOfflinePushCredentials(cfg, channel);
             // 与真实下线推送保持一致：标题取账号备注，不再单独配置。
             const account = (ctx.provider.getAccounts().accounts || []).find((a: any) => String(a?.id) === String(accountId));
             const accountName = String(account?.name || '').trim();
@@ -885,3 +882,4 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
 }
 
 module.exports = { mountAccountRoutes };
+import { getOfflinePushCredentials, mergeOfflineReminderConfig } from '../../config/notification-types';

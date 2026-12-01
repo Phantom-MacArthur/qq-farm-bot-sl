@@ -72,7 +72,7 @@ function selectTab(key: string) {
       </NTab>
     </PageTabs>
 
-    <EmptyState v-if="!currentAccountId" title="请先选择账号" description="在左侧选择账号后查看牧场" icon="i-carbon-user-avatar" />
+    <EmptyState v-if="!currentAccountId && section !== 'illustrated' && section !== 'friends'" title="请先选择账号" description="在左侧选择账号后查看牧场" icon="i-carbon-user-avatar" />
     <component :is="current.panel" v-else :key="`${currentAccountId}:${current.instance || current.key}`" v-bind="current.props" />
 
     <RanchQuoteModal />

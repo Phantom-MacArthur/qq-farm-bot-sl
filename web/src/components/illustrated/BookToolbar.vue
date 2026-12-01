@@ -11,6 +11,7 @@ const props = defineProps<{
   filters: Array<{ value: string, label: string, count?: number }>
   placeholder: string
   label: string
+  disabled?: boolean
 }>()
 
 const filter = defineModel<string>('filter', { required: true })
@@ -21,7 +22,7 @@ const hasBody = computed(() => !!slots.body)
 // 选项直接带数量，与「种子详情」的作物范围下拉框一致
 const filterOptions = computed(() => props.filters.map(entry => ({
   value: entry.value,
-  label: entry.count === undefined ? entry.label : `${entry.label} (${entry.count})`,
+  label: props.disabled || entry.count === undefined ? entry.label : `${entry.label} (${entry.count})`,
 })))
 </script>
 
@@ -33,8 +34,8 @@ const filterOptions = computed(() => props.filters.map(entry => ({
         <slot name="overview" />
       </div>
       <div class="book-toolbar__row">
-        <BaseInput v-model="query" type="search" clearable :placeholder="placeholder" />
-        <BaseSelect v-model="filter" :options="filterOptions" fit-width :aria-label="`${label}状态`" />
+        <BaseInput v-model="query" type="search" clearable :placeholder="placeholder" :disabled="disabled" />
+        <BaseSelect v-model="filter" :options="filterOptions" fit-width :aria-label="`${label}状态`" :disabled="disabled" />
         <slot />
         <div v-if="$slots.actions" class="page-toolbar__actions">
           <slot name="actions" />
@@ -51,11 +52,12 @@ const filterOptions = computed(() => props.filters.map(entry => ({
 /* 标题栏不在 page-card-surface 里：卡片补四边描边与整圆角。overflow: clip 只裁圆角、不形成滚动容器，
    不影响内部标题栏吸顶；吸顶后标题栏是直角，下方条目不会从圆角缺口露出来。 */
 .book-card {
+  --book-card-border-width: 1px;
   display: flex;
   min-width: 0;
   flex-direction: column;
   overflow: clip;
-  border: 1px solid var(--ui-border);
+  border: var(--book-card-border-width) solid var(--ui-border);
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface);
   box-shadow: var(--ui-shadow-sm);
@@ -67,7 +69,10 @@ const filterOptions = computed(() => props.filters.map(entry => ({
   flex-wrap: nowrap;
   align-items: stretch;
   gap: 0;
-  --inset-top: 0; --inset-right: 0; --inset-bottom: 0; --inset-left: 0;
+  --inset-top: 0;
+  --inset-right: 0;
+  --inset-bottom: 0;
+  --inset-left: 0;
   border-radius: 0;
 }
 
@@ -92,5 +97,14 @@ const filterOptions = computed(() => props.filters.map(entry => ({
 .book-card__body {
   min-width: 0;
   padding: 16px;
+}
+
+.book-card__body:has(> .offline-state) {
+  padding: 0;
+}
+
+.book-card__body > :deep(.offline-state) {
+  /* 按钮离卡片外缘 12px，包含卡片底部描边。 */
+  padding-block-end: calc(12px - var(--book-card-border-width));
 }
 </style>

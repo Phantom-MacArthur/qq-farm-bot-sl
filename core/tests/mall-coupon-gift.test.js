@@ -40,6 +40,7 @@ test('getCouponGiftPurchase 各类不合格商品返回 0', () => {
     assert.strictEqual(mall.getCouponGiftPurchase(makeGift({ goods_id: 999 }), 100000, NOW_MS), 0, '非目标商品');
     assert.strictEqual(mall.getCouponGiftPurchase(makeGift({ is_available: false }), 100000, NOW_MS), 0, '不在售');
     assert.strictEqual(mall.getCouponGiftPurchase(makeGift({ price: { id: 1, count: 50 } }), 100000, NOW_MS), 0, '非点券计价');
+    assert.strictEqual(mall.getCouponGiftPurchase(makeGift({ promotion_start_time: NOW_MS / 1000 + 1 }), 100000, NOW_MS), 0, '促销尚未开始');
     assert.strictEqual(mall.getCouponGiftPurchase(makeGift({ promotion_end_time: 1_000_000_000 }), 100000, NOW_MS), 0, '促销已结束');
     assert.strictEqual(mall.getCouponGiftPurchase(makeGift({ purchase_limit: { limit_count: 10, bought_count: 10 } }), 100000, NOW_MS), 0, '已买满');
 });
@@ -104,4 +105,65 @@ test('createCouponGiftBuyer 商城查询异常时安全返回 0', async () => {
         now: () => NOW_MS,
     });
     assert.strictEqual(await buyer(), 0);
+});
+
+test('farm coupon gift checks stop after a confirmed daily limit and resume the next game day', async () => {
+    let now = NOW_MS;
+    let day = 1;
+    let completedDay = 0;
+    let catalogCalls = 0;
+    let purchaseCalls = 0;
+    const options = {
+        getAutomation: () => ({ mall_coupon_gift_buy: true }),
+        getBalance: () => 100000,
+        getGoods: async () => { catalogCalls += 1; return [makeGift({ promotion_end_time: 0 })]; },
+        purchase: async () => {
+            purchaseCalls += 1;
+            return { purchase_limit: { limit_type: 1, limit_count: 10, bought_count: 10 } };
+        },
+        report() {},
+        now: () => now,
+        completion: {
+            beginDailyCheck: () => day,
+            isDailyComplete: () => completedDay === day,
+            recordDailyMark: ticket => { completedDay = ticket; },
+        },
+    };
+    assert.equal(await mall.createCouponGiftBuyer(options)(), 8);
+    now += mall.COUPON_GIFT_CHECK_INTERVAL_MS;
+    const restarted = mall.createCouponGiftBuyer(options);
+    assert.equal(await restarted(), 0);
+    assert.equal(catalogCalls, 1);
+    day += 1;
+    assert.equal(await restarted(), 8);
+    assert.equal(catalogCalls, 2);
+    assert.equal(purchaseCalls, 2);
+});
+
+test('farm coupon gift only pauses for confirmed daily exhaustion', async () => {
+    let catalog = [];
+    let done = false;
+    let catalogCalls = 0;
+    const buyer = mall.createCouponGiftBuyer({
+        getAutomation: () => ({ mall_coupon_gift_buy: true }),
+        getBalance: () => 100000,
+        getGoods: async () => { catalogCalls += 1; return catalog; },
+        purchase: async () => { throw new Error('unexpected purchase'); },
+        report() {},
+        now: () => NOW_MS,
+        completion: {
+            beginDailyCheck: () => ({}),
+            isDailyComplete: () => done,
+            recordDailyMark: () => { done = true; },
+        },
+    });
+    await buyer(true);
+    catalog = [makeGift({ purchase_limit: { limit_type: 2, limit_count: 10, bought_count: 10 } })];
+    await buyer(true);
+    assert.equal(done, false);
+    catalog = [makeGift({ is_available: false, purchase_limit: { limit_type: 1, limit_count: 10, bought_count: 10 } })];
+    await buyer(true);
+    assert.equal(done, true);
+    await buyer(true);
+    assert.equal(catalogCalls, 3);
 });

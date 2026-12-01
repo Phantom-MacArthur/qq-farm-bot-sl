@@ -89,6 +89,7 @@ export const useFriendStore = defineStore('friend', () => {
   const loading = ref(false)
   const friendsListState = ref<'unloaded' | 'ready' | 'partial' | 'error'>('unloaded')
   const friendsError = ref('')
+  const friendsLoaded = ref(false)
   const accountStore = useAccountStore()
   const knownFriendSettings = ref<KnownFriendSettings | null>(null)
   const knownFriendGids = computed(() => knownFriendSettings.value?.knownFriendGids ?? [])
@@ -106,6 +107,7 @@ export const useFriendStore = defineStore('friend', () => {
     loading.value = false
     friendsListState.value = 'unloaded'
     friendsError.value = ''
+    friendsLoaded.value = false
   }, { flush: 'sync' })
   const friendLands = ref<Record<string, any[]>>({})
   const friendLandsLoading = ref<Record<string, boolean>>({})
@@ -113,9 +115,25 @@ export const useFriendStore = defineStore('friend', () => {
   const friendLandsLoaded = ref<Record<string, boolean>>({})
   const friendCareer = ref<Record<string, CareerHarvestSteal | null>>({})
   const blacklist = ref<BlacklistItem[]>([])
+  const blacklistLoaded = ref(false)
+  const blacklistError = ref('')
   const interactRecords = ref<any[]>([])
+  const interactLoaded = ref(false)
   const interactLoading = ref(false)
   const interactError = ref('')
+  let blacklistSequence = 0
+  let interactSequence = 0
+  watch(() => accountStore.currentAccountId, () => {
+    blacklistSequence++
+    interactSequence++
+    blacklist.value = []
+    blacklistLoaded.value = false
+    blacklistError.value = ''
+    interactRecords.value = []
+    interactLoaded.value = false
+    interactLoading.value = false
+    interactError.value = ''
+  }, { flush: 'sync' })
   const interactionItems = ref<FriendInteractionItemDto[]>([])
   const interactionItemsLoading = ref(false)
   const interactionItemsError = ref('')
@@ -344,6 +362,7 @@ export const useFriendStore = defineStore('friend', () => {
       if (!res.data.ok)
         throw new Error(getApiErrorMessage(res.data, '读取好友列表失败'))
       friends.value = res.data.data
+      friendsLoaded.value = true
       friendsListState.value = res.data.partial ? 'partial' : 'ready'
       friendsError.value = ''
     }
@@ -367,6 +386,7 @@ export const useFriendStore = defineStore('friend', () => {
       const res = await api.get('/api/friends/cache', { headers: { 'x-account-id': accountId } })
       if (sequence === friendsRequestSequence && res.data.ok && res.data.data?.length) {
         friends.value = res.data.data
+        friendsLoaded.value = true
         friendsListState.value = res.data.partial ? 'partial' : 'ready'
       }
     }
@@ -374,53 +394,68 @@ export const useFriendStore = defineStore('friend', () => {
   }
 
   async function fetchInteractRecords(accountId: string) {
-    if (!accountId)
+    if (!accountId || accountId !== accountStore.currentAccountId)
       return
+    const sequence = ++interactSequence
     interactLoading.value = true
     interactError.value = ''
-    interactRecords.value = []
 
     try {
       const res = await api.get('/api/interact-records', {
         headers: { 'x-account-id': accountId },
         skipErrorToast: true,
       } as AxiosRequestConfig & { skipErrorToast: boolean })
+      if (sequence !== interactSequence)
+        return
       if (res.data.ok) {
         interactRecords.value = Array.isArray(res.data.data) ? res.data.data : []
+        interactLoaded.value = true
       }
       else {
         interactError.value = getApiErrorMessage(res.data, '加载访客记录失败')
       }
     }
     catch (error: any) {
+      if (sequence !== interactSequence)
+        return
       const { code, response } = error
       interactError.value = code === 'ECONNABORTED' || code === 'ETIMEDOUT' || response?.status === 408 || response?.status === 504
         ? '请求超时'
         : getApiErrorMessage(error, '加载访客记录失败')
     }
     finally {
-      interactLoading.value = false
+      if (sequence === interactSequence)
+        interactLoading.value = false
     }
   }
 
   async function fetchBlacklist(accountId: string) {
-    if (!accountId)
+    if (!accountId || accountId !== accountStore.currentAccountId)
       return
+    const sequence = ++blacklistSequence
+    blacklistError.value = ''
     try {
       const res = await api.get('/api/friend-blacklist', {
         headers: { 'x-account-id': accountId },
-      })
-      if (res.data.ok) {
-        blacklist.value = res.data.data || []
-      }
+        skipErrorToast: true,
+      } as AxiosRequestConfig & { skipErrorToast: boolean })
+      if (sequence !== blacklistSequence)
+        return
+      if (!res.data?.ok)
+        throw new Error(getApiErrorMessage(res.data, '读取黑名单失败'))
+      blacklist.value = res.data.data || []
+      blacklistLoaded.value = true
     }
-    catch { /* ignore */ }
+    catch (error) {
+      if (sequence === blacklistSequence)
+        blacklistError.value = getApiErrorMessage(error, '读取黑名单失败')
+    }
   }
 
-  async function toggleBlacklist(accountId: string, gid: number) {
+  async function toggleBlacklist(accountId: string, gid: number, profile?: { name?: string, avatarUrl?: string }) {
     if (!accountId || !gid)
       return
-    const res = await api.post('/api/friend-blacklist/toggle', { gid }, {
+    const res = await api.post('/api/friend-blacklist/toggle', { gid, ...profile }, {
       headers: { 'x-account-id': accountId },
     })
     if (res.data.ok) {
@@ -433,7 +468,7 @@ export const useFriendStore = defineStore('friend', () => {
     if (!accountId || !gid)
       return { ok: false, message: '参数无效' }
     try {
-      const res = await api.post(`/api/friend/${gid}/delete`, {}, {
+      const res = await api.post(`/api/friend/${gid}/delete`, { name: friend.name, avatarUrl: friend.avatarUrl }, {
         headers: { 'x-account-id': accountId },
         skipErrorToast: true,
       } as any)
@@ -773,13 +808,17 @@ export const useFriendStore = defineStore('friend', () => {
     loading,
     friendsListState,
     friendsError,
+    friendsLoaded,
     friendLands,
     friendLandsLoading,
     friendLandsError,
     friendLandsLoaded,
     friendCareer,
     blacklist,
+    blacklistLoaded,
+    blacklistError,
     interactRecords,
+    interactLoaded,
     interactLoading,
     interactError,
     interactionItems,

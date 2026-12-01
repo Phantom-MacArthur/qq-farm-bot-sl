@@ -4,6 +4,7 @@ const fertilizer_strategy_1 = require("../config/fertilizer-strategy");
 const notification_types_1 = require("../config/notification-types");
 const yishuhuanfu_1 = require("../config/yishuhuanfu");
 const farm_activity_events_1 = require("../services/farm-activity-events");
+const daily_completion_1 = require("../services/daily-completion");
 /**
  * 子进程 Worker - 负责运行单个账号的挂机逻辑
  */
@@ -23,7 +24,7 @@ const { performDailyVipGift, getVipDailyState } = require('../services/qqvip');
 const { runExclusiveAutomationTask } = require('../services/automation-lock');
 const { isMysteryShopWatchEnabled, mysteryShopConfigChanged, checkMysteryShopTick, resetMysteryShopPending } = require('../services/mystery-shop-auto');
 const ranchAutomation = require('../services/ranch/automation');
-const { FARM_DAILY_DEFAULTS, MUGE_REWARD_KEYS } = require('../config/automation-modules');
+const { MUGE_REWARD_KEYS } = require('../config/automation-modules');
 const { isRanchMarketEnabled, RANCH_MARKET_SWITCH_BY_CURRENCY } = require('../config/ranch-automation');
 const { createScheduler, getSchedulerRegistrySnapshot } = require('../services/scheduler');
 const { checkDailyShareStatus, getShareDailyState } = require('../services/share');
@@ -124,16 +125,15 @@ const businessBackoffMs = { farm: 0, friend: 0, ranch: 0 };
 let lastStatusHash = '';
 let lastStatusSentAt = 0;
 let onSellGain = null;
-let onFarmHarvested = null;
 let onDogSkillGiftPending = null;
-let harvestSellRunning = false;
 let onWsError = null;
 let onDisconnected = null;
 let wsErrorHandledAt = 0;
 let shutdownStarted = false;
 let shutdownOfflineCode = 'ACCOUNT_OFFLINE';
 let runtimeGeneration = 0;
-let lastDailyRunDate = '';
+let lastFarmRewardCheckAt = 0;
+let lastFarmAutoSellCheckAt = 0;
 let ranchRoutineQueued = false;
 let initialFarmCheckDone = false;
 let initialFriendCheckDone = false;
@@ -160,26 +160,6 @@ function onRanchMarketVisitChanged(rotation) {
         return;
     if (ranchAutomation.noteMarketVisit(rotation))
         scheduleUnifiedNextTick();
-}
-function onRanchBookReward(kind, available) {
-    if (ranchAutomation.noteBookReward(kind, available) && loginReady && getAutomation().ranch_illustrated)
-        scheduleUnifiedNextTick();
-}
-async function runFarmIllustratedRewards() {
-    const generation = runtimeGeneration;
-    const canContinue = () => loginReady && generation === runtimeGeneration && getAutomation().farm_illustrated === true;
-    if (canContinue()) {
-        await runWithRequestClass('farm', () => require('../services/farm-illustrated-rewards').claimFarmIllustratedRewards(canContinue));
-    }
-}
-function scheduleFarmIllustratedRewards() {
-    if (!loginReady || getAutomation().farm_illustrated !== true)
-        return;
-    workerScheduler.setTimeoutTask('farm_illustrated_rewards', 1000, () => runExclusiveAutomationTask('farm_illustrated_rewards', runFarmIllustratedRewards, { detached: true }));
-}
-function onFarmBookReward(notify) {
-    if (notify.normal_reward_available || notify.premium_reward_available)
-        scheduleFarmIllustratedRewards();
 }
 function onRanchFacilitiesChanged(facilities) {
     if (!loginReady || !getAutomation().ranch_activate_shed)
@@ -221,6 +201,37 @@ function runRanchRoutine(detached = false) {
     });
 }
 const workerScheduler = createScheduler('worker');
+const FARM_AUTO_SELL_INTERVAL_MS = 8 * 60 * 60_000;
+function scheduleFarmAutoSell() {
+    const task = 'farm_auto_sell';
+    workerScheduler.clear(task);
+    const generation = runtimeGeneration;
+    const canContinue = () => loginReady && unifiedSchedulerRunning && !shutdownStarted
+        && generation === runtimeGeneration && getAutomation().sell === true;
+    if (!canContinue())
+        return;
+    lastFarmAutoSellCheckAt = Math.max(lastFarmAutoSellCheckAt, (0, daily_completion_1.getLastPeriodicCheckAt)(task));
+    if (!lastFarmAutoSellCheckAt) {
+        lastFarmAutoSellCheckAt = Date.now();
+        (0, daily_completion_1.recordPeriodicCheck)(task, lastFarmAutoSellCheckAt);
+    }
+    workerScheduler.setTimeoutTask(task, Math.max(0, lastFarmAutoSellCheckAt + FARM_AUTO_SELL_INTERVAL_MS - Date.now()), async () => {
+        try {
+            await runWithRequestClass('farm', () => runExclusiveAutomationTask(task, async () => {
+                const now = Date.now();
+                if (!canContinue() || now < lastFarmAutoSellCheckAt + FARM_AUTO_SELL_INTERVAL_MS)
+                    return;
+                lastFarmAutoSellCheckAt = now;
+                (0, daily_completion_1.recordPeriodicCheck)(task, now);
+                await sellAllFruits();
+            }, { detached: true }));
+        }
+        finally {
+            if (canContinue())
+                scheduleFarmAutoSell();
+        }
+    });
+}
 // 土地快照保鲜：巡田循环只在「农场自动化」开关打开时才会带出快照，
 // 这里单独兜底一个补拉周期，账号上线后种植经验能尽快出现。
 const LAND_FORECAST_REFRESH_INTERVAL_MS = 20000;
@@ -246,49 +257,59 @@ function startLandForecastRefreshTimer() {
         }
     }, { preventOverlap: true });
 }
-async function runDailyRoutines(force = false, options = {}) {
-    if (!loginReady)
+const FARM_REWARD_CHECKS = [
+    ['farm_email_rewards', () => checkAndClaimEmails()],
+    ['farm_email_rewards', () => openCharitySettlementGiftPacksSilently()],
+    ['farm_daily_share', () => checkDailyShareStatus()],
+    ['farm_month_card_gift', () => performDailyMonthCardGift(true)],
+    ['farm_free_gifts', () => buyFreeGifts()],
+    ['farm_vip_gift', () => performDailyVipGift(true)],
+    ['farm_illustrated', canContinue => require('../services/farm-illustrated-rewards').claimFarmIllustratedRewards(canContinue)],
+    ['task', () => checkAndClaimTasks()],
+    ['fertilizer_gift', () => openFertilizerGiftPacksSilently()],
+];
+function farmRewardsNextAt() {
+    const lastAt = Math.max(lastFarmRewardCheckAt, (0, daily_completion_1.getLastRewardCheckAt)('farm'));
+    return lastAt ? lastAt + daily_completion_1.REWARD_CHECK_INTERVAL_MS : 0;
+}
+async function runFarmRewardChecks(canContinue) {
+    if (!canContinue() || Date.now() < farmRewardsNextAt())
         return;
-    try {
-        // 邮箱是周期检查任务：登录/刷新 code 上线（forceEmail）立即查，跨日重跑仍受服务层冷却限制。
-        if (getAutomation().farm_email_rewards !== false) {
-            await checkAndClaimEmails(options.forceEmail === true);
-            if (getAutomation().farm_email_rewards !== false)
-                await openCharitySettlementGiftPacksSilently();
+    const automation = getAutomation();
+    if (!FARM_REWARD_CHECKS.some(([key]) => automation[key] === true))
+        return;
+    lastFarmRewardCheckAt = Date.now();
+    (0, daily_completion_1.recordRewardCheck)('farm', lastFarmRewardCheckAt);
+    for (const [key, check] of FARM_REWARD_CHECKS) {
+        if (!canContinue())
+            return;
+        const enabled = () => canContinue() && getAutomation()[key] === true;
+        if (!enabled())
+            continue;
+        try {
+            await check(enabled);
         }
-        if (getAutomation().farm_daily_share !== false)
-            await checkDailyShareStatus(force);
-        if (getAutomation().farm_month_card_gift !== false)
-            await performDailyMonthCardGift(force);
-        if (getAutomation().farm_free_gifts !== false)
-            await buyFreeGifts(force);
-        if (getAutomation().farm_vip_gift !== false)
-            await performDailyVipGift(force);
+        catch (error) {
+            logWarn('系统', `奖励检查失败：${error.message}`, { module: 'system', event: key, result: 'error' });
+        }
     }
-    catch (e) {
-        log('系统', `每日任务调度失败: ${e.message}`, { module: 'system', event: '每日任务', result: 'error' });
-    }
-    await runFarmIllustratedRewards();
 }
-function stopDailyRoutineTimer() {
-    workerScheduler.clear('daily_routine_interval');
-}
-function startDailyRoutineTimer(runImmediately = true) {
-    stopDailyRoutineTimer();
-    lastDailyRunDate = getSystemDateKey();
-    // 登录时立即检查日常任务和邮箱（邮箱领取为默认任务，上线/刷新 code 重登时强制检查）。
-    if (runImmediately)
-        runExclusiveAutomationTask('daily_routines', () => runDailyRoutines(true, { forceEmail: true })).catch(() => null);
-    // 不再单独轮询邮箱：微信账号的自动刷新 Code（默认几分钟）会重启 worker 重新上线，
-    // 每次上线都已在启动序列里领一轮邮箱。这里只保留跨日检测，重跑当日日常任务。
-    workerScheduler.setIntervalTask('daily_routine_interval', 30 * 1000, () => {
-        if (!loginReady)
-            return;
-        const today = getSystemDateKey();
-        if (today === lastDailyRunDate)
-            return;
-        lastDailyRunDate = today;
-        runExclusiveAutomationTask('daily_routines', () => runDailyRoutines(true)).catch(() => null);
+function scheduleFarmRewardChecks() {
+    const task = 'farm_reward_checks';
+    workerScheduler.clear(task);
+    const automation = getAutomation();
+    if (!loginReady || !unifiedSchedulerRunning || !FARM_REWARD_CHECKS.some(([key]) => automation[key] === true))
+        return;
+    const generation = runtimeGeneration;
+    const canContinue = () => loginReady && generation === runtimeGeneration;
+    workerScheduler.setTimeoutTask(task, Math.max(0, farmRewardsNextAt() - Date.now()), async () => {
+        try {
+            await runWithRequestClass('farm', () => runExclusiveAutomationTask(task, () => runFarmRewardChecks(canContinue), { detached: true }));
+        }
+        finally {
+            if (canContinue())
+                scheduleFarmRewardChecks();
+        }
     });
 }
 function normalizeIntervalRangeSec(minSec, maxSec, fallbackSec) {
@@ -397,12 +418,6 @@ async function runFarmTick(auto) {
         await runWithRequestClass('farm', async () => {
             if (auto.farm)
                 await checkFarm();
-            if (auto.task)
-                await checkAndClaimTasks();
-            if (getAutomation().farm_email_rewards !== false)
-                await openCharitySettlementGiftPacksSilently();
-            if (auto.fertilizer_gift)
-                await openFertilizerGiftPacksSilently();
         });
     }
     catch {
@@ -555,42 +570,16 @@ async function runMysteryShopTick() {
         }
     }
 }
-/**
- * 登录完成后的启动序列。
- *
- * 以前这里是四个错峰定时器（2s / 8s / 45s / 60s），结果每日礼包和任务要等到登录一分钟后
- * 才领，而且那时农场和好友循环已经在跑，几件事叠在一起反而把连接打满。
- * 现在改成登录动作一结束就**串行**跑完：串行意味着同一时刻只有一个业务请求在飞，
- * 既领得及时，也不会和心跳抢连接。
- */
-async function runStartupSequence(canContinue = () => loginReady) {
+async function runStartupSequence(canContinue) {
     if (!loginReady || !canContinue())
         return;
-    // 这个序列跑在登录初始化的 await 链上（心跳和 ACE 此时已经启动），
-    // 抛出去会被 network.ts 当成「登录初始化失败」直接捾掉连接，所以整段自己兜住异常。
     try {
-        // 登录期要领的东西按 farm 班次串行跑完：邮件 / 每日分享 / 月卡 / 免费礼包 / VIP → 任务。
-        await runWithRequestClass('farm', async () => {
-            if (!loginReady || !canContinue())
-                return;
-            await runExclusiveAutomationTask('daily_routines', () => runDailyRoutines(true, { forceEmail: true }));
-            if (!loginReady || !canContinue())
-                return;
-            try {
-                if (getAutomation().task !== false)
-                    await checkAndClaimTasks();
-            }
-            catch (e) {
-                log('系统', `登录后领取任务失败: ${e.message}`, { module: 'system', event: '启动序列', result: 'error' });
-            }
-        });
-        if (!loginReady || !canContinue())
-            return;
-        // 登录串行部分跑完，才挂上主循环和后续周期性定时器，避免启动期任务叠跑。
-        startBusinessLoops();
+        await runWithRequestClass('farm', () => runFarmRewardChecks(() => loginReady && canContinue()));
+        if (loginReady && canContinue())
+            startBusinessLoops();
     }
-    catch (e) {
-        log('系统', `登录启动序列执行失败: ${e.message}`, { module: 'system', event: '启动序列', result: 'error' });
+    catch (error) {
+        logWarn('系统', `登录启动序列执行失败：${error.message}`, { module: 'system', event: '启动序列', result: 'error' });
     }
 }
 const COUPON_GIFT_SWITCHES = ['mall_coupon_gift_buy', 'ranch_coupon_gift_buy'];
@@ -598,7 +587,8 @@ function startBusinessLoops() {
     startFarmCheckLoop({ externalScheduler: true });
     startFriendCheckLoop({ externalScheduler: true });
     startUnifiedScheduler();
-    startDailyRoutineTimer(false);
+    scheduleFarmRewardChecks();
+    scheduleFarmAutoSell();
     for (const key of COUPON_GIFT_SWITCHES)
         startCouponGiftTimer(key);
     startMugeRewardTimer();
@@ -672,7 +662,7 @@ function startCouponGiftTimer(key) {
     const enabled = () => loginReady && generation === runtimeGeneration && getAutomation()[key] === true;
     if (!enabled())
         return;
-    const tick = () => runExclusiveAutomationTask(key, async () => {
+    const tick = () => (0, daily_completion_1.isDailyComplete)(key) ? Promise.resolve() : runExclusiveAutomationTask(key, async () => {
         if (!enabled())
             return;
         if (key === 'mall_coupon_gift_buy') {
@@ -781,9 +771,10 @@ function applyRuntimeConfig(snapshot, syncNow = false) {
                 startSolarCalendarTimer();
             if (YISHU_AUTOMATION_KEYS.some((key) => nextAuto[key] !== prevAuto[key]))
                 startYishuTimer(workerScheduler, isActivityAutomationReady);
-            if (Object.keys(FARM_DAILY_DEFAULTS).some(key => prevAuto[key] === false && nextAuto[key] === true)) {
-                workerScheduler.setTimeoutTask('daily_routines_after_save', 600, () => runExclusiveAutomationTask('daily_routines', () => runDailyRoutines()).catch(() => null));
-            }
+            if (FARM_REWARD_CHECKS.some(([key]) => prevAuto[key] !== nextAuto[key]))
+                scheduleFarmRewardChecks();
+            if (prevAuto.sell !== nextAuto.sell)
+                scheduleFarmAutoSell();
         }
         scheduleUnifiedNextTick();
     }
@@ -829,6 +820,8 @@ onMasterMessage(async (msg) => {
 async function startBot(config) {
     if (isRunning)
         return;
+    lastFarmRewardCheckAt = 0;
+    lastFarmAutoSellCheckAt = 0;
     isRunning = true;
     shutdownStarted = false;
     runtimeGeneration += 1;
@@ -886,10 +879,6 @@ async function startBot(config) {
     };
     networkEvents.on('disconnected', onDisconnected);
     networkEvents.on('kickout', onKickout);
-    networkEvents.off('illustratedRewardRedDot', onFarmBookReward);
-    networkEvents.on('illustratedRewardRedDot', onFarmBookReward);
-    networkEvents.off('ranchBookReward', onRanchBookReward);
-    networkEvents.on('ranchBookReward', onRanchBookReward);
     networkEvents.off('ranchFacilitiesChanged', onRanchFacilitiesChanged);
     networkEvents.on('ranchFacilitiesChanged', onRanchFacilitiesChanged);
     const generation = runtimeGeneration;
@@ -908,26 +897,6 @@ async function startBot(config) {
             recordOperation('sell', 1);
         };
         networkEvents.on('sell', onSellGain);
-        if (onFarmHarvested) {
-            networkEvents.off('farmHarvested', onFarmHarvested);
-        }
-        onFarmHarvested = async () => {
-            if (harvestSellRunning)
-                return;
-            if (!getAutomation().sell)
-                return;
-            harvestSellRunning = true;
-            try {
-                await runExclusiveAutomationTask('harvest_sell', sellAllFruits);
-            }
-            catch (e) {
-                log('仓库', `收获后自动出售失败: ${e.message}`, { module: 'warehouse', event: '收获后出售', result: 'error' });
-            }
-            finally {
-                harvestSellRunning = false;
-            }
-        };
-        networkEvents.on('farmHarvested', onFarmHarvested);
         networkEvents.off('ranchMarketStockReady', wakeRanchMarketExchange);
         networkEvents.on('ranchMarketStockReady', wakeRanchMarketExchange);
         networkEvents.off('ranchMarketVisitChanged', onRanchMarketVisitChanged);
@@ -1026,13 +995,6 @@ async function startBot(config) {
         await runExclusiveAutomationTask('invite_codes', processInviteCodes);
         if (!canContinueLogin())
             return;
-        if (getAutomation().fertilizer_gift) {
-            await runExclusiveAutomationTask('fertilizer_gifts_login', openFertilizerGiftPacksSilently).catch(() => 0);
-            if (!canContinueLogin())
-                return;
-        }
-        if (!canContinueLogin())
-            return;
         // 登录成功后立刻拉一次土地快照：种植经验展示依赖这份快照，
         // 之前只能等巡田循环跑起来才可能拿到数据，账号看起来「在线了但经验迟迟不出现」。
         try {
@@ -1063,18 +1025,12 @@ function detachRuntimeListeners() {
         networkEvents.off('ws_error', onWsError);
         onWsError = null;
     }
-    if (onFarmHarvested) {
-        networkEvents.off('farmHarvested', onFarmHarvested);
-        onFarmHarvested = null;
-    }
     if (onSellGain) {
         networkEvents.off('sell', onSellGain);
         onSellGain = null;
     }
     networkEvents.off('ranchMarketStockReady', wakeRanchMarketExchange);
     networkEvents.off('ranchMarketVisitChanged', onRanchMarketVisitChanged);
-    networkEvents.off('illustratedRewardRedDot', onFarmBookReward);
-    networkEvents.off('ranchBookReward', onRanchBookReward);
     networkEvents.off('ranchFacilitiesChanged', onRanchFacilitiesChanged);
     if (onDogSkillGiftPending) {
         networkEvents.off('dogSkillGiftPending', onDogSkillGiftPending);
@@ -1090,7 +1046,6 @@ function quiesceBot(reason, offlineCode = 'ACCOUNT_OFFLINE', detach = false) {
     stopUnifiedScheduler();
     stopFarmCheckLoop();
     stopFriendCheckLoop();
-    stopDailyRoutineTimer();
     cleanupTaskSystem();
     stopYishuWatchdog();
     workerScheduler.clearAll();
@@ -1288,8 +1243,6 @@ async function handleApiCall(msg) {
                             break;
                         case 'operateCollections':
                             result = await require('../services/collections').operateCollections(args[0], args[1]);
-                            if (args[0] === 'upgrade')
-                                scheduleFarmIllustratedRewards();
                             break;
                         case 'claimIllustratedRewards':
                             result = await require('../services/illustrated').claimIllustratedRewards(args[0]);
@@ -1668,8 +1621,8 @@ async function getDailyGiftOverview(propagateErrors = false) {
                 enabled: auto.farm_email_rewards !== false,
                 doneToday: email.doneToday,
                 lastAt: email.lastCheckAt,
-                nextAt: email.nextCheckAt,
-                checkIntervalMs: email.checkIntervalMs,
+                nextAt: auto.farm_email_rewards === true ? farmRewardsNextAt() : 0,
+                checkIntervalMs: daily_completion_1.REWARD_CHECK_INTERVAL_MS,
                 result: email.result,
                 lastError: email.lastError,
             },

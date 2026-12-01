@@ -2,7 +2,7 @@ import type { AutomationConfig } from '../types/config';
 import { YISHU_DEFAULT_SELL_AFTER_TIME, YISHU_MIN_PRICE, YISHU_SCAN_LIMIT, YISHU_SCAN_MINUTES } from './yishuhuanfu';
 
 export const FARM_DAILY_DEFAULTS = {
-    farm_illustrated: false,
+    farm_illustrated: true,
     farm_email_rewards: true,
     farm_free_gifts: true,
     farm_daily_share: true,
@@ -28,6 +28,7 @@ export const ACTIVITY_AUTOMATION_DEFAULTS = {
     yishu_auto_sell: true,
     yishu_claim_commission: true,
     yishu_plant: true,
+    yishu_plant_maturity_limit: true,
     yishu_harvest: true,
     yishu_use_unshared_price: false,
     yishu_sell_mode: '' as AutomationConfig['yishu_sell_mode'],

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStorage } from '@vueuse/core'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import CatalogPanel from '@/components/catalog/CatalogPanel.vue'
@@ -7,7 +8,7 @@ import CatalogSortButton from '@/components/catalog/CatalogSortButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useReconnectRefresh } from '@/composables/useReconnectRefresh'
+import { usePanelUnavailable, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useSortToggle } from '@/composables/useSortToggle'
 import { vLazySrc } from '@/directives/lazy-src'
 import { useToastStore } from '@/stores/toast'
@@ -16,9 +17,11 @@ import { useToastStore } from '@/stores/toast'
    指标数值全部来自后端 metrics（analytics 单一计算源），这里只做展示与提示文本拼接。 */
 
 const toast = useToastStore()
+const panelUnavailable = usePanelUnavailable()
 
 const loading = ref(false)
-const list = ref<any[]>([])
+const cachedList = useStorage<any[]>('seed_catalog_v1', [], undefined, { deep: false, writeDefaults: false })
+const list = computed(() => Array.isArray(cachedList.value) ? cachedList.value : [])
 const searchKeyword = ref('')
 const scopeFilter = ref('')
 const { imageErrors, mark } = useImageErrors()
@@ -301,21 +304,30 @@ function hideTip() {
 }
 
 // ============ 数据加载与校准 ============
+let loadRevision = 0
+
 async function load() {
+  const revision = ++loadRevision
   loading.value = true
   try {
-    const { data } = await api.get('/api/config/seeds')
-    if (data?.ok)
-      list.value = data.data || []
+    const { data } = await api.get('/api/config/seeds', {
+      headers: { 'x-account-id': false },
+      skipErrorToast: true,
+    } as any)
+    if (revision === loadRevision && data?.ok && Array.isArray(data.data) && data.data.length)
+      cachedList.value = data.data
   }
-  catch { /* ignore */ }
-  finally { loading.value = false }
+  catch { /* 网络中断时沿用上一次成功读取的公共目录。 */ }
+  finally {
+    if (revision === loadRevision)
+      loading.value = false
+  }
 }
 
 // 手动校准：先拉取在线账号商店目录（校准购买价），再刷新列表
 const manualRefreshing = ref(false)
 async function handleCalibrate() {
-  if (manualRefreshing.value)
+  if (manualRefreshing.value || panelUnavailable.value)
     return
   manualRefreshing.value = true
   try {
@@ -345,12 +357,16 @@ watch(totalPages, (pages) => {
 })
 
 onMounted(load)
+watch(panelUnavailable, (unavailable) => {
+  if (!unavailable)
+    void load()
+})
 // 重新上线时按一次刷新键（同步服务器数据）
 useReconnectRefresh(handleCalibrate)
 </script>
 
 <template>
-  <CatalogPanel v-model:page="currentPage" :loading="loading" :page-count="totalPages">
+  <CatalogPanel v-model:page="currentPage" :loading="loading && !list.length" :page-count="totalPages">
     <template #toolbar>
       <BaseInput v-model="searchKeyword" type="search" clearable placeholder="输入名称搜索" />
       <div class="catalog-tools">
@@ -368,7 +384,7 @@ useReconnectRefresh(handleCalibrate)
             label="同步服务器数据"
             title="用在线账号拉取种子商店目录校准购买价，并刷新列表"
             :loading="manualRefreshing"
-            :disabled="manualRefreshing"
+            :disabled="manualRefreshing || panelUnavailable"
             @click="handleCalibrate"
           />
         </div>
@@ -376,7 +392,7 @@ useReconnectRefresh(handleCalibrate)
     </template>
 
     <div v-if="filtered.length === 0" class="catalog-empty">
-      {{ searchKeyword ? '没有匹配的种子' : '暂无种子数据' }}
+      {{ !list.length && panelUnavailable ? '联网后可读取种子目录' : searchKeyword ? '没有匹配的种子' : '暂无种子数据' }}
     </div>
     <div v-else class="catalog-table-scroll overflow-x-auto">
       <table class="catalog-table seed-table w-full table-fixed whitespace-nowrap text-center text-sm">

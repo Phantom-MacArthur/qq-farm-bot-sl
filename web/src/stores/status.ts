@@ -339,7 +339,8 @@ export const useStatusStore = defineStore('status', () => {
     try {
       const { data } = await api.get('/api/daily-gifts', {
         headers: { 'x-account-id': accountId },
-      })
+        skipErrorToast: true,
+      } as any)
       if (sequence !== dailyGiftsSequence)
         return
       if (data.ok) {

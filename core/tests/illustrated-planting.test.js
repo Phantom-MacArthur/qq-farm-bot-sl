@@ -9,6 +9,7 @@ function harness({
     strategy = 'illustrated', stock = strategy === 'illustrated' ? [1] : [], rankedFallback = '',
     preferredSeed = strategy === 'preferred' ? 1 : 0, gold = 1000, confirmedGold = gold, purchaseError,
     shopSeeds = [1, 2, 3, 4], shopUnitCounts = {}, activityEnd = 0, eligibleActivityLands = [], automaticRedPotatoes = false,
+    limitRedPotatoMaturity = true,
 } = {}) {
     const calls = [];
     const lands = Array.from({ length: 6 }, (_, index) => ({ id: index + 1, unlocked: true }));
@@ -46,16 +47,18 @@ function harness({
             if (!anchors.length) return { planted: 0, plantedLandIds: [], occupiedLandIds: [], reservedLandIds: [], uncertain: false };
             calls.push({ kind: 'plant', id, count: anchors.length });
             anchors.forEach(anchor => { lands.find(land => land.id === anchor).plant = { id }; });
-            return { planted: anchors.length, plantedLandIds: anchors, occupiedLandIds: anchors, reservedLandIds: [], uncertain };
+            return { planted: anchors.length, plantedLandIds: anchors, occupiedLandIds: anchors, reservedLandIds: anchors, uncertain };
         },
     };
     const imports = {
         '../../config/gameConfig': config,
         '../../config/yishuhuanfu': { YISHU_SEED_ID: 20307, getYishuActivityEnd: () => activityEnd },
-        './yishuhuanfu-plan': { estimateYishuLand: land => ({ landId: land.id, eligible: eligibleActivityLands.includes(land.id) }) },
+        './yishuhuanfu-plan': { estimateYishuLand: (land, now, end, limitMaturityTime) => ({
+            landId: land.id, eligible: end > now && (limitMaturityTime === false || eligibleActivityLands.includes(land.id)),
+        }) },
         '../yishuhuanfu-history': { appendYishuHistory() {} },
         '../../models/store': {
-            getAutomation: () => ({ yishu_plant: automaticRedPotatoes }),
+            getAutomation: () => ({ yishu_plant: automaticRedPotatoes, yishu_plant_maturity_limit: limitRedPotatoMaturity }),
             getPlantingStrategy: () => strategy, getBagSeedFallbackStrategy: () => fallback,
             getRankedSeedFallbackStrategy: () => rankedFallback,
             getBagSeedPriority: () => [], getBagSeedLandTypes: () => ({}), getBagSeedMultiLandReservationEnabled: () => false,
@@ -275,6 +278,19 @@ test('a listed red potato seed is skipped when no land can meet the deadline', a
         shopSeeds: [1, 2, 20307], activityEnd: 200 });
     await h.run();
     assert.deepEqual(h.calls.map(({ kind, id, count }) => [kind, id, count]), [['buy', 1, 6], ['plant', 1, 6]]);
+});
+
+test('disabling the maturity limit allows red potato planting from activity stock, preferred stock and the shop', async () => {
+    const settings = { activityEnd: 200, limitRedPotatoMaturity: false };
+    const automatic = harness({ ...settings, strategy: 'max_exp', automaticRedPotatoes: true, stock: [20307] });
+    const preferred = { ...settings, strategy: 'preferred', preferredSeed: 20307, fallback: 'illustrated' };
+    const bag = harness({ ...preferred, stock: [20307] });
+    const shop = harness({ ...preferred, shopSeeds: [1, 2, 20307] });
+    for (const farm of [automatic, bag, shop]) await farm.run();
+    const planted = { kind: 'plant', id: 20307, count: 6 };
+    assert.deepEqual(automatic.calls, [planted]);
+    assert.deepEqual(bag.calls, [planted]);
+    assert.deepEqual(shop.calls, [{ kind: 'buy', id: 20307, count: 6 }, planted]);
 });
 
 test('confirmed sold-out preferred seeds fall through to the next strategy', async () => {

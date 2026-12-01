@@ -331,7 +331,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="settings-page page-stack">
+  <div class="settings-page page-stack" :class="{ 'panel-fill': activeSystemTab === 'update' }">
     <div class="settings-content panel-fill">
       <PageTabs :value="activeSystemTab" @update:value="setActiveSystemTab">
         <NTab v-for="tab in systemTabs" :key="tab.key" :name="tab.key">
@@ -342,12 +342,12 @@ onMounted(async () => {
         </NTab>
       </PageTabs>
 
-      <div class="settings-body panel-fill">
+      <SystemUpdatePanel v-if="activeSystemTab === 'update'" />
+
+      <div v-else class="settings-body panel-fill">
         <!-- 系统设置 -->
         <div class="space-y-4">
           <div class="system-settings-content flex flex-col gap-3">
-            <SystemUpdatePanel v-if="activeSystemTab === 'update'" />
-
             <section v-if="activeSystemTab === 'environment'" class="page-card-surface rounded-lg margin-shell"><span class="margin-content !m-3">
               <div class="panel-titlebar mb-4 justify-between margin-shell"><span class="margin-content">
                 <div class="ml-auto flex shrink-0 items-center gap-2">

@@ -95,6 +95,7 @@ export interface AutomationConfig {
   yishu_share?: boolean
   yishu_auto_sell?: boolean
   yishu_plant?: boolean
+  yishu_plant_maturity_limit?: boolean
   yishu_harvest?: boolean
   yishu_use_unshared_price?: boolean
   yishu_sell_mode?: string

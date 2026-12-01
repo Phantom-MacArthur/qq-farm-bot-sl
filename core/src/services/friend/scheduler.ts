@@ -2,6 +2,8 @@
  * 好友巡查调度 - 循环管理、每日重置、经验限制、自动接受好友、启动捣乱
  */
 
+import { getLastRewardCheckAt, recordRewardCheck, REWARD_CHECK_INTERVAL_MS } from '../daily-completion';
+
 const { CONFIG } = require('../../config/config');
 const crypto = require('node:crypto');
 const { getUserState, getGatewayLoad, networkEvents } = require('../../utils/network');
@@ -19,7 +21,6 @@ const {
     getAutoAcceptFriendMinLevel,
     getAutoAcceptRequireOwnLevel,
 } = require('../../models/store');
-const { sellAllFruits } = require('../warehouse');
 const {
     getAllFriends,
     acceptFriends,
@@ -55,6 +56,7 @@ let externalSchedulerMode: boolean = false;
 let friendLoopGeneration = 0;
 let lastResetDate: string = '';  // 上次重置日期 (YYYY-MM-DD)
 const friendScheduler: any = createScheduler('friend');
+const FRIEND_APPLICATION_CHECK_TASK = 'friend_check_applications';
 
 const operationLimits: Map<number, any> = new Map();
 
@@ -446,17 +448,6 @@ export async function checkFriends(options: CheckFriendsOptions = {}): Promise<b
             });
         }
 
-        // 偷菜后自动出售
-        if (totalActions.steal > 0) {
-            try {
-                await runExclusiveAutomationTask('friend_sell', () => (
-                    canContinue() ? sellAllFruits() : undefined
-                ), { detached: true });
-            } catch {
-                // ignore
-            }
-        }
-
         // 生成总结日志
         const summary: string[] = [];
         if (totalActions.steal > 0) summary.push(`偷${totalActions.steal}`);
@@ -505,7 +496,7 @@ export function startFriendCheckLoop(options: StartOptions = {}): void {
     // 注册操作限制更新回调，从农场检查中获取限制信息
     setOperationLimitsCallback(updateOperationLimits);
 
-    // 监听好友申请推送 (微信同玩)
+    // 推送只记录收到申请，是否处理由定时检查决定。
     networkEvents.on('friendApplicationReceived', onFriendApplicationReceived);
 
     if (!externalSchedulerMode) {
@@ -513,10 +504,7 @@ export function startFriendCheckLoop(options: StartOptions = {}): void {
         friendScheduler.setTimeoutTask('friend_check_loop', 5000, () => friendCheckLoop());
     }
 
-    // 启动时检查一次待处理的好友申请
-    friendScheduler.setTimeoutTask('friend_check_bootstrap_applications', 3000, () => (
-        runExclusiveAutomationTask('friend_applications_bootstrap', checkAndAcceptApplications).catch(() => null)
-    ));
+    scheduleFriendApplicationCheck();
 
     // 好友宠物每日同步（自带启动错峰与定时重试）
     petSyncRef().startFriendPetSyncTimer();
@@ -535,13 +523,39 @@ export function stopFriendCheckLoop(): void {
 }
 
 export function refreshFriendCheckLoop(delayMs: number = 200): void {
-    if (!friendLoopRunning || externalSchedulerMode) return;
+    if (!friendLoopRunning) return;
+    scheduleFriendApplicationCheck();
+    if (externalSchedulerMode) return;
     friendScheduler.setTimeoutTask('friend_check_loop', Math.max(0, delayMs), () => friendCheckLoop());
 }
 
 // ============ 自动同意好友申请 (微信同玩) ============
 
-let applicationQueue: Promise<void> = Promise.resolve();
+function scheduleFriendApplicationCheck(): void {
+    if (!friendLoopRunning || !isAutomationOn('friend_auto_accept') || friendScheduler.has(FRIEND_APPLICATION_CHECK_TASK)) return;
+
+    const now = Date.now();
+    const lastCheckAt = getLastRewardCheckAt('friend_applications');
+    if (!lastCheckAt) recordRewardCheck('friend_applications', now);
+    const delayMs = Math.max(0, (lastCheckAt || now) + REWARD_CHECK_INTERVAL_MS - now);
+    const generation = friendLoopGeneration;
+    const canCheck = () => (
+        friendLoopRunning && generation === friendLoopGeneration && isAutomationOn('friend_auto_accept')
+    );
+
+    friendScheduler.setTimeoutTask(FRIEND_APPLICATION_CHECK_TASK, delayMs, async () => {
+        try {
+            if (canCheck()) {
+                await runExclusiveAutomationTask(FRIEND_APPLICATION_CHECK_TASK, () => checkAndAcceptApplications(canCheck));
+            }
+        } finally {
+            if (generation === friendLoopGeneration) {
+                friendScheduler.clear(FRIEND_APPLICATION_CHECK_TASK);
+                scheduleFriendApplicationCheck();
+            }
+        }
+    });
+}
 
 function getApplicationFilterConfig(): any {
     return {
@@ -551,54 +565,42 @@ function getApplicationFilterConfig(): any {
     };
 }
 
-function enqueueApplications(applications: any[]): void {
-    applicationQueue = applicationQueue
-        .then(() => runExclusiveAutomationTask('friend_applications_push', () => processFriendApplications(applications)))
-        .catch((e: any) => {
-            logWarn('申请', `处理好友申请失败: ${e && e.message ? e.message : e}`);
-        });
-}
-
 /**
- * 处理服务器推送的好友申请
+ * 记录服务器推送的好友申请
  */
 export function onFriendApplicationReceived(applications: any[]): void {
     if (!Array.isArray(applications) || applications.length === 0) return;
     const names: string = applications.map((a: any) => a.name || '未命名好友').join(', ');
     log('申请', `收到 ${applications.length} 个好友申请: ${names}`);
-    enqueueApplications(applications);
 }
 
 /**
  * 检查并处理所有待处理的好友申请
  */
-async function checkAndAcceptApplications(): Promise<void> {
-    if (!isAutomationOn('friend_auto_accept')) return;
+async function checkAndAcceptApplications(canCheck: () => boolean): Promise<void> {
+    if (!canCheck()) return;
+    recordRewardCheck('friend_applications', Date.now());
     try {
         const reply: any = await getApplications();
-        const applications: any[] = reply.applications || [];
-        if (applications.length === 0) return;
+        const applications: unknown = reply?.applications;
+        if (!canCheck() || !Array.isArray(applications) || applications.length === 0) return;
 
         const names: string = applications.map((a: any) => a.name || '未命名好友').join(', ');
         log('申请', `发现 ${applications.length} 个待处理申请: ${names}`);
-        await processFriendApplications(applications);
+        await processFriendApplications(applications, canCheck);
     } catch {
         // 静默失败，可能是 QQ 平台不支持
     }
 }
 
-async function processFriendApplications(applications: any[]): Promise<void> {
-    if (!isAutomationOn('friend_auto_accept')) return;
-    const list: any[] = Array.isArray(applications) ? applications : [];
-    if (list.length === 0) return;
-
+async function processFriendApplications(applications: any[], canCheck: () => boolean): Promise<void> {
     const config = getApplicationFilterConfig();
     const accountId: string = process.env.FARM_ACCOUNT_ID || '';
     const blacklist: Set<number> = new Set(getFriendBlacklist(accountId));
     const toAccept: number[] = [];
     const toReject: Array<{ gid: number; name: string; reason: string }> = [];
 
-    for (const app of list) {
+    for (const app of applications) {
         const gid: number = toNum(app && app.gid);
         const name: string = (app && app.name) || '未命名好友';
         const level: number = toNum(app && app.level);
@@ -623,7 +625,7 @@ async function processFriendApplications(applications: any[]): Promise<void> {
     }
 
     await rejectFriendsWithRetry(toReject.map((item) => item.gid));
-    await acceptFriendsWithRetry(toAccept);
+    if (canCheck()) await acceptFriendsWithRetry(toAccept);
 }
 
 async function rejectFriendsWithRetry(gids: number[]): Promise<void> {

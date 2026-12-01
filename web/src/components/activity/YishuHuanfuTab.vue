@@ -2,7 +2,7 @@
 import type { YishuHuanfuActivityDto, YishuHuanfuCatalogEntryDto, YishuHuanfuFriendShopDto } from '@/stores/activity-center'
 import type { YishuHuanfuTabKey } from './center/yishu-huanfu-details'
 import type { yishuSellMode } from '@/utils/account-feature-modules'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { isYishuSaleTarget } from './center/yishu-huanfu-details'
 
 const props = defineProps<{
@@ -41,8 +41,17 @@ const comparedCount = computed(() => props.friendShops.filter(shop => !shop.quot
 const exchangeTarget = ref<YishuHuanfuCatalogEntryDto | null>(null)
 const exchangeQty = ref(1)
 const showShopForm = ref(false)
+const shopGidInput = ref<HTMLInputElement | null>(null)
 const shopGid = ref('')
 const shopKey = ref('')
+
+async function toggleShopForm() {
+  showShopForm.value = !showShopForm.value
+  if (showShopForm.value) {
+    await nextTick()
+    shopGidInput.value?.focus()
+  }
+}
 
 function addShop() {
   if (!/^[1-9]\d*$/.test(shopGid.value.trim()) || !shopKey.value.trim())
@@ -145,10 +154,17 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
                 :disabled="pendingShareKey || busy" @click="emit('share')">
                 {{ activity.daily.shared || activity.daily.sharedToday ? '补分享标识' : '分享铺子' }}
               </button>
-              <button v-if="activity?.active" type="button" class="yshf-button ghost compact"
-                :disabled="pendingShareKey" @click="showShopForm = !showShopForm">
-                {{ showShopForm ? '收起' : '添加铺子' }}
-              </button>
+              <form v-if="activity?.active || showShopForm" class="compare-shop-form" @submit.prevent="addShop">
+                <template v-if="showShopForm">
+                  <input ref="shopGidInput" v-model="shopGid" aria-label="铺主 GID" placeholder="铺主 GID" inputmode="numeric">
+                  <input v-model="shopKey" aria-label="分享标识" placeholder="当天分享链接或标识">
+                </template>
+                <button type="button" class="yshf-button ghost compact"
+                  :aria-expanded="showShopForm" :disabled="pendingShareKey" @click="toggleShopForm">
+                  {{ showShopForm ? '收起' : '添加铺子' }}
+                </button>
+                <button v-if="showShopForm" type="submit" class="yshf-button ghost compact" :disabled="pendingShareKey">保存</button>
+              </form>
               <button
                 v-if="quoteMode && quoteMode !== 'off'"
                 type="button"
@@ -162,11 +178,6 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
             </div>
           </div>
         </div>
-        <form v-if="showShopForm" class="margin-content compare-actions" @submit.prevent="addShop">
-          <input v-model="shopGid" aria-label="铺主 GID" placeholder="铺主 GID" inputmode="numeric">
-          <input v-model="shopKey" aria-label="分享标识" placeholder="当天分享链接或标识">
-          <button type="submit" class="yshf-button ghost compact" :disabled="pendingShareKey">保存</button>
-        </form>
         <p v-if="blockedShops?.length" class="margin-content">
           暂未查到 {{ blockedShops.map(shop => shop.name || shop.gid).join('、') }}
         </p>
@@ -184,17 +195,19 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
               <span v-else class="compare-quote">
                 <span class="compare-price">{{ formatNumber(shop.totalPrice) }}</span>（基础{{ formatNumber(shop.price) }}+加成{{ formatNumber(shop.bonus) }}），{{ shop.own ? '不限量' : `还可收 ${formatNumber(shop.canSell === false ? 0 : shop.quota)}` }}
               </span>
-              <button
-                type="button"
-                class="catalog-buy"
-                :aria-label="`出售给${shop.name || shop.gid}`"
-                :disabled="busy || !canSell || !isYishuSaleTarget(shop)"
-                @click="emit('sell', shop)"
-              >
-                出售
-              </button>
-              <button v-if="!shop.own" type="button" class="catalog-buy"
-                :disabled="pendingShareKey" @click="removeShop(shop)">移出</button>
+              <div class="compare-row-actions">
+                <button
+                  type="button"
+                  class="catalog-buy"
+                  :aria-label="`出售给${shop.name || shop.gid}`"
+                  :disabled="busy || !canSell || !isYishuSaleTarget(shop)"
+                  @click="emit('sell', shop)"
+                >
+                  出售
+                </button>
+                <button v-if="!shop.own" type="button" class="catalog-buy"
+                  :disabled="pendingShareKey" @click="removeShop(shop)">移出</button>
+              </div>
             </div>
           </li>
         </ol>
@@ -343,6 +356,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 
 .compare-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -359,10 +373,32 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 
 .compare-actions {
   display: flex;
-  flex: none;
+  min-width: 0;
+  max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
+  margin-inline-start: auto;
   gap: 6px;
+}
+
+.compare-shop-form {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.compare-shop-form input {
+  width: 22ch;
+  min-width: 0;
+}
+
+.compare-shop-form input[inputmode='numeric'] {
+  width: 12ch;
+}
+
+.compare-shop-form button {
+  flex: none;
 }
 
 .panel-list > .catalog-row,
@@ -436,9 +472,15 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 }
 
 .panel-list > .compare-row {
-  grid-template-columns: 3ch minmax(0, 1fr) minmax(180px, auto) 52px;
+  grid-template-columns: 3ch minmax(0, 1fr) minmax(180px, auto) auto;
   --inset-top: 4px;
   --inset-bottom: 4px;
+}
+
+.compare-row-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(52px, max-content));
+  gap: 6px;
 }
 
 .compare-name {
@@ -480,14 +522,14 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
   }
 
   .panel-list > .compare-row {
-    grid-template-columns: 3ch minmax(0, 1fr) 52px;
+    grid-template-columns: 3ch minmax(0, 1fr) auto;
   }
 
   .compare-quote {
     grid-column: 2;
   }
 
-  .compare-row .catalog-buy {
+  .compare-row-actions {
     grid-column: 3;
     grid-row: 1 / 3;
   }

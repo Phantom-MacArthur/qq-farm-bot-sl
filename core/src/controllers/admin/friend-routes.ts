@@ -13,8 +13,6 @@ const { normalizeKnownFriendGidSyncCooldownSec, normalizeFriendsListCacheTtlSec,
 const {
     getAccId,
     handleApiError,
-    isGatewayProtocolError,
-    isSoftRuntimeError,
     buildKnownFriendGidSettings,
 } = require('./middleware');
 
@@ -163,9 +161,9 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
                 return res.status(400).json({ ok: false, error: '无效的好友 GID' });
             }
             const data = await ctx.provider.delFriend(id, gid);
-            if (store.addFriendToBlacklist) {
-                store.addFriendToBlacklist(id, gid);
-            }
+            const { name, avatarUrl } = req.body || {};
+            const gids: number[] = store.getFriendBlacklist(id);
+            store.setFriendBlacklist(id, gids.includes(gid) ? gids : [...gids, gid], { gid, name, avatarUrl });
             if (store.getKnownFriendGids && store.setKnownFriendGids) {
                 const current = store.getKnownFriendGids(id) || [];
                 const next = current.filter((item: any) => Number(item) !== gid);
@@ -182,103 +180,55 @@ function mountFriendRoutes(app: Application, ctx: AdminContext): void {
         }
     });
 
+    async function readFriendBlacklist(id: string) {
+        const entries: Array<{ gid: number; name: string; avatarUrl: string }> = store.getFriendBlacklistEntries(id, 'friendBlacklist');
+        if (entries.every(item => item.name)) return entries;
+        let friendsList: any[] = [];
+        try {
+            if (ctx.provider && typeof ctx.provider.getFriends === 'function') {
+                const friends = await ctx.provider.getFriends(id);
+                if (Array.isArray(friends)) friendsList = friends;
+            }
+        } catch {
+            return entries;
+        }
+        const friendMap = new Map(friendsList.map(friend => [Number(friend?.gid), friend]));
+        return entries.map(entry => {
+            const friend = friendMap.get(entry.gid);
+            const name = String(friend?.name || '').trim();
+            return {
+                gid: entry.gid,
+                name: entry.name || (name === '未命名好友' ? '' : name) || String(friend?.remark || '').trim(),
+                avatarUrl: entry.avatarUrl || friend?.avatarUrl || friend?.avatar_url || '',
+            };
+        });
+    }
+
     // API: 黑名单
     app.get('/api/friend-blacklist', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
         if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
-
-        const gids = store.getFriendBlacklist ? store.getFriendBlacklist(id) : [];
-
-        // 尝试获取好友列表以附加昵称和头像
-        let friendsList: any[] = [];
-        try {
-            if (ctx.provider && typeof ctx.provider.getFriends === 'function') {
-                friendsList = await ctx.provider.getFriends(id) || [];
-            }
-        } catch (error: any) {
-            if (isGatewayProtocolError(error) || isSoftRuntimeError(error)) return handleApiError(res, error);
-            // 非协议错误不影响黑名单本地数据展示
-        }
-
-        // 构建好友信息映射
-        const friendMap = new Map<number, { name: string; avatarUrl: string }>();
-        for (const f of friendsList) {
-            const gid = Number(f && f.gid);
-            if (gid > 0) {
-                friendMap.set(gid, {
-                    name: f.name || f.remark || '',
-                    avatarUrl: f.avatarUrl || f.avatar_url || '',
-                });
-            }
-        }
-
-        // 构建带好友信息的黑名单
-        const list = gids.map((gid: any) => {
-            const info = friendMap.get(Number(gid)) || { name: '', avatarUrl: '' };
-            return {
-                gid: Number(gid),
-                name: info.name || '',
-                avatarUrl: info.avatarUrl || '',
-            };
-        });
-
-        res.json({ ok: true, data: list });
+        res.json({ ok: true, data: await readFriendBlacklist(id) });
     });
 
     app.post('/api/friend-blacklist/toggle', async (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
         if (!id) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
 
-        const gid = Number((req.body || {}).gid);
+        const { gid: inputGid, name, avatarUrl } = req.body || {};
+        const gid = Number(inputGid);
         if (!gid) return res.status(400).json({ ok: false, error: 'Missing gid' });
-        const current = store.getFriendBlacklist ? store.getFriendBlacklist(id) : [];
-        let next: number[];
-        if (current.includes(gid)) {
-            next = current.filter((g: number) => g !== gid);
-        } else {
-            next = [...current, gid];
-        }
-        const savedGids = store.setFriendBlacklist ? store.setFriendBlacklist(id, next) : next;
+        const current: number[] = store.getFriendBlacklist(id);
+        const removing = current.includes(gid);
+        const next = removing ? current.filter(g => g !== gid) : [...current, gid];
+        store.setFriendBlacklist(id, next, removing ? undefined : { gid, name, avatarUrl });
 
         // 同步配置到 worker 进程
         if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
             ctx.provider.broadcastConfig(id);
         }
 
-        // 尝试获取好友列表以附加昵称和头像
-        let friendsList: any[] = [];
-        try {
-            if (ctx.provider && typeof ctx.provider.getFriends === 'function') {
-                friendsList = await ctx.provider.getFriends(id) || [];
-            }
-        } catch (error: any) {
-            if (isGatewayProtocolError(error) || isSoftRuntimeError(error)) return handleApiError(res, error);
-            // 非协议错误不影响黑名单本地数据展示
-        }
-
-        // 构建好友信息映射
-        const friendMap = new Map<number, { name: string; avatarUrl: string }>();
-        for (const f of friendsList) {
-            const fGid = Number(f && f.gid);
-            if (fGid > 0) {
-                friendMap.set(fGid, {
-                    name: f.name || f.remark || '',
-                    avatarUrl: f.avatarUrl || f.avatar_url || '',
-                });
-            }
-        }
-
-        // 构建带好友信息的黑名单
-        const saved = savedGids.map((g: any) => {
-            const info = friendMap.get(Number(g)) || { name: '', avatarUrl: '' };
-            return {
-                gid: Number(g),
-                name: info.name || '',
-                avatarUrl: info.avatarUrl || '',
-            };
-        });
-
-        res.json({ ok: true, data: saved });
+        res.json({ ok: true, data: await readFriendBlacklist(id) });
     });
 
     // ============ 好友GID管理 API ============

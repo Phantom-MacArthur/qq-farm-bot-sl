@@ -3,20 +3,13 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const notification_types_1 = require("../config/notification-types");
 function createReloginReminderService(options) {
     const { store, sendNotification, log } = options;
-    // 按渠道从 channelCredentials 解析 token / wxPusherUid；
-    // 若分渠道凭据暂缺，兼容回退到旧版顶层 token / wxPusherUid 字段。
     function resolvePushChannel(cfg) {
         if (!cfg)
             return { ok: false, reason: '未找到账号推送通知配置' };
         const channel = String(cfg.channel || '').trim().toLowerCase();
         if (!channel)
             return { ok: false, reason: '账号推送通知配置不完整' };
-        const credentials = (cfg.channelCredentials && typeof cfg.channelCredentials === 'object')
-            ? cfg.channelCredentials
-            : {};
-        const entry = credentials[channel] || {};
-        const token = String(entry.token || cfg.token || '').trim();
-        const wxPusherUid = String(entry.wxPusherUid || cfg.wxPusherUid || '').trim();
+        const { token, wxPusherUid } = (0, notification_types_1.getOfflinePushCredentials)(cfg, channel);
         const endpoint = String(cfg.endpoint || '').trim();
         const secret = String(cfg.secret || '').trim();
         if (channel === 'webhook' && !endpoint)
@@ -71,7 +64,9 @@ function createReloginReminderService(options) {
                 title,
                 content,
             };
-            const result = await sendNotification(basePayload);
+            const result = await sendNotification(basePayload, () => String(store.getOfflineReminder?.(accountId)?.channel || '').trim().toLowerCase() === channelCfg.channel);
+            if (result?.code === 'channel_changed')
+                return;
             if (result?.ok) {
                 log('系统', `${logLabel}发送成功: ${accountName || accountId || title}`);
             }

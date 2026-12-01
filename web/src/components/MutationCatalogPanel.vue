@@ -1,24 +1,36 @@
 <script setup lang="ts">
-import { NButton } from 'naive-ui/es/button'
-import { computed, onMounted, ref } from 'vue'
-import api, { getApiErrorMessage } from '@/api'
+import { computed, ref, watch } from 'vue'
+import { useImageErrors } from '@/components/catalog/catalogShared'
+import bundledMutations from '@/components/catalog/default-mutations.json'
 import CollectionRulesPopover from '@/components/CollectionRulesPopover.vue'
 import BookToolbar from '@/components/illustrated/BookToolbar.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useReconnectRefresh } from '@/composables/useReconnectRefresh'
+import { usePublicCatalog } from '@/composables/usePublicCatalog'
 import { vLazySrc } from '@/directives/lazy-src'
 
 interface Mutation { id: number, name: string, image: string, effect: string, description: string, probabilities: Array<{ rarity: number | null, percent: number }> }
-interface Series { id: number, name: string, rarity?: number, rarityName: string, description: string, mutationRules: Array<{ name: string, probability: number, guarantee: number }>, items: Array<{ id: number, name: string, image: string }> }
+interface Series { id: number, name: string, rarityName: string, description: string | null, mutationRules: Array<{ name: string, probability: number, guarantee: number }>, items: Array<{ id: number, name: string, image: string }> }
+interface MutationCatalog { normal: Mutation[], decoration: Mutation[], collections: Series[] }
+
+function isMutationCatalog(value: unknown): value is MutationCatalog {
+  const catalog = value as Partial<MutationCatalog> | null
+  return !!catalog && Array.isArray(catalog.normal) && Array.isArray(catalog.decoration)
+    && Array.isArray(catalog.collections) && (catalog.normal.length + catalog.decoration.length + catalog.collections.length > 0)
+}
 
 const tab = ref('normal')
 const query = ref('')
 const seriesId = ref(0)
-const catalog = ref<{ normal: Mutation[], decoration: Mutation[], collections: Series[] } | null>(null)
-const loading = ref(false)
-const error = ref('')
+const { catalog, load, loading, unavailable } = usePublicCatalog<MutationCatalog>(
+  '/api/illustrated/mutations', bundledMutations, isMutationCatalog,
+)
+const { imageErrors, mark } = useImageErrors()
+watch(unavailable, (offline) => {
+  if (!offline)
+    imageErrors.value = {}
+})
 const rarityNames = ['', '普通', '稀有', '珍品', '天工']
 
 const tabs = computed(() => [
@@ -40,42 +52,15 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
     .filter(item => !keyword.value || `${item.name} ${entry.name}`.includes(keyword.value))
     .map(item => ({ item, series: entry }))))
 
-async function load() {
-  loading.value = true
-  error.value = ''
-  try {
-    const response = await api.get('/api/illustrated/mutations', { skipErrorToast: true } as any)
-    if (!response.data?.ok)
-      throw new Error(response.data?.error || '变异宝典读取失败')
-    catalog.value = response.data.data
-  }
-  catch (cause) {
-    error.value = getApiErrorMessage(cause, '变异宝典读取失败')
-  }
-  finally {
-    loading.value = false
-  }
-}
-onMounted(load)
-// 重新上线时按一次刷新键
-useReconnectRefresh(load)
 </script>
 
 <template>
   <div class="book-page panel-fill">
-    <EmptyState v-if="error" title="变异宝典读取失败" :description="error" tone="error" icon="i-carbon-warning-alt">
-      <NButton secondary @click="load">
-        重新读取
-      </NButton>
-    </EmptyState>
-    <div v-else-if="loading && !catalog" class="book-loading" role="status" aria-label="正在读取变异宝典">
-      <span class="i-svg-spinners-90-ring-with-bg" />
-    </div>
     <!-- 标题栏与列表合成一张卡片：列表放进 #body，用全宽分割线与标题栏隔开。 -->
-    <BookToolbar v-else-if="catalog" v-model:filter="tab" v-model:query="query" class="mutation-book" :filters="tabs" label="变异宝典分类" placeholder="输入名称/效果搜索">
+    <BookToolbar v-model:filter="tab" v-model:query="query" class="mutation-book" :filters="tabs" label="变异宝典分类" placeholder="输入名称/效果搜索">
       <BaseSelect v-if="tab === 'collections'" v-model="seriesId" :options="seriesOptions" fit-width aria-label="藏品系列" />
       <template #actions>
-        <RefreshButton :loading="loading" :disabled="loading" @click="load" />
+        <RefreshButton :loading="loading" :disabled="loading || unavailable" @click="load" />
       </template>
 
       <!-- 列表而非卡片网格：条目字段固定，按列对齐后不会因缺少概率行而留白。 -->
@@ -83,7 +68,10 @@ useReconnectRefresh(load)
         <template v-if="tab !== 'collections'">
           <ul v-if="effects.length" class="mutation-list">
             <li v-for="effect in effects" :key="effect.id" class="mutation-row">
-              <span class="mutation-row__well"><img v-if="effect.image" v-lazy-src="effect.image" alt="" loading="lazy" decoding="async"></span>
+              <span class="mutation-row__well" aria-hidden="true">
+                <img v-if="effect.image && !imageErrors[effect.id]" v-lazy-src="effect.image" alt="" loading="lazy" decoding="async" @error="mark(effect.id)">
+                <span v-else class="i-carbon-gem text-xl text-[var(--ui-muted)]" />
+              </span>
               <div class="mutation-row__main">
                 <h3>{{ effect.name }}</h3>
                 <p>{{ effect.description || '—' }}</p>
@@ -105,14 +93,17 @@ useReconnectRefresh(load)
         <template v-else>
           <ul v-if="collectionRows.length" class="mutation-list">
             <li v-for="row in collectionRows" :key="row.item.id" class="mutation-row mutation-row--collection">
-              <span class="mutation-row__well"><img v-if="row.item.image" v-lazy-src="row.item.image" alt="" loading="lazy" decoding="async"></span>
+              <span class="mutation-row__well" aria-hidden="true">
+                <img v-if="row.item.image && !imageErrors[row.item.id]" v-lazy-src="row.item.image" alt="" loading="lazy" decoding="async" @error="mark(row.item.id)">
+                <span v-else class="i-carbon-trophy text-xl text-[var(--ui-muted)]" />
+              </span>
               <div class="mutation-row__main">
                 <h3 class="mutation-row__title">
                   {{ row.item.name }}
                   <CollectionRulesPopover :title="row.item.name" :rules="row.series.mutationRules" />
                 </h3>
               </div>
-              <p class="mutation-row__note" :title="row.series.description">
+              <p class="mutation-row__note" :title="row.series.description || undefined">
                 {{ row.series.description || '—' }}
               </p>
               <span class="mutation-row__effect" :title="`${row.series.rarityName} · ${row.series.name}`">{{ row.series.rarityName }} · {{ row.series.name }}</span>
@@ -132,14 +123,6 @@ useReconnectRefresh(load)
   flex-direction: column;
   gap: 16px;
   padding-bottom: 16px;
-}
-
-.book-loading {
-  display: grid;
-  min-height: 240px;
-  place-items: center;
-  color: var(--ui-primary);
-  font-size: var(--ui-font-size-large-15);
 }
 
 /* 列表行自带内边距，行间分割线要贴卡片左右边缘，去掉 #body 的默认留白 */
