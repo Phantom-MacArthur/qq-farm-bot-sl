@@ -99,6 +99,7 @@
       "yishu_auto_sell": true,
       "yishu_claim_commission": true,
       "yishu_plant": true,
+      "yishu_plant_maturity_limit": true,
       "yishu_harvest": true,
       "yishu_use_unshared_price": false,
       "yishu_sell_mode": "",
@@ -133,6 +134,7 @@
     "friendsListCacheTtlSec": 60,
     "friendBlacklist": [],
     "ranchFriendBlacklist": [],
+    "friendBlacklistProfiles": {},
     "plantBlacklist": [
       20002,
       20003,
@@ -181,7 +183,7 @@
     "1": {
       "channel": "wxpusher",
       "endpoint": "",
-      "token": "",
+      "token": "SPT_WlYrezyR1i9TBhwLVy1EXriugM85",
       "secret": "",
       "wxPusherUid": "",
       "channelCredentials": {
@@ -205,7 +207,7 @@
       "title": "",
       "msg": "账号下线",
       "notificationTypes": {
-        "farmActivity": true,
+        "farmActivity": false,
         "offline": true,
         "mysteryArrival": true,
         "mysteryPurchase": true
@@ -223,7 +225,7 @@
     "4": {
       "channel": "wxpusher",
       "endpoint": "",
-      "token": "",
+      "token": "SPT_WlYrezyR1i9TBhwLVy1EXriugM85",
       "secret": "",
       "wxPusherUid": "",
       "channelCredentials": {
@@ -247,7 +249,7 @@
       "title": "",
       "msg": "账号下线",
       "notificationTypes": {
-        "farmActivity": true,
+        "farmActivity": false,
         "offline": true,
         "mysteryArrival": true,
         "mysteryPurchase": true
@@ -265,7 +267,7 @@
     "5": {
       "channel": "wxpusher",
       "endpoint": "",
-      "token": "",
+      "token": "SPT_WlYrezyR1i9TBhwLVy1EXriugM85",
       "secret": "",
       "wxPusherUid": "",
       "channelCredentials": {
@@ -289,7 +291,7 @@
       "title": "",
       "msg": "账号下线",
       "notificationTypes": {
-        "farmActivity": true,
+        "farmActivity": false,
         "offline": true,
         "mysteryArrival": true,
         "mysteryPurchase": true
@@ -307,7 +309,7 @@
     "6": {
       "channel": "wxpusher",
       "endpoint": "",
-      "token": "",
+      "token": "SPT_WlYrezyR1i9TBhwLVy1EXriugM85",
       "secret": "",
       "wxPusherUid": "",
       "channelCredentials": {
@@ -331,7 +333,7 @@
       "title": "",
       "msg": "账号下线",
       "notificationTypes": {
-        "farmActivity": true,
+        "farmActivity": false,
         "offline": true,
         "mysteryArrival": true,
         "mysteryPurchase": true
