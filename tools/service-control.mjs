@@ -63,12 +63,15 @@ if (!fs.existsSync(contractEntry)) {
         if (fs.existsSync(installed)) contractEntry = installed;
     }
 }
-if (['start', 'update'].includes(process.argv[2]) && !fs.existsSync(contractEntry)) {
+if (['start', 'update', 'rollback'].includes(process.argv[2]) && !fs.existsSync(contractEntry)) {
     try {
         await buildComponents(['contract'], '准备基础组件');
     } catch (err) {
         exitWithError(err);
     }
+}
+if (!fs.existsSync(contractEntry)) {
+    exitWithError(new Error('找不到已构建的会话组件。首次部署请运行 start.sh，或用 pnpm build:contract 构建会话组件。'));
 }
 const contract = require(contractEntry);
 const {

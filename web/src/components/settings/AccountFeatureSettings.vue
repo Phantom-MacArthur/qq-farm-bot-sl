@@ -600,6 +600,19 @@ async function saveRanchCubs() {
                 <p v-if="auto.mystery_shop_auto_buy && mysteryShopCurrency === 'diamond'" class="settings-note">
                   钻石属于付费货币，自动购买可能消耗充值余额。
                 </p>
+                <BaseSwitch v-model="auto.rare_shop_auto_refresh" label="稀有商店自动刷新并购买" />
+                <div v-if="auto.rare_shop_auto_refresh" class="space-y-2">
+                  <div class="flex flex-wrap gap-x-5 gap-y-2">
+                    <BaseSwitch v-model="auto.rare_shop_allow_gold" label="使用金币" />
+                    <BaseSwitch v-model="auto.rare_shop_allow_diamond" label="使用钻石" />
+                    <BaseSwitch v-model="auto.rare_shop_only_missing_illustrated" label="只购买未解锁图鉴的种子" />
+                    <BaseSwitch v-model="auto.rare_shop_purchase_notify" label="发送购买通知" />
+                  </div>
+                  <div class="grid grid-cols-2 gap-2">
+                    <BaseInput v-model="auto.rare_shop_execute_time" label="执行时间" type="time" />
+                    <BaseInput v-model.number="auto.rare_shop_stagger_minutes" label="错峰分钟数" type="number" min="0" max="59" />
+                  </div>
+                </div>
               </section>
 
               <section class="settings-group space-y-2">

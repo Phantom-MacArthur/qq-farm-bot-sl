@@ -5,6 +5,7 @@ export interface NotificationTypes {
     mysteryArrival: boolean;
     mysteryPurchase: boolean;
     farmActivity: boolean;
+    rareShopPurchase: boolean;
 }
 
 export type MysteryNotificationMessages = Record<'mysteryArrival' | 'mysteryPurchase', string>;
@@ -34,6 +35,7 @@ export function normalizeNotificationTypes(input?: Partial<NotificationTypes>): 
         offline: input?.offline !== false,
         mysteryArrival: input?.mysteryArrival !== false,
         mysteryPurchase: input?.mysteryPurchase !== false,
+        rareShopPurchase: input?.rareShopPurchase === true,
         farmActivity: input?.farmActivity === true,
     };
 }

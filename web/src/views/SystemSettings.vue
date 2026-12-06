@@ -5,6 +5,7 @@ import { computed, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import PageTabs from '@/components/PageTabs.vue'
 import AutoCodeRefreshCard from '@/components/settings/AutoCodeRefreshCard.vue'
+import GameResourceSyncPanel from '@/components/settings/GameResourceSyncPanel.vue'
 import SystemUpdatePanel from '@/components/settings/SystemUpdatePanel.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
@@ -26,12 +27,12 @@ function showAlert(message: string, type: 'primary' | 'danger' = 'primary') {
   toast.success(message)
 }
 
-type SystemTab = 'refresh' | 'login' | 'environment' | 'update'
-const activeSystemTab = ref<SystemTab>('refresh')
+type SystemTab = 'login' | 'environment' | 'resources' | 'update'
+const activeSystemTab = ref<SystemTab>('login')
 const systemTabs = [
-  { key: 'refresh', label: '定时刷新', icon: 'i-carbon-time' },
   { key: 'login', label: '登录设置', icon: 'i-carbon-login' },
   { key: 'environment', label: '运行环境', icon: 'i-carbon-settings-adjust' },
+  { key: 'resources', label: '资源同步', icon: 'i-carbon-cloud-download' },
   { key: 'update', label: '版本更新', icon: 'i-carbon-upgrade' },
 ] as const
 function setActiveSystemTab(value: string) {
@@ -440,16 +441,17 @@ onMounted(async () => {
               </div>
             </span></section>
 
-            <AutoCodeRefreshCard
-              v-if="activeSystemTab === 'refresh'"
-              v-model:config="localAutoCodeRefresh"
-              class="system-settings-form"
-              :loading="settingStore.autoCodeRefreshLoading"
-              :saving="autoCodeRefreshSaving"
-              @save="saveAutoCodeRefreshSettings"
-            />
+            <section v-if="activeSystemTab === 'resources'" class="page-card-surface rounded-lg p-4" aria-label="资源同步">
+              <GameResourceSyncPanel />
+            </section>
 
             <div v-if="activeSystemTab === 'login'" class="system-settings-form min-w-0 flex flex-col gap-3">
+              <AutoCodeRefreshCard
+                v-model:config="localAutoCodeRefresh"
+                :loading="settingStore.autoCodeRefreshLoading"
+                :saving="autoCodeRefreshSaving"
+                @save="saveAutoCodeRefreshSettings"
+              />
               <section class="page-card-surface rounded-lg margin-shell"><span class="margin-content !m-3">
                 <div class="panel-titlebar mb-4 justify-between margin-shell"><span class="margin-content">
                   <div class="ml-auto flex shrink-0 items-center gap-2">

@@ -9,9 +9,4 @@ command -v node >/dev/null 2>&1 || {
     exit 1
 }
 
-if [[ ! -f "$SCRIPT_DIR/packages/session-contract/dist/index.js" ]]; then
-    echo "rollback.sh: packages/session-contract/dist/index.js not built." >&2
-    exit 1
-fi
-
 exec node "$SCRIPT_DIR/tools/service-control.mjs" rollback "$@"

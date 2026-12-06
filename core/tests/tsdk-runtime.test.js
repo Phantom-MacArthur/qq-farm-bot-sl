@@ -18,7 +18,7 @@ const {
 
 // SHA-256 of the complete deterministic output for the synthetic QQ host fixture.
 // Refresh this pinned baseline when the bundled WASM or expected host inputs change.
-const EXPECTED_QQ_CREDENTIAL_SHA256 = '193f7ff47acfbd3061bd07b90d0bbafbc7afefa262cf508ab83d0b6963efd4f9';
+const EXPECTED_QQ_CREDENTIAL_SHA256 = '1714137260789d558e38d15477880af20eb4bf2b6554fd430fcbdc5edc8eea3d';
 
 test('TSDK selects the mini-program host profile by account platform', () => {
     assert.deepEqual(resolveTsdkHostProfile('qq'), {
@@ -50,8 +50,8 @@ test('bundled TSDK matches the audited official QQ build', () => {
     const wasmPath = path.join(__dirname, '..', 'src', 'utils', 'tsdk.wasm');
     const hash = crypto.createHash('sha256').update(fs.readFileSync(wasmPath)).digest('hex');
 
-    assert.equal(TSDK_VERSION, 'v3.9.0.1796041765');
-    assert.equal(TSDK_SHA256, 'a7bedecd9690d9e4b83a990976d462dd3be3e7312729ba7987942106c69527eb');
+    assert.equal(TSDK_VERSION, 'v3.9.0.1796373278');
+    assert.equal(TSDK_SHA256, '424e69f4da52ac7203881a8a39dbad0fa94025bbfe427da27690bba11256c973');
     assert.equal(hash, TSDK_SHA256);
 });
 
@@ -93,8 +93,8 @@ test('QQ host inputs reproduce the pinned synthetic baseline for the bundled bui
 
 test('WeChat loads its audited WASM and reports unsupported host calls without user data', async () => {
     const build = TSDK_BUILDS.wx;
-    assert.equal(build.version, 'v3.9.0.1796041765');
-    assert.equal(build.sha256, 'a7bedecd9690d9e4b83a990976d462dd3be3e7312729ba7987942106c69527eb');
+    assert.equal(build.version, 'v3.9.0.1796372452');
+    assert.equal(build.sha256, '90bc7cad94e5e59c576d2eef0efeb582824ab696002c96f7f42164ddb2df7e64');
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(__dirname, '../src/utils', build.file))).digest('hex'), build.sha256);
     const originalGet = https.get;
     const originalRequest = https.request;

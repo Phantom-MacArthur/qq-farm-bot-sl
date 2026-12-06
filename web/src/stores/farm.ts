@@ -383,6 +383,45 @@ export const useFarmStore = defineStore('farm', () => {
     })
   }
 
+  /**
+   * 在自己农场放置农场级道具（烟花桶 / 小兔子 / 发疯大葱），不需要选地块。
+   */
+  async function useFarmPlacementItem(accountId: string, itemId: string) {
+    if (!accountId || !itemId)
+      return false
+    if (interactionUsePending.value)
+      return false
+    interactionUsePending.value = true
+    interactionUseError.value = ''
+    try {
+      const res = await api.post('/api/farm/interaction-items/use-farm', {
+        itemId,
+        autoRetryAfterClean: false,
+      }, {
+        headers: { 'x-account-id': accountId },
+        skipErrorToast: true,
+      } as any)
+      if (!res.data?.ok) {
+        interactionUseError.value = getApiErrorMessage(res.data, '道具放置失败')
+        return false
+      }
+      const result = res.data.data as FriendInteractionBatchDto
+      if (Array.isArray(result?.items))
+        interactionItems.value = result.items
+      // 放置或清理都会改变农场上的社交道具，刷新一次土地与事件快照。
+      if (Number(result?.successCount) > 0 || (result?.cleanedItemIds?.length ?? 0) > 0)
+        void fetchLands(accountId)
+      return result
+    }
+    catch (cause: any) {
+      interactionUseError.value = getApiErrorMessage(cause, '道具放置失败')
+      return false
+    }
+    finally {
+      interactionUsePending.value = false
+    }
+  }
+
   async function fetchSeeds(accountId: string) {
     const version = ++farmSeedRequestVersion
     if (!ownsFarmAccount(accountId) || pendingFarmAccounts.value.includes(accountId))
@@ -530,6 +569,7 @@ export const useFarmStore = defineStore('farm', () => {
     operate,
     fetchInteractionItems,
     useInteractionItemBatch,
+    useFarmPlacementItem,
     getInteractionUsedLandIds,
     clearFarmInteractionState,
     fertilizeLand,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ActivityDirectoryItemDto } from '@/stores/activity-center'
+import { NModal } from 'naive-ui/es/modal'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
@@ -7,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import { activityHasGameplay } from '@/components/activity/gameplays'
 import PageTabs from '@/components/PageTabs.vue'
+import GiftCodeRedeemCard from '@/components/settings/GiftCodeRedeemCard.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import { useReconnectRefresh } from '@/composables/useReconnectRefresh'
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   open: [activity: ActivityDirectoryItemDto]
 }>()
 const VIEW_TABS: ActivityViewTab[] = ['active', 'past']
+const giftCodeOpen = ref(false)
 const route = useRoute()
 const router = useRouter()
 const currentTab = computed<ActivityViewTab>({
@@ -318,13 +321,14 @@ const editionCounts = computed(() => {
 })
 /** 进行中页签的卡片：限时活动在前，常驻条目紧随其后。 */
 const activeCards = computed(() => [...currentActivities.value, ...standingActivities.value])
+const showGiftCode = computed(() => props.space === 'farm' && currentTab.value === 'active')
 /** 标题栏计数：按当前页签切换口径，「进行中」统计页签内的活动数，「往期活动」统计已结束数。 */
 const activitySummary = computed(() => {
-  if (!catalogAvailable.value && !hasActivities.value)
+  if (!catalogAvailable.value && !hasActivities.value && !showGiftCode.value)
     return '活动目录'
   return currentTab.value === 'past'
     ? `已结束的活动：${pastActivities.value.length}`
-    : `进行中的活动：${activeCards.value.length}`
+    : `进行中的活动：${activeCards.value.length + Number(showGiftCode.value)}`
 })
 function activityDisplayName(activity: ActivityDirectoryItemDto) {
   return activity.gameplayKey === 'pet' ? '萌宠日记' : activity.name
@@ -412,10 +416,10 @@ useReconnectRefresh(() => load(true))
           刷新活动
         </button>
       </div>
-      <p v-else-if="currentTab === 'active' ? !activeCards.length : !pastActivities.length" class="m-3 text-center text-[var(--ui-muted)]">
+      <p v-else-if="currentTab === 'active' ? !activeCards.length && !showGiftCode : !pastActivities.length" class="m-3 text-center text-[var(--ui-muted)]">
         {{ currentTab === 'active' ? '当前没有进行中的活动' : '当前没有往期活动' }}
       </p>
-      <div v-else class="picker-sections">
+      <div v-if="showGiftCode || (currentTab === 'active' ? activeCards.length : pastActivities.length)" class="picker-sections">
         <!-- 进行中：限时活动与常驻条目统一用卡片；常驻用橙黄描边区分。 -->
         <section v-if="currentTab === 'active'" class="picker-section" aria-label="进行中活动">
           <div class="picker-list">
@@ -450,6 +454,24 @@ useReconnectRefresh(() => load(true))
                 </span>
               </span>
             </button>
+            <button
+              v-if="showGiftCode"
+              type="button"
+              class="activity-entry activity-entry--active activity-entry--supported activity-entry--standing"
+              @click="giftCodeOpen = true"
+            >
+              <span class="activity-entry__topline">
+                <span class="activity-entry__ident">
+                  <span class="activity-entry__icon"><span class="i-carbon-gift" /></span>
+                  <strong class="activity-entry__name">口令码兑换</strong>
+                </span>
+                <span class="activity-entry__status">常驻</span>
+              </span>
+              <span class="activity-entry__period">
+                <span class="activity-entry__period-text">长期开放</span>
+                <span class="activity-entry__hint">查看详情 <span class="i-carbon-arrow-right" /></span>
+              </span>
+            </button>
           </div>
         </section>
 
@@ -475,6 +497,15 @@ useReconnectRefresh(() => load(true))
       </div>
       </div>
     </div>
+    <NModal
+      v-model:show="giftCodeOpen"
+      preset="card"
+      title="口令码兑换"
+      class="max-h-[90vh] max-w-[calc(100vw-2rem)] w-2xl overflow-auto"
+      :mask-closable="false"
+    >
+      <GiftCodeRedeemCard embedded />
+    </NModal>
   </section>
 </template>
 
