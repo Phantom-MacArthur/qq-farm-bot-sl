@@ -71,8 +71,8 @@ function normalizeOfflineReminder(input: unknown): OfflineReminder {
             channelCredentials[key] = { token, wxPusherUid };
         }
     }
-    const notificationTypes: Partial<NotificationTypes> = { farmActivity: false };
-    for (const key of ['offline', 'mysteryArrival', 'mysteryPurchase', 'farmActivity'] as const) {
+    const notificationTypes: Partial<NotificationTypes> = { farmActivity: false, rareShopPurchase: false };
+    for (const key of ['offline', 'mysteryArrival', 'mysteryPurchase', 'farmActivity', 'rareShopPurchase'] as const) {
         const value = src.notificationTypes?.[key];
         if (typeof value === 'boolean') notificationTypes[key] = value;
     }

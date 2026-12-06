@@ -29,7 +29,6 @@ const landActionSummary = computed(() => [
   { label: '可收获', kind: 'harvest', icon: 'i-carbon-wheat', count: lands.value.filter(isHarvestCandidate).length },
   { label: '可施普肥', kind: 'normal', icon: 'i-carbon-chemistry', count: lands.value.filter(isNormalFertilizeCandidate).length },
   { label: '可施机肥', kind: 'organic', icon: 'i-carbon-sprout', count: lands.value.filter(isFertilizeCandidate).length },
-  { label: '可务农', kind: 'farming', icon: 'i-carbon-clean', count: lands.value.filter(isLandFarmingCandidate).length },
 ])
 const fertilizerStocks = computed(() => [1011, 1012].map(id => {
   const item = bagStore.dashboardItems.find((row: any) => Number(row.id) === id)
@@ -146,10 +145,6 @@ const selectionOptions = computed<Array<{ value: BatchAction, label: string, ico
 const cleanableFarmSocialEvents = computed(() => (
   (Array.isArray(socialEvents.value) ? socialEvents.value : []).filter((event: any) => event?.cleanable)
 ))
-const cleanableFarmSocialEventNames = computed(() => cleanableFarmSocialEvents.value
-  .map((event: any) => String(event?.itemName || event?.itemId || '').trim())
-  .filter(Boolean)
-  .join('、'))
 
 function isValidFarmingLand(land: any) {
   return !!land?.unlocked
@@ -183,18 +178,24 @@ function isRemoveCandidate(land: any) {
     )
 }
 
-const socialCleanupLandId = computed(() => {
-  if (cleanableFarmSocialEvents.value.length === 0)
-    return 0
-  return Number(lands.value.find(isValidFarmingLand)?.id) || 0
+const socialCleanupLandIds = computed(() => {
+  const count = cleanableFarmSocialEvents.value.length
+  if (count === 0)
+    return new Set<number>()
+  const available = lands.value
+    .filter(land => land.unlocked && !land.occupiedByMaster && Number(land.id) > 0)
+    .sort((left, right) => Number(left.id) - Number(right.id))
+  const crops = available.filter(isValidFarmingLand)
+  const candidates = crops.length ? crops : available
+  return new Set(candidates.slice(0, count).map(land => Number(land.id)))
 })
 
 function isLandFarmingCandidate(land: any) {
-  if (!isValidFarmingLand(land))
-    return false
-  return (land?.canTend ?? Boolean(land?.needWater || land?.needWeed || land?.needBug))
+  return isValidFarmingLand(land) && (
+    (land?.canTend ?? Boolean(land?.needWater || land?.needWeed || land?.needBug))
     || !!land?.needInteractionCleanup
-    || Number(land?.id) === socialCleanupLandId.value
+    || socialCleanupLandIds.value.has(Number(land.id))
+  )
 }
 
 /**
@@ -353,14 +354,14 @@ function canSelectLand(land: any) {
     return isUpgradeCandidate(root)
   if (batchAction.value === 'remove')
     return isRemoveCandidate(root)
+  if (batchAction.value === 'farming')
+    return isLandFarmingCandidate(root) || socialCleanupLandIds.value.has(Number(root.id))
   if (!isValidFarmingLand(root))
     return false
   if (batchAction.value === 'normal')
     return isNormalFertilizeCandidate(root)
   if (batchAction.value === 'organic')
     return isFertilizeCandidate(root)
-  if (batchAction.value === 'farming')
-    return isLandFarmingCandidate(root)
   const item = selectedInteractionItem.value
   return !!item && item.count > 0 && !interactionItemTargetReason(item.itemId, root)
     && !hasConfirmedInteractionEffect(root, item.itemId) && !usedInteractionIdSet(item.itemId).has(String(root.id))
@@ -478,6 +479,8 @@ const activeTargets = computed(() => ({
   remove: removeTargets.value,
   item: itemTargets.value,
 })[batchAction.value])
+const canApplySelection = computed(() => activeTargets.value.length > 0
+  || (batchAction.value === 'item' && selectedInteractionItem.value?.targetKind === 'farm' && selectedInteractionItem.value.count > 0))
 const applyLabel = computed(() => ({
   normal: '施肥',
   organic: '施肥',
@@ -497,7 +500,15 @@ watch([lands, batchAction, selectedInteractionItem, selectionBusy, showManualFer
 }, { deep: true })
 
 async function applySelection() {
-  if (selectionBusy.value || !currentAccountConnected.value || !activeTargets.value.length)
+  if (selectionBusy.value || !currentAccountConnected.value)
+    return
+  // 农场级放置道具（烟花桶 / 小兔子 / 发疯大葱）只指定农场，不需要选地块，
+  // 抓包里这类 UseRequest 只有 item + target.host_gid。
+  if (batchAction.value === 'item' && selectedInteractionItem.value?.targetKind === 'farm') {
+    requestPlacementItem()
+    return
+  }
+  if (!activeTargets.value.length)
     return
   if (batchAction.value === 'normal' || batchAction.value === 'organic')
     await fertilizeSelected(batchAction.value)
@@ -529,6 +540,40 @@ async function executeRemoveSelected() {
   removeConfirmVisible.value = false
   pendingRemoveLandIds.value = []
   await operateSelected('remove', landIds.map(id => ({ id })))
+}
+
+// ---- 农场级道具放置（无需选地） ----
+const placementConfirmVisible = ref(false)
+const placementConfirmMessage = ref('')
+
+function requestPlacementItem() {
+  const item = selectedInteractionItem.value
+  if (!currentAccountId.value || !item)
+    return
+  const saleConditionWarning = item.saleConditionSatisfiedCount > 0
+    ? `该道具库存中有 ${item.saleConditionSatisfiedCount} 个可能已过活动或有效期。`
+    : ''
+  placementConfirmMessage.value = `${saleConditionWarning}将在自己农场放置 1 个“${item.name}”。是否继续？`
+  placementConfirmVisible.value = true
+}
+
+async function executePlacePlacementItem() {
+  const accountId = currentAccountId.value
+  const item = selectedInteractionItem.value
+  placementConfirmVisible.value = false
+  if (!accountId || !item)
+    return
+  const result = await farmStore.useFarmPlacementItem(accountId, item.itemId)
+  if (!result) {
+    toast.error(interactionUseError.value || `${item.name}放置失败`)
+    return
+  }
+  // 服务端业务拒绝时 HTTP 仍是 200，必须看 successCount，否则会把失败提示当成成功。
+  if (Number(result.successCount) <= 0) {
+    toast.error(result.message || `${item.name}放置失败`)
+    return
+  }
+  toast.success(result.message || `已在自己农场放置 ${item.name}`)
 }
 
 function selectedInteractionIds() {
@@ -968,7 +1013,7 @@ onUnmounted(() => {
                     <button type="button" @click="clearSelectedLands">清空</button>
                   </span>
                 </div>
-                <NButton type="primary" :disabled="selectionBusy || !currentAccountConnected || !activeTargets.length" :loading="selectionBusy" @click="applySelection">
+                <NButton type="primary" :disabled="selectionBusy || !currentAccountConnected || !canApplySelection" :loading="selectionBusy" @click="applySelection">
                   {{ applyLabel }}
                 </NButton>
               </div>
@@ -985,6 +1030,9 @@ onUnmounted(() => {
               <p v-else-if="selectedInteractionItem?.description">
                 {{ selectedInteractionItem.description }}
               </p>
+              <p v-if="selectedInteractionItem?.targetKind === 'farm'" class="farm-item-hint">
+                该道具直接放置在农场，不需要选地块，点击下方操作按钮即可放置 1 个。
+              </p>
               <p v-if="selectedInteractionItem && selectedInteractionItem.saleConditionSatisfiedCount > 0" class="farm-item-error">
                 部分道具可能已过活动或有效期，使用时可能失败。
               </p>
@@ -998,12 +1046,6 @@ onUnmounted(() => {
           </div>
 
           <div role="region" aria-label="土地列表" tabindex="0">
-            <div v-if="cleanableFarmSocialEvents.length > 0" class="mb-4 flex flex-wrap items-center justify-between gap-2 border border-emerald-200 rounded-xl bg-emerald-50/85 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100">
-              <span class="flex items-center gap-2">
-                <span class="i-carbon-pedestrian-child" />
-                好友放置了 {{ cleanableFarmSocialEventNames }}，可一键务农，或选择土地后务农清理。
-              </span>
-            </div>
             <div ref="gridEl" class="farm-grid" :class="{ 'is-selecting': selecting }" :style="{ gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))` }">
               <LandCard
                 v-for="land in lands"
@@ -1069,6 +1111,16 @@ onUnmounted(() => {
       :loading="interactionUsePending"
       @confirm="executeUseInteractionItem"
       @cancel="interactionConfirmVisible = false"
+    />
+
+    <ConfirmModal
+      :show="placementConfirmVisible"
+      title="确认放置道具"
+      :message="placementConfirmMessage"
+      :loading="interactionUsePending"
+      confirm-text="放置"
+      @confirm="executePlacePlacementItem"
+      @cancel="placementConfirmVisible = false"
     />
   </div>
 </template>
@@ -1159,6 +1211,12 @@ onUnmounted(() => {
 
 .farm-item-error {
   color: var(--ui-warning);
+}
+
+.farm-item-hint {
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .farm-item-error button {

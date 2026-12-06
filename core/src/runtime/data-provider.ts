@@ -18,6 +18,7 @@ interface DataProviderOptions {
     broadcastConfigToWorkers: (accountId?: string) => void;
     buildConfigSnapshotForAccount: (accountId: string) => any;
     broadcastGameConfigReload?: () => void;
+    reloadAllGameConfigs?: () => Promise<{ reloadedWorkers: number; totalWorkers: number }>;
     startWorker: (account: any) => boolean | Promise<boolean>;
     stopWorker: (account: any) => void | Promise<void>;
     restartWorker: (account: any) => void | Promise<void>;
@@ -180,14 +181,22 @@ function createDataProvider(options: DataProviderOptions) {
         useFriendInteractionItemBatch: (accountRef: string, gid: unknown, itemId: unknown, landIds: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'useFriendInteractionItemBatch', gid, itemId, landIds, true)
         ),
+        // 好友农场放置失败（例如同类道具已达同时在场上限）要作为结构化结果回前端，
+        // 由前端说明「只有农场主本人能点燃/清理」，因此不向上抛原始错误。
         useFriendFarmInteractionItem: (accountRef: string, gid: unknown, itemId: unknown) => (
-            callWorkerApi(resolveAccountRefId(accountRef), 'useFriendFarmInteractionItem', gid, itemId, true)
+            callWorkerApi(resolveAccountRefId(accountRef), 'useFriendFarmInteractionItem', gid, itemId, false)
         ),
         getSelfInteractionItems: (accountRef: string) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'getSelfInteractionItems', true)
         ),
         useSelfInteractionItemBatch: (accountRef: string, itemId: unknown, landIds: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'useSelfInteractionItemBatch', itemId, landIds, true)
+        ),
+        useSelfFarmPlacementItem: (accountRef: string, itemId: unknown, options: unknown = {}) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'useSelfFarmPlacementItem', itemId, true, options)
+        ),
+        cleanOwnFarmPlacementItems: (accountRef: string, itemId: unknown = 0) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'cleanOwnFarmPlacementItems', itemId)
         ),
         doFriendOp: (accountRef: string, gid: number, opType: string) => callWorkerApi(resolveAccountRefId(accountRef), 'doFriendOp', gid, opType, true),
         delFriend: (accountRef: string, gid: number) => callWorkerApi(resolveAccountRefId(accountRef), 'delFriend', gid),
@@ -273,6 +282,10 @@ function createDataProvider(options: DataProviderOptions) {
         exchangeYishuHuanfuGoods: (accountRef: string, index: unknown, count: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'exchangeYishuHuanfuGoods', index, count)
         ),
+        // 口令 / 礼包码兑换（单账号）。多账号批量在 admin 路由层串行调度。
+        redeemGiftCode: (accountRef: string, code: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'redeemGiftCode', code)
+        ),
         sellYishuHuanfuSweetPotato: (accountRef: string, friendGid: unknown, count: unknown, options?: Record<string, unknown>) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'sellYishuHuanfuSweetPotato', friendGid, count, options)
         ),
@@ -348,6 +361,38 @@ function createDataProvider(options: DataProviderOptions) {
         ),
         purchaseMallProduct: (accountRef: string, goodsId: unknown, count: unknown, slotType: unknown, expectedPrice?: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'purchaseMallProduct', goodsId, count, slotType, expectedPrice)
+        ),
+        getRareShop: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRareShop'),
+        refreshRareShop: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'refreshRareShop'),
+        purchaseRareShop: (accountRef: string, index: unknown, count: unknown, expected?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'purchaseRareShop', index, count, expected)
+        ),
+        getCloseFriendOverview: (accountRef: string, force?: boolean) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'getCloseFriendOverview', force === true)
+        ),
+        applyCloseFriend: (accountRef: string, gid: unknown, relationType?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'applyCloseFriend', gid, relationType)
+        ),
+        acceptCloseFriend: (accountRef: string, gid: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'acceptCloseFriend', gid)
+        ),
+        rejectCloseFriend: (accountRef: string, gid: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'rejectCloseFriend', gid)
+        ),
+        dissolveCloseFriend: (accountRef: string, gid: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'dissolveCloseFriend', gid)
+        ),
+        setCloseFriendRemark: (accountRef: string, gid: unknown, remark: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'setCloseFriendRemark', gid, remark)
+        ),
+        claimCloseFriendReward: (accountRef: string, gid: unknown, eventType: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimCloseFriendReward', gid, eventType)
+        ),
+        markCloseFriendInteractionsViewed: (accountRef: string, page: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'markCloseFriendInteractionsViewed', page)
+        ),
+        markCloseFriendApplicationsViewed: (accountRef: string, gids: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'markCloseFriendApplicationsViewed', gids)
         ),
         getMysteryShop: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getMysteryShop'),
         purchaseMysteryOffer: (accountRef: string, npcId: unknown) => (
@@ -516,6 +561,25 @@ function createDataProvider(options: DataProviderOptions) {
 
         broadcastGameConfigReload: () => {
             if (typeof broadcastGameConfigReloadOpt === 'function') broadcastGameConfigReloadOpt();
+        },
+
+        /**
+         * 官方资源热同步写完覆盖层后调用：主进程先重载自己的配置，
+         * 再把 reload_config 广播给所有 Worker，返回重载到的 Worker 数。
+         */
+        reloadAllGameConfigs: async () => {
+            const { loadConfigs } = require('../config/gameConfig');
+            loadConfigs();
+            // 藏品相关的表由 collections 模块单独缓存，不跟着 loadConfigs 走，得单独刷一次。
+            try {
+                const { reloadCollectionsConfigs } = require('../services/collections');
+                reloadCollectionsConfigs();
+            } catch {
+                // 藏品模块不可用（例如裁剪部署）时不影响主配置重载
+            }
+            const totalWorkers = Object.keys(workers).length;
+            if (typeof broadcastGameConfigReloadOpt === 'function') broadcastGameConfigReloadOpt();
+            return { reloadedWorkers: totalWorkers, totalWorkers };
         },
 
         setRuntimeAccountName: (accountRef: string, accountName: string) => {

@@ -166,9 +166,22 @@ bash ./stop.sh
 
 默认显示启动步骤、进度和耗时。查看完整输出可加 `--verbose` 或 `-v`。从旧版单进程脚本迁移时，先在旧版本中运行原有的 `bash stop.sh`，升级后重新启动并登录账号。从这次登录开始，会话由独立宿主管理。
 
-在构建机的仓库根目录执行 `pnpm install --frozen-lockfile` 和 `pnpm run build`。发布时，将同一版本的 `core/client.js`、`core/dist/`、`web/dist/` 和 `packages/session-contract/dist/` 随源码一起提交。只改面板时可用 `pnpm run build:web` 更新前端产物。
+Git 只跟踪源码和构建输入。部署机拉取后运行 `bash ./start.sh`，缺少与当前源码匹配的产物时，脚本会安装所需依赖并构建。直接用 `pnpm -C core start` 或 PM2 时，先执行一次 `pnpm run build`。
 
-部署机拉取包含这些产物的提交后，直接运行 `bash ./start.sh` 即可。若要强制跳过前后端构建，可以执行 `bash ./start.sh --prebuilt` 或 `bash ./update.sh all --skip-build`。缺少符合当前目标的产物时，命令会报错。部署机仍需 Node.js、pnpm 和运行依赖。随源码提交 `packages/session-contract/dist/index.js` 可使启动工具直接加载已构建的会话合约。
+需要免编译部署时，在构建机检出目标提交，从仓库根目录构建并归档：
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run build
+mkdir -p releases
+tar --exclude=core/dist/bin --exclude=web/dist/.previous-web \
+  -czf "releases/prebuilt-$(git rev-parse --short HEAD).tar.gz" \
+  core/client.js core/dist web/dist packages/session-contract/dist
+```
+
+部署机检出同一个提交，在仓库根目录解包，然后运行 `bash ./start.sh --prebuilt` 或 `bash ./update.sh all --skip-build`。启动脚本仍会校验构建指纹。部署机需要 Node.js、pnpm 和工作区依赖。
+
+从旧版第一次更新时，Git 可能移除原来受跟踪的构建文件。如果部署机已有本地编译改动，先备份旧产物再拉取。使用面板「拉取并更新」时，更新器会把这类未暂存的构建改动保存到 Git stash，拉取后再按目标版本准备新产物。
 
 前端类型检查已与生产构建拆分，需要单独检查时执行 `pnpm typecheck:web`。
 
@@ -422,6 +435,7 @@ pnpm -C core exec tsx ../tools/audit-capture-compatibility.js <capture-dir>
 
 专题说明统一收录在 [`docs/`](docs/README.md)：
 
+- [版本更新 SOP](docs/version-update-sop.md)
 - [新活动自研手册](docs/new-activity-playbook.md)
 - [工具脚本](docs/tools.md)
 - [网络并发模型](docs/network-concurrency.md)
@@ -432,6 +446,7 @@ pnpm -C core exec tsx ../tools/audit-capture-compatibility.js <capture-dir>
 - [雨落成诗活动协议与实现](docs/weather-activity.md)
 - [以薯换福命令号、状态槽与自动任务](docs/yishuhuanfu-20261125.md)
 - [SL 以薯换福设计方案](docs/yishuhuanfu-sl-design.md)
+- [口令码兑换协议与实现](docs/giftcode-20261201.md)
 - [神秘商人、游戏商城与购买协议](docs/shop-protocols.md)
 - [好友宠物缓存与每日同步](docs/friend-pet-cache.md)
 - [个人页宠物协议](docs/pet-protocols.md)

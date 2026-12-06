@@ -290,15 +290,14 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 payload.accesstoken = '';
             }
 
-            // 检查是否仅修改了备注信息
-            let onlyRemarkChanged = false;
-            if (isUpdate && oldAccount) {
-                // 检查 payload 中是否只包含 id 和 name 字段
-                const payloadKeys = Object.keys(payload);
-                const onlyIdAndName = payloadKeys.length === 2 && payloadKeys.includes('id') && payloadKeys.includes('name');
-                if (onlyIdAndName) {
-                    onlyRemarkChanged = true;
-                }
+            const payloadKeys = Object.keys(payload);
+            const onlyRemarkChanged = !!oldAccount && payloadKeys.length === 2
+                && payloadKeys.includes('id') && payloadKeys.includes('name');
+            const previousCode = String(oldAccount?.code || '').trim();
+            const submittedCode = typeof payload.code === 'string' ? payload.code.trim() : '';
+            const codeChanged = !!submittedCode && submittedCode !== previousCode;
+            if (isUpdate && !wasRunning && !boundWxInfo && submittedCode && !codeChanged) {
+                return res.status(400).json({ ok: false, error: '登录码没有变化：这个 Code 已经被用过，请重新扫码获取新的 Code' });
             }
 
             function persistAccount() {
@@ -345,12 +344,10 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                         }
                     });
                 }
-            } else if (isRemarkRelogin || boundWxInfo) {
-                // 扫码重登也适用于已停止的账号，编辑时用账号 ID 定向更新。
+            } else if (wasRunning && (!onlyRemarkChanged || isRemarkRelogin || boundWxInfo)) {
                 await ctx.provider.restartAccount(payload.id);
-            } else if (wasRunning && !onlyRemarkChanged) {
-                // 如果是更新，且之前在运行，且不是仅修改备注，则重启
-                await ctx.provider.restartAccount(payload.id);
+            } else if (!wasRunning && (codeChanged || boundWxInfo || isRemarkRelogin)) {
+                await ctx.provider.startAccount(payload.id);
             }
             res.json({ ok: true, data: store.maskWxCredentialsForClient(data) });
         } catch (e: any) {
