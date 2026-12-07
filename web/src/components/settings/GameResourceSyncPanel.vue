@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { NSwitch } from 'naive-ui/es/switch'
+import SettingsPanel from '@/components/settings/SettingsPanel.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
@@ -67,7 +69,6 @@ interface GameResourceSyncStatus {
     bundleVers: Record<string, string>
     summary: SyncSummary
   } | null
-  localScanSupported: boolean
   detectedSources: DetectedSource[]
   job: {
     id: string
@@ -84,20 +85,29 @@ interface GameResourceSyncStatus {
 
 const toast = useToastStore()
 const loading = ref(false)
-const scanning = ref(false)
 const submitting = ref(false)
 const resetting = ref(false)
 const confirmResetOpen = ref(false)
 const actionError = ref('')
+const restoreResult = ref<{ at: number, reloaded: number, restored: boolean } | null>(null)
 const status = ref<GameResourceSyncStatus | null>(null)
-const selectedSource = ref<'qq' | 'wx' | 'settings'>('settings')
+type SourceMode = 'cache' | 'file' | 'text'
+const sourceModes: { id: SourceMode, label: string }[] = [
+  { id: 'cache', label: '本地缓存' },
+  { id: 'file', label: '从文件导入' },
+  { id: 'text', label: '从文本导入' },
+]
+const sourceMode = ref<SourceMode>('file')
+const selectedCache = ref<'qq' | 'wx' | null>(null)
+const selectedSource = computed(() => sourceMode.value === 'cache' ? selectedCache.value : 'settings')
 const sourceTouched = ref(false)
-const settingsText = ref('')
+const fileSettingsText = ref('')
+const pastedSettingsText = ref('')
+const settingsText = computed(() => sourceMode.value === 'file' ? fileSettingsText.value : pastedSettingsText.value)
 const loadedFileName = ref('')
 const forceAllImages = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const dragOver = ref(false)
-const pasteOpen = ref(false)
 
 /** QQ Windows 客户端缓存小游戏包的目录；资源管理器地址栏可直接打开含 %APPDATA% 的路径。 */
 const QQ_SETTINGS_DIR = '%APPDATA%\\QQEX\\miniapp\\temps\\miniapp_src'
@@ -105,7 +115,6 @@ const QQ_SETTINGS_HINT = `${QQ_SETTINGS_DIR}\\1112386029_…\\src\\settings.*.js
 
 let active = true
 let pollTimer: ReturnType<typeof setTimeout> | null = null
-const numFormatter = new Intl.NumberFormat('zh-CN')
 
 function clearPollTimer() {
   if (pollTimer) {
@@ -125,21 +134,16 @@ function schedulePollIfRunning() {
     const prevId = status.value?.job?.id
     await loadStatus({ silent: true })
     const job = status.value?.job
-    if (job && job.id === prevId && job.status === 'succeeded')
-      toast.success('官方配置与图标同步完成并已热重载')
-    else if (job && job.id === prevId && job.status === 'failed')
+    if (job && job.id === prevId && job.status === 'failed')
       toast.error(job.error || '官方资源同步失败')
   }, 1000)
 }
 
 function syncDefaultSourceSelection(next: GameResourceSyncStatus) {
-  if (!sourceTouched.value) {
-    selectedSource.value = next.detectedSources[0]?.id || 'settings'
-    return
-  }
-  if (selectedSource.value !== 'settings' && !next.detectedSources.some(s => s.id === selectedSource.value)) {
-    selectedSource.value = next.detectedSources[0]?.id || 'settings'
-  }
+  if (!sourceTouched.value)
+    sourceMode.value = next.detectedSources.length ? 'cache' : 'file'
+  if (!next.detectedSources.some(source => source.id === selectedCache.value))
+    selectedCache.value = next.detectedSources[0]?.id ?? null
 }
 
 async function loadStatus(options: { silent?: boolean } = {}) {
@@ -148,12 +152,15 @@ async function loadStatus(options: { silent?: boolean } = {}) {
     actionError.value = ''
   }
   try {
-    const { data } = await api.get('/api/system/game-resources/status', { skipErrorToast: true, timeout: 15_000 } as any)
-    if (data?.ok && data.data) {
-      status.value = data.data
-      syncDefaultSourceSelection(data.data)
-      schedulePollIfRunning()
-    }
+    const requestConfig = { skipErrorToast: true, timeout: 20_000 } as const
+    const { data } = options.silent
+      ? await api.get('/api/system/game-resources/status', requestConfig)
+      : await api.post('/api/system/game-resources/scan', {}, requestConfig)
+    if (!data?.ok || !data.data)
+      throw new Error(getApiErrorMessage(data, '获取资源同步状态失败'))
+    status.value = data.data
+    syncDefaultSourceSelection(data.data)
+    schedulePollIfRunning()
   }
   catch (e: any) {
     if (!options.silent)
@@ -167,36 +174,12 @@ async function loadStatus(options: { silent?: boolean } = {}) {
 
 const isBusy = computed(() => status.value?.job?.status === 'running' || submitting.value || resetting.value)
 
-async function handleScanLocalSources() {
-  if (scanning.value || isBusy.value)
-    return
-  scanning.value = true
-  actionError.value = ''
-  try {
-    const { data } = await api.post('/api/system/game-resources/scan', {}, { skipErrorToast: true, timeout: 20_000 } as any)
-    if (!data?.ok)
-      throw new Error(getApiErrorMessage(data, '扫描本机缓存失败'))
-    status.value = data.data
-    sourceTouched.value = false
-    syncDefaultSourceSelection(data.data)
-    const count = data.data.detectedSources?.length || 0
-    if (count > 0)
-      toast.success(`已检测到 ${count} 个官方客户端缓存`)
-    else
-      toast.info('未检测到本机 QQ/微信官方缓存，可导入 settings.json')
-  }
-  catch (e: any) {
-    actionError.value = getApiErrorMessage(e, '扫描本机缓存失败')
-  }
-  finally {
-    scanning.value = false
-  }
-}
-
-function selectSourceMode(mode: 'qq' | 'wx' | 'settings') {
+function selectSourceMode(mode: SourceMode) {
   sourceTouched.value = true
-  selectedSource.value = mode
+  sourceMode.value = mode
   actionError.value = ''
+  if (mode === 'cache' && !loading.value)
+    void loadStatus()
 }
 
 function triggerFilePick() {
@@ -207,10 +190,8 @@ async function loadSettingsFile(file: File) {
   try {
     if (file.size > 128 * 1024)
       throw new Error('所选文件超过 128KB，请确认是否为官方 settings.*.json')
-    settingsText.value = await file.text()
+    fileSettingsText.value = await file.text()
     loadedFileName.value = file.name
-    sourceTouched.value = true
-    selectedSource.value = 'settings'
     actionError.value = ''
   }
   catch (e: any) {
@@ -237,7 +218,7 @@ async function handleDrop(event: DragEvent) {
 }
 
 function clearLoadedSettings() {
-  settingsText.value = ''
+  fileSettingsText.value = ''
   loadedFileName.value = ''
 }
 
@@ -290,7 +271,7 @@ const parsedPreview = computed(() => {
 })
 
 const canStartSync = computed(() => {
-  if (isBusy.value || scanning.value)
+  if (isBusy.value || loading.value)
     return false
   if (selectedSource.value === 'settings')
     return parsedPreview.value.valid
@@ -312,6 +293,7 @@ async function handleStartSync() {
     if (!data?.ok)
       throw new Error(getApiErrorMessage(data, '启动官方资源同步失败'))
     status.value = data.data
+    restoreResult.value = null
     schedulePollIfRunning()
     toast.info('已启动官方资源同步任务')
   }
@@ -324,8 +306,9 @@ async function handleStartSync() {
 }
 
 async function handleConfirmReset() {
-  if (resetting.value || status.value?.job?.status === 'running')
+  if (!status.value || loading.value || isBusy.value)
     return
+  const restored = status.value.hasOverlay
   resetting.value = true
   actionError.value = ''
   try {
@@ -335,7 +318,7 @@ async function handleConfirmReset() {
     status.value = data.data.status
     confirmResetOpen.value = false
     const reloaded = Number(data.data?.reload?.reloadedWorkers) || 0
-    toast.success(`已清理运行覆盖层并恢复内置资源（已重载 ${reloaded} 个账号）`)
+    restoreResult.value = { at: Date.now(), reloaded, restored }
   }
   catch (e: any) {
     actionError.value = getApiErrorMessage(e, '恢复内置资源失败')
@@ -345,28 +328,9 @@ async function handleConfirmReset() {
   }
 }
 
-const syncHeadline = computed<{ label: string, tone: 'busy' | 'ok' | 'warn' | 'muted' }>(() => {
-  const s = status.value
-  if (!s)
-    return { label: '', tone: 'muted' }
-  if (s.job?.status === 'running')
-    return { label: '同步中', tone: 'busy' }
-  if (s.job?.status === 'failed')
-    return { label: '同步失败', tone: 'warn' }
-  if (s.hasOverlay)
-    return { label: '已同步', tone: 'ok' }
-  return { label: '内置资源', tone: 'muted' }
-})
-
-const currentSourceLabel = computed(() => {
-  const s = status.value
-  if (!s)
-    return ''
-  if (s.hasOverlay && s.lastSync)
-    return s.lastSync.sourceLabel
-  return s.detectedSources.length
-    ? `检测到 ${s.detectedSources.length} 个本机缓存，可直接同步`
-    : '尚未同步官方资源'
+const activeSourceLabel = computed(() => {
+  const current = status.value
+  return current?.hasOverlay ? current.lastSync?.sourceLabel || '官方资源' : '内置资源'
 })
 
 const progressPercent = computed(() => {
@@ -408,361 +372,275 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="loading && !status" class="py-6 text-center text-gray-500">
-    <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
-  </div>
-  <div v-else-if="status" class="sync-workspace">
-    <!-- 当前生效的资源：首行是状态与来源，次行是数量与同步时间。 -->
-    <div class="sync-current">
-      <div class="sync-current__main">
-        <div class="sync-current__title">
-          <span class="sync-badge" :class="`sync-badge--${syncHeadline.tone}`">
-            <span v-if="syncHeadline.tone === 'busy'" class="i-svg-spinners-90-ring-with-bg" aria-hidden="true" />
-            {{ syncHeadline.label }}
-          </span>
-          <span class="sync-current__source" :title="currentSourceLabel">{{ currentSourceLabel }}</span>
-        </div>
-        <p class="sync-current__meta">
-          <span>
-            植物 {{ numFormatter.format(status.activeCounts.plants) }}
-            · 物品 {{ numFormatter.format(status.activeCounts.items) }}
-            · 图鉴 {{ numFormatter.format(status.activeCounts.illustrated) }}
-            · 图标 {{ numFormatter.format(status.activeCounts.images) }}
-          </span>
-          <span v-if="status.lastSync">{{ formatSyncTime(status.lastSync.syncedAt) }} 同步</span>
-        </p>
-      </div>
-      <div class="sync-actions">
-        <BaseButton
-          v-if="status.localScanSupported"
-          variant="secondary"
-          size="sm"
-          :loading="scanning"
-          :disabled="isBusy"
-          @click="handleScanLocalSources"
-        >
-          <template #icon>
-            <span class="i-carbon-search" aria-hidden="true" />
-          </template>
-          扫描本机缓存
-        </BaseButton>
-        <BaseButton
-          v-if="status.hasOverlay"
-          variant="secondary"
-          size="sm"
-          :disabled="isBusy || scanning"
-          @click="confirmResetOpen = true"
-        >
-          恢复内置
-        </BaseButton>
-      </div>
+  <SettingsPanel fit-content class="settings-panel--solid resource-sync-panel" aria-label="资源同步">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      <span class="text-[var(--ui-muted)]">当前资源</span>
+      <span v-if="status" class="inline-flex rounded-lg bg-[var(--ui-surface-soft)]"><span class="mx-2 my-1">{{ activeSourceLabel }}</span></span>
+      <span v-if="status" class="text-xs text-[var(--ui-muted)] tabular-nums">
+        （植物 {{ status.activeCounts.plants }}
+        · 物品 {{ status.activeCounts.items }}
+        · 图鉴 {{ status.activeCounts.illustrated }}
+        · 图标 {{ status.activeCounts.images }}）
+      </span>
     </div>
-
-    <!-- 同步来源：只有检测到本机缓存时才需要选择。 -->
-    <div v-if="status.detectedSources.length" class="sync-segment" role="radiogroup" aria-label="同步来源">
-      <button
-        v-for="src in status.detectedSources"
-        :key="src.id"
-        type="button"
-        role="radio"
-        class="sync-segment__btn"
-        :class="{ 'is-active': selectedSource === src.id }"
-        :aria-checked="selectedSource === src.id"
-        :disabled="isBusy"
-        :title="`mainscene@${src.bundleVers.mainscene}`"
-        @click="selectSourceMode(src.id)"
+    <div class="ml-auto flex shrink-0 items-center gap-2">
+      <BaseButton
+        variant="secondary"
+        size="sm"
+        :loading="resetting && !confirmResetOpen"
+        :disabled="!status || isBusy || loading"
+        @click="status?.hasOverlay ? (confirmResetOpen = true) : handleConfirmReset()"
       >
-        {{ src.label }}
-      </button>
-      <button
-        type="button"
-        role="radio"
-        class="sync-segment__btn"
-        :class="{ 'is-active': selectedSource === 'settings' }"
-        :aria-checked="selectedSource === 'settings'"
-        :disabled="isBusy"
-        @click="selectSourceMode('settings')"
-      >
-        手动导入
-      </button>
-    </div>
-
-    <div v-if="selectedSource === 'settings'" class="sync-import">
-      <input
-        ref="fileInputRef"
-        type="file"
-        accept=".json,application/json"
-        class="hidden"
-        @change="handleFileSelected"
-      >
-      <!-- 选择或拖入官方 settings.*.json；载入后显示解析结果。 -->
-      <div
-        class="sync-drop"
-        :class="{ 'is-over': dragOver, 'is-loaded': parsedPreview.valid, 'is-invalid': !parsedPreview.valid && !!parsedPreview.message }"
-        @dragenter.prevent="dragOver = true"
-        @dragover.prevent="dragOver = true"
-        @dragleave.prevent="dragOver = false"
-        @drop.prevent="handleDrop"
-      >
-        <span class="sync-drop__icon" :class="parsedPreview.valid ? 'i-carbon-document-tasks' : 'i-carbon-document-import'" aria-hidden="true" />
-        <div class="sync-drop__text">
-          <template v-if="parsedPreview.valid">
-            <strong>{{ loadedFileName || '已粘贴的内容' }}</strong>
-            <small>mainscene@{{ parsedPreview.mainscene }} · {{ parsedPreview.bundleCount }} 个资源包</small>
-          </template>
-          <template v-else-if="parsedPreview.message">
-            <strong>{{ loadedFileName || '粘贴的内容' }}无法识别</strong>
-            <small class="is-warn">{{ parsedPreview.message }}</small>
-          </template>
-          <template v-else>
-            <strong>选择或拖入 settings.*.json</strong>
-            <small>官方小游戏包里的资源清单，不超过 128KB</small>
-          </template>
-        </div>
-        <BaseButton size="sm" variant="secondary" :disabled="isBusy" @click="triggerFilePick">
-          {{ settingsText.trim() ? '重新选择' : '选择文件' }}
-        </BaseButton>
-        <BaseButton v-if="settingsText.trim()" size="sm" variant="text" :disabled="isBusy" @click="clearLoadedSettings">
-          清除
-        </BaseButton>
-      </div>
-
-      <div class="sync-locate">
-        <span>在装有 QQ 的 Windows 电脑上，文件位于</span>
-        <code>{{ QQ_SETTINGS_HINT }}</code>
-        <button type="button" class="sync-link" @click="copyQqSettingsDir">
-          复制目录
-        </button>
-      </div>
-
-      <button type="button" class="sync-link sync-paste-toggle" :aria-expanded="pasteOpen" @click="pasteOpen = !pasteOpen">
-        <span class="sync-paste-toggle__chevron i-carbon-chevron-right" :class="{ 'is-open': pasteOpen }" aria-hidden="true" />
-        粘贴文件内容
-      </button>
-      <BaseTextarea
-        v-if="pasteOpen"
-        v-model="settingsText"
-        :rows="4"
-        :disabled="isBusy"
-        placeholder="把 settings.*.json 的完整内容粘贴到这里"
-        class="text-xs font-mono"
-        @update:model-value="loadedFileName = ''"
-      />
-    </div>
-
-    <div class="sync-foot">
-      <label class="sync-force-toggle" title="默认只拉取新增或变更的图标与变异贴图">
-        <input v-model="forceAllImages" type="checkbox" :disabled="isBusy">
-        <span>重新校验全部图标</span>
-      </label>
+        <template #icon><span class="i-carbon-reset" aria-hidden="true" /></template>
+        恢复内置
+      </BaseButton>
       <BaseButton
         variant="primary"
         size="sm"
-        :loading="submitting || status.job?.status === 'running'"
+        :loading="submitting || status?.job?.status === 'running'"
         :disabled="!canStartSync"
         @click="handleStartSync"
       >
         <template #icon>
           <span class="i-carbon-cloud-download" aria-hidden="true" />
         </template>
-        同步官方资源
+        同步资源
       </BaseButton>
     </div>
+    <template #body>
+      <p v-if="loading && !status" role="status" aria-label="正在读取资源状态" class="text-sm text-[var(--ui-muted)]">
+        <span class="i-svg-spinners-90-ring-with-bg" aria-hidden="true" />
+      </p>
+      <div v-else-if="status" class="sync-workspace">
+        <div class="sync-options">
+          <div class="sync-sources" role="group" aria-label="选择同步来源">
+            <span class="text-sm text-[var(--ui-muted)]">选择来源</span>
+            <BaseButton
+              v-for="mode in sourceModes"
+              :key="mode.id"
+              size="sm"
+              :variant="sourceMode === mode.id ? 'soft-success' : 'secondary'"
+              :aria-pressed="sourceMode === mode.id"
+              :disabled="isBusy"
+              @click="selectSourceMode(mode.id)"
+            >
+              {{ mode.label }}
+            </BaseButton>
+          </div>
+          <div class="sync-force-toggle ml-auto" title="默认只拉取新增或变更的图标与变异贴图">
+            <NSwitch v-model:value="forceAllImages" size="small" :disabled="isBusy" aria-label="重新校验全部图标" />
+            <span>重新校验全部图标</span>
+          </div>
+        </div>
 
-    <div
-      v-if="status.job"
-      class="sync-job"
-      :class="`sync-job--${status.job.status}`"
-      role="status"
-    >
-      <div class="sync-job__head">
-        <span
-          v-if="status.job.status === 'running'"
-          class="sync-job__icon i-svg-spinners-90-ring-with-bg"
-          aria-hidden="true"
+        <div v-if="sourceMode === 'cache'" class="sync-sources" role="group" aria-label="选择本地缓存">
+          <BaseButton
+            v-for="src in status.detectedSources"
+            :key="src.id"
+            size="sm"
+            :variant="selectedCache === src.id ? 'outline' : 'secondary'"
+            class="sync-cache-option"
+            :aria-pressed="selectedCache === src.id"
+            :disabled="isBusy"
+            :title="`mainscene@${src.bundleVers.mainscene}`"
+            @click="selectedCache = src.id"
+          >
+            {{ src.label }}
+          </BaseButton>
+          <p v-if="!status.detectedSources.length" class="text-sm text-[var(--ui-muted)]">暂无可用的本地缓存</p>
+        </div>
+
+        <div v-else-if="sourceMode === 'file'" class="sync-import">
+          <input
+            ref="fileInputRef"
+            type="file"
+            accept=".json,application/json"
+            class="hidden"
+            @change="handleFileSelected"
+          >
+          <!-- 选择或拖入官方 settings.*.json；载入后显示解析结果。 -->
+          <div
+            class="sync-drop"
+            :class="{ 'is-over': dragOver, 'is-loaded': parsedPreview.valid, 'is-invalid': !parsedPreview.valid && !!parsedPreview.message }"
+            @dragenter.prevent="dragOver = true"
+            @dragover.prevent="dragOver = true"
+            @dragleave.prevent="dragOver = false"
+            @drop.prevent="handleDrop"
+          >
+            <div class="sync-drop__content">
+              <span class="sync-drop__icon" :class="parsedPreview.valid ? 'i-carbon-document-tasks' : 'i-carbon-document-import'" aria-hidden="true" />
+              <div class="sync-drop__text">
+                <template v-if="parsedPreview.valid">
+                  <strong>{{ loadedFileName || '已选择的文件' }}</strong>
+                  <small>mainscene@{{ parsedPreview.mainscene }} · {{ parsedPreview.bundleCount }} 个资源包</small>
+                </template>
+                <template v-else-if="parsedPreview.message">
+                  <strong>{{ loadedFileName || '所选文件' }}无法识别</strong>
+                  <small class="is-warn">{{ parsedPreview.message }}</small>
+                </template>
+                <template v-else>
+                  <strong>选择或拖入 settings.*.json</strong>
+                  <small>官方小游戏包里的资源清单，不超过 128KB</small>
+                </template>
+              </div>
+              <BaseButton size="sm" variant="secondary" :disabled="isBusy" @click="triggerFilePick">
+                {{ settingsText.trim() ? '重新选择' : '选择文件' }}
+              </BaseButton>
+              <BaseButton v-if="settingsText.trim()" size="sm" variant="text" :disabled="isBusy" @click="clearLoadedSettings">
+                清除
+              </BaseButton>
+            </div>
+          </div>
+
+          <div class="sync-locate">
+            <span>在装有 QQ 的 Windows 电脑上，文件位于</span>
+            <code>{{ QQ_SETTINGS_HINT }}</code>
+            <button type="button" class="sync-link" @click="copyQqSettingsDir">
+              复制目录
+            </button>
+          </div>
+
+        </div>
+
+        <div v-else class="sync-import">
+          <BaseTextarea
+            v-model="pastedSettingsText"
+            :rows="4"
+            :disabled="isBusy"
+            aria-label="资源清单 JSON"
+            placeholder="把 settings.*.json 的完整内容粘贴到这里"
+            class="text-xs font-mono"
+          />
+          <p v-if="parsedPreview.valid" class="text-xs text-[var(--ui-muted)]">
+            mainscene@{{ parsedPreview.mainscene }} · {{ parsedPreview.bundleCount }} 个资源包
+          </p>
+          <p v-else-if="parsedPreview.message" role="status" class="text-xs text-[var(--ui-warning)]">
+            {{ parsedPreview.message }}
+          </p>
+        </div>
+
+        <div
+          v-if="status.job"
+          class="sync-job"
+          :class="`sync-job--${status.job.status}`"
+          role="status"
+        >
+          <div class="sync-job__head">
+            <span
+              v-if="status.job.status === 'running'"
+              class="sync-job__icon i-svg-spinners-90-ring-with-bg"
+              aria-hidden="true"
+            />
+            <span
+              v-else-if="status.job.status === 'succeeded'"
+              class="sync-job__icon i-carbon-checkmark-filled"
+              aria-hidden="true"
+            />
+            <span v-else class="sync-job__icon i-carbon-warning-filled" aria-hidden="true" />
+            <span class="min-w-0 flex-1 truncate font-semibold">
+              {{ status.job.phase }}
+            </span>
+            <span v-if="status.job.progress.total > 0" class="sync-job__progress-text">
+              {{ status.job.progress.current }} / {{ status.job.progress.total }}
+            </span>
+          </div>
+          <div v-if="status.job.status === 'running' && status.job.progress.total > 0" class="sync-progress">
+            <div class="sync-progress__bar" :style="{ width: `${progressPercent}%` }" />
+          </div>
+          <div v-if="status.job.status === 'succeeded' && status.lastSync" class="sync-job__summary">
+            {{ formatSyncTime(status.lastSync.syncedAt) }} 同步
+          </div>
+          <div v-if="status.job.summary" class="sync-job__summary">
+            {{ formatSummaryLine(status.job.summary) }}
+            <template v-if="status.job.summary.addedItemNames.length">
+              · 新增条目：{{ status.job.summary.addedItemNames.join('、') }}
+            </template>
+          </div>
+          <div v-if="status.job.error" class="sync-job__error">
+            {{ status.job.error }}
+          </div>
+          <hr v-if="status.job.recentLogs.length" class="sync-job__divider">
+          <pre v-if="status.job.recentLogs.length" class="sync-job__log">{{ status.job.recentLogs.slice(-6).join('\n') }}</pre>
+        </div>
+
+        <div v-else-if="restoreResult || status.lastSync" class="sync-job sync-job--succeeded" role="status">
+          <div class="sync-job__head">
+            <span class="sync-job__icon i-carbon-checkmark-filled" aria-hidden="true" />
+            <span class="font-semibold">{{ restoreResult ? (restoreResult.restored ? '已恢复内置资源' : '已重新加载内置资源') : '官方资源同步完成' }}</span>
+          </div>
+          <div v-if="restoreResult" class="sync-job__summary">
+            {{ formatSyncTime(restoreResult.at) }} {{ restoreResult.restored ? '恢复' : '重新加载' }} · 已热重载 {{ restoreResult.reloaded }} 个账号
+          </div>
+          <div v-else-if="status.lastSync" class="sync-job__summary">
+            {{ formatSyncTime(status.lastSync.syncedAt) }} 同步 · {{ formatSummaryLine(status.lastSync.summary) }}
+            <span v-if="status.lastSync.summary.addedItemNames.length">
+              · 新增条目：{{ status.lastSync.summary.addedItemNames.join('、') }}
+            </span>
+          </div>
+        </div>
+
+        <ConfirmModal
+          :show="confirmResetOpen"
+          :loading="resetting"
+          title="恢复为内置资源？"
+          type="danger"
+          confirm-text="恢复内置"
+          message="将删除运行目录中同步的官方配置与图标覆盖层，并立即热重载恢复为版本内置资源，不影响 Git 仓库与账号数据。"
+          @confirm="handleConfirmReset"
+          @cancel="confirmResetOpen = false"
         />
-        <span
-          v-else-if="status.job.status === 'succeeded'"
-          class="sync-job__icon i-carbon-checkmark-filled"
-          aria-hidden="true"
-        />
-        <span v-else class="sync-job__icon i-carbon-warning-filled" aria-hidden="true" />
-        <span class="min-w-0 flex-1 truncate font-semibold">
-          {{ status.job.phase }}
-        </span>
-        <span v-if="status.job.progress.total > 0" class="sync-job__progress-text">
-          {{ status.job.progress.current }} / {{ status.job.progress.total }}
-        </span>
       </div>
-      <div v-if="status.job.status === 'running' && status.job.progress.total > 0" class="sync-progress">
-        <div class="sync-progress__bar" :style="{ width: `${progressPercent}%` }" />
-      </div>
-      <div v-if="status.job.summary" class="sync-job__summary">
-        {{ formatSummaryLine(status.job.summary) }}
-        <template v-if="status.job.summary.addedItemNames.length">
-          · 新增条目：{{ status.job.summary.addedItemNames.join('、') }}
-        </template>
-      </div>
-      <div v-if="status.job.error" class="sync-job__error">
-        {{ status.job.error }}
-      </div>
-      <pre v-if="status.job.recentLogs.length" class="sync-job__log">{{ status.job.recentLogs.slice(-6).join('\n') }}</pre>
-    </div>
-
-    <div v-if="actionError" role="alert" class="text-xs text-red-600 dark:text-red-400">
-      {{ actionError }}
-    </div>
-
-    <ConfirmModal
-      :show="confirmResetOpen"
-      :loading="resetting"
-      title="恢复为内置资源？"
-      type="danger"
-      confirm-text="恢复内置"
-      message="将删除运行目录中同步的官方配置与图标覆盖层，并立即热重载恢复为版本内置资源，不影响 Git 仓库与账号数据。"
-      @confirm="handleConfirmReset"
-      @cancel="confirmResetOpen = false"
-    />
-  </div>
+      <p v-if="actionError" role="alert" class="text-xs text-red-600 dark:text-red-400">{{ actionError }}</p>
+    </template>
+  </SettingsPanel>
 </template>
 
 <style scoped>
+.resource-sync-panel :deep(.settings-panel__body) > p,
+.sync-workspace > :not(.sync-job),
+.sync-job > :not(.sync-job__divider) {
+  margin-inline: var(--ui-settings-space);
+}
+
+.sync-workspace > :first-child,
+.resource-sync-panel :deep(.settings-panel__body) > p:first-child {
+  margin-block-start: var(--ui-settings-space);
+}
+
+.sync-workspace > :last-child,
+.resource-sync-panel :deep(.settings-panel__body) > p:last-child {
+  margin-block-end: var(--ui-settings-space);
+}
+
 .sync-workspace {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
 
-/* 与“版本更新”的当前版本卡同一结构：首行状态与来源，次行数量与时间。 */
-.sync-current {
+.sync-options,
+.sync-sources {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
-  padding: 14px 16px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-soft);
+  gap: 8px 12px;
 }
 
-.sync-current__main {
-  display: flex;
-  min-width: 0;
-  flex: 1 1 320px;
-  flex-direction: column;
-  gap: 6px;
+.sync-cache-option[aria-pressed="true"] {
+  --n-color: transparent !important;
+  --n-color-hover: transparent !important;
+  --n-color-pressed: transparent !important;
+  --n-color-focus: transparent !important;
+  --n-border: 1px solid var(--ui-primary) !important;
+  --n-border-hover: var(--n-border) !important;
+  --n-border-pressed: var(--n-border) !important;
+  --n-border-focus: var(--n-border) !important;
+  --n-text-color: var(--ui-ink) !important;
+  --n-text-color-hover: var(--ui-ink) !important;
+  --n-text-color-pressed: var(--ui-ink) !important;
+  --n-text-color-focus: var(--ui-ink) !important;
 }
 
-.sync-current__title {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-}
-
-.sync-current__source {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ui-ink);
-  font-size: 14px;
-  font-weight: var(--fw-600);
-  line-height: 22px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sync-current__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 0;
-  color: var(--ui-muted);
-  font-size: 12px;
-  line-height: 20px;
-  font-variant-numeric: tabular-nums;
-}
-
-.sync-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-}
-
-.sync-badge {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: var(--fw-600);
-  line-height: 18px;
-  white-space: nowrap;
-}
-
-.sync-badge--ok {
-  background: color-mix(in srgb, var(--ui-primary) 13%, transparent);
-  color: var(--ui-primary);
-}
-
-.sync-badge--busy {
-  background: var(--ui-blue-soft);
-  color: var(--ui-blue);
-}
-
-.sync-badge--warn {
-  background: var(--ui-warning-soft);
-  color: var(--ui-warning);
-}
-
-.sync-badge--muted {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-soft);
-  color: var(--ui-muted);
-}
-
-/* 来源切换：检测到本机缓存时才出现。 */
-.sync-segment {
-  display: inline-flex;
-  max-width: 100%;
-  align-self: flex-start;
-  gap: 2px;
-  padding: 3px;
-  overflow-x: auto;
-  border-radius: 10px;
-  background: var(--ui-surface-soft);
-}
-
-.sync-segment__btn {
-  flex: none;
-  padding: 5px 12px;
-  border: 0;
-  border-radius: 7px;
-  color: var(--ui-muted);
-  background: transparent;
-  font: inherit;
-  font-size: 13px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.sync-segment__btn.is-active {
-  color: var(--ui-ink);
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-sm);
-  font-weight: var(--fw-600);
-}
-
-.sync-segment__btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-.sync-segment__btn:focus-visible,
 .sync-link:focus-visible {
   outline: 2px solid var(--ui-primary);
   outline-offset: 2px;
@@ -777,16 +655,22 @@ onBeforeUnmount(() => {
 /* 文件框：点选或拖入，载入后显示文件名与解析结果。 */
 .sync-drop {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 12px;
-  padding: 12px 14px;
   border: 1px dashed var(--ui-border-strong);
   border-radius: var(--ui-radius-control);
   background: color-mix(in srgb, var(--ui-surface-soft) 60%, transparent);
   transition:
     border-color 0.15s ease,
     background 0.15s ease;
+}
+
+.sync-drop__content {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin: 12px;
 }
 
 .sync-drop.is-over {
@@ -854,9 +738,6 @@ onBeforeUnmount(() => {
 
 .sync-locate code {
   min-width: 0;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--ui-surface-soft);
   color: var(--ui-ink);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
@@ -877,39 +758,6 @@ onBeforeUnmount(() => {
   text-decoration: underline;
 }
 
-.sync-paste-toggle {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: 2px;
-  color: var(--ui-muted);
-}
-
-.sync-paste-toggle:hover {
-  color: var(--ui-ink);
-  text-decoration: none;
-}
-
-.sync-paste-toggle__chevron {
-  font-size: 14px;
-  transition: transform 0.15s ease;
-}
-
-.sync-paste-toggle__chevron.is-open {
-  transform: rotate(90deg);
-}
-
-/* 操作行：校验选项在左，主操作在右，紧跟来源与导入区。 */
-.sync-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--ui-border);
-}
-
 .sync-force-toggle {
   display: inline-flex;
   align-items: center;
@@ -921,29 +769,17 @@ onBeforeUnmount(() => {
 }
 
 .sync-job {
-  overflow: hidden;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-soft);
-}
-
-.sync-job--running {
-  border-color: color-mix(in srgb, var(--ui-blue) 35%, var(--ui-border));
-}
-
-.sync-job--succeeded {
-  border-color: color-mix(in srgb, var(--ui-primary) 35%, var(--ui-border));
-}
-
-.sync-job--failed {
-  border-color: color-mix(in srgb, var(--ui-danger) 40%, var(--ui-border));
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  border-top: 1px solid var(--ui-border);
 }
 
 .sync-job__head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 9px 12px;
+  margin-top: 12px;
   color: var(--ui-ink);
   font-size: 13px;
 }
@@ -974,7 +810,6 @@ onBeforeUnmount(() => {
 
 .sync-progress {
   height: 4px;
-  margin: 0 12px 8px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--ui-border);
@@ -987,24 +822,27 @@ onBeforeUnmount(() => {
 }
 
 .sync-job__summary {
-  padding: 0 12px 9px;
   color: var(--ui-ink);
   font-size: 12px;
   line-height: 1.5;
 }
 
 .sync-job__error {
-  padding: 0 12px 9px;
   color: var(--ui-danger);
   font-size: 12px;
   line-height: 1.5;
 }
 
+.sync-job__divider {
+  inline-size: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--ui-border);
+}
+
 .sync-job__log {
   margin: 0;
-  padding: 9px 12px;
-  border-top: 1px solid var(--ui-border);
-  background: color-mix(in srgb, var(--ui-ink) 4%, transparent);
+  background: transparent;
   color: var(--ui-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;

@@ -165,8 +165,8 @@ onBeforeUnmount(() => unlockPage(false))
             <h2 :id="titleId">
               确认兑换
             </h2>
-            <button type="button" class="close-button" aria-label="关闭兑换确认" :disabled="busy" @click="close">
-              ×
+            <button type="button" class="ui-close-button close-button" aria-label="关闭兑换确认" :disabled="busy" @click="close">
+              <span class="i-carbon-close" aria-hidden="true" />
             </button>
           </header>
 
@@ -191,26 +191,30 @@ onBeforeUnmount(() => unlockPage(false))
           <div class="quantity-section">
             <label for="star-sand-exchange-quantity">兑换数量</label>
             <div class="quantity-control">
-              <button type="button" aria-label="减少兑换数量" :disabled="busy || quantity <= 1" @click="setQuantity(quantity - 1)">
-                −
-              </button>
-              <input
-                id="star-sand-exchange-quantity"
-                ref="quantityInput"
-                v-model="quantityText"
-                type="text"
-                inputmode="numeric"
-                pattern="[0-9]*"
-                autocomplete="off"
-                :disabled="busy"
-                :aria-invalid="!!validationMessage"
-                :aria-describedby="validationMessage ? 'star-sand-exchange-error' : undefined"
-                @blur="normalizeQuantity"
-                @keydown.enter.prevent="confirm"
-              >
-              <button type="button" aria-label="增加兑换数量" :disabled="busy || !validQuantity || (maxCount !== null && quantity >= maxCount)" @click="setQuantity(quantity + 1)">
-                ＋
-              </button>
+              <div class="number-field-native">
+                <input
+                  id="star-sand-exchange-quantity"
+                  ref="quantityInput"
+                  v-model="quantityText"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  autocomplete="off"
+                  :disabled="busy"
+                  :aria-invalid="!!validationMessage"
+                  :aria-describedby="validationMessage ? 'star-sand-exchange-error' : undefined"
+                  @blur="normalizeQuantity"
+                  @keydown.enter.prevent="confirm"
+                >
+                <div class="base-field__stepper">
+                  <button type="button" aria-label="增加兑换数量" :disabled="busy || !validQuantity || (maxCount !== null && quantity >= maxCount)" @click="setQuantity(quantity + 1)">
+                    <span class="i-carbon-chevron-up" />
+                  </button>
+                  <button type="button" aria-label="减少兑换数量" :disabled="busy || quantity <= 1" @click="setQuantity(quantity - 1)">
+                    <span class="i-carbon-chevron-down" />
+                  </button>
+                </div>
+              </div>
               <button type="button" class="maximum-button" :disabled="busy || maxCount === null || maxCount < 1" @click="setQuantity(maxCount || 1)">
                 最大
               </button>
@@ -232,11 +236,11 @@ onBeforeUnmount(() => unlockPage(false))
             请再次确认商品和数量。确认后将立即扣除星砂并发放奖励。
           </p>
           <div class="dialog-actions">
-            <button type="button" class="cancel-button" :disabled="busy" @click="close">
-              取消
-            </button>
             <button type="button" class="confirm-button" :disabled="busy || !validQuantity" @click="confirm">
               {{ busy ? '兑换中…' : `确认兑换 ${validQuantity ? quantity : ''} 份` }}
+            </button>
+            <button type="button" class="cancel-button" :disabled="busy" @click="close">
+              取消
             </button>
           </div>
         </section>
@@ -373,39 +377,25 @@ onBeforeUnmount(() => unlockPage(false))
 }
 .quantity-control {
   display: grid;
-  grid-template-columns: 40px minmax(62px, 1fr) 40px 54px;
+  grid-template-columns: max-content 54px;
+  align-items: center;
   gap: 6px;
 }
-.quantity-control button,
-.quantity-control input {
+.quantity-control > .maximum-button {
   height: var(--ui-content-item-control-height-30);
   border: 1px solid #81c8e8;
   border-radius: 9px;
 }
-.quantity-control button {
+.quantity-control > .maximum-button {
   color: white;
   background: #286ea9;
   font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-700);
   cursor: pointer;
 }
-.quantity-control button:disabled {
+.quantity-control > .maximum-button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-.quantity-control input {
-  min-width: 0;
-  padding: 0 7px;
-  color: #42310e;
-  background: #fff9d8;
-  font-size: var(--ui-font-size-large-15);
-  font-weight: var(--fw-700);
-  text-align: center;
-  outline: none;
-}
-.quantity-control input:focus {
-  border-color: #fff0a0;
-  box-shadow: 0 0 0 3px rgba(255, 239, 145, 0.25);
 }
 .quantity-control .maximum-button {
   font-size: var(--ui-content-item-font-height-tiny-12);

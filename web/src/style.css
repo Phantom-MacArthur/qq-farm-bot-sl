@@ -61,6 +61,8 @@ textarea * {
     radial-gradient(900px 480px at 100% 100%, var(--ui-bg-glow-2), transparent 70%), var(--ui-bg);
   --ui-table-head: #edf2eb;
   --ui-radius-control: 10px;
+  --ui-compact-field-height: 26px;
+  --ui-compact-field-radius: 6px;
   /* 搜索、筛选、排序、刷新共用尺寸：高度固定，宽度由内容适配模板按文案撑开。 */
   --ui-font-size-tiny-12: 12px;
   --ui-font-size-small-13: 13px;
@@ -518,37 +520,87 @@ th {
   white-space: nowrap;
 }
 
-/* 控件是 naive-ui 根节点，这里只按“非标签的子节点”取宽度。
-   行内标签的字段不撑满整列；竖向步进已嵌进框内，4.25rem = 68px 仍能容纳四位数字。 */
-.base-field--inline > :not(.base-field__label) {
+/* 行内普通字段保持紧凑，数字字段使用统一宽度。 */
+.base-field--inline > :not(.base-field__label, .base-field__number--inset) {
   min-width: 0;
   flex: 1 1 auto;
   max-width: 4.25rem;
 }
 
-/* 竖向上下箭头走 naive 的 suffix 插槽嵌在框内；为了给四位数字让位，
-   左右内边距从默认 12px/8px 收到 6px。这里改的是 naive 的 --n-padding-* 变量，
-   跟文件底部 .n-input 的 --n-color 覆盖是同一套做法。 */
+.settings-grid--compact {
+  grid-auto-rows: 26px;
+}
+
+/* 数字输入框模板：在同一栏内使用竖向步进按钮。 */
+.base-field__number--inset,
+.number-field-native {
+  --number-field-width: 76px;
+  --number-field-height: var(--ui-compact-field-height);
+  --number-field-font-size: 13px;
+  --number-field-radius: var(--ui-compact-field-radius);
+  --number-field-padding-start: 5px;
+  --number-field-padding-end: 1.5px;
+  box-sizing: border-box;
+  width: var(--number-field-width) !important;
+  flex: none;
+}
+
 .base-field__number--inset .n-input {
-  --n-padding-left: 6px !important;
-  --n-padding-right: 6px !important;
+  --n-border-radius: var(--number-field-radius) !important;
+  --n-padding-left: var(--number-field-padding-start) !important;
+  --n-padding-right: var(--number-field-padding-end) !important;
+}
+
+.base-field__number--inset .n-input .n-input__suffix {
+  margin-inline-start: 1px;
+  padding: 0;
+}
+
+.base-field__number--inset .n-input__input-el,
+.number-field-native > input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+}
+
+.number-field-native {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--number-field-height);
+  padding-inline: var(--number-field-padding-start) var(--number-field-padding-end);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--number-field-radius);
+  background: var(--glass-input);
+}
+
+.number-field-native:focus-within {
+  border-color: var(--ui-primary);
+}
+
+.number-field-native > input {
+  width: 0;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ui-ink);
+  font-size: var(--number-field-font-size);
 }
 
 .base-field__stepper {
   display: flex;
   flex: none;
-  /* naive 的 suffix 容器没有给 align-items，默认会拉满整行高度把箭头顶到上下边界 */
   align-self: center;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
 }
 
 .base-field__stepper button {
   display: inline-flex;
-  width: 12px;
-  /* 输入框 content 高 36px（heightMedium 38px 减上下 1px 边框），
-     两个 14px 按钮 + 1px 间隙 = 29px，上下各留 3.5px 不碰边框 */
-  height: 14px;
+  width: 13px;
+  height: 11px;
   align-items: center;
   justify-content: center;
   padding: 0;
@@ -556,10 +608,15 @@ th {
   border-radius: 3px;
   background: none;
   color: var(--theme-text);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: 16px;
   line-height: 1;
-  opacity: 0.5;
+  opacity: 0.75;
   cursor: pointer;
+}
+
+.base-field__stepper button > span {
+  mask-position: center;
+  mask-size: 112.5% 112.5%;
 }
 
 .base-field__stepper button:hover:not(:disabled) {
@@ -628,10 +685,10 @@ th {
 }
 
 .page-card-surface {
-  --inset-top: 16px;
-  --inset-right: 16px;
-  --inset-bottom: 16px;
-  --inset-left: 16px;
+  --inset-top: var(--ui-main-card-inset);
+  --inset-right: var(--ui-main-card-inset);
+  --inset-bottom: var(--ui-main-card-inset);
+  --inset-left: var(--ui-main-card-inset);
   border: 1px solid var(--glass-border) !important;
   border-radius: var(--ui-radius-card) !important;
   background: var(--glass-card) !important;
@@ -802,7 +859,14 @@ th {
   width: auto;
 }
 
-.panel-multiselect-toggle .n-button__content {
+.n-button:is(.panel-multiselect-toggle, .panel-multiselect-action) {
+  --ui-disabled-button-weight: 560;
+  --n-font-weight: 560 !important;
+  font-weight: 560;
+}
+
+:is(.panel-multiselect-toggle, .panel-multiselect-action) .n-button__content {
+  font-weight: 560;
   gap: 4px;
   white-space: nowrap;
 }
@@ -853,9 +917,8 @@ th {
 }
 
 /* —— 卡片标题栏统一格式 ——
-   所有页面卡片顶部的标题栏共用：上下 16px 留白、下分隔线、上半圆角、与表头同底色，
-   默认用 -16px 外边距抵消卡片内容层的 16px 外边距，使背景与边框贴边。
-   卡片本身没有内边距的（农场、活动列表）叠加 --flush 免出血；
+   所有页面卡片顶部的标题栏共用：上下 12px 留白、下分隔线、上半圆角、与表头同底色，
+   标题栏贴齐卡片边缘，标题栏内容与正文通过各自的外边距留白。
    标题栏默认吸顶（top 取 --sticky-top，与上方子菜单保持原间距），无需再手动叠加 .panel-sticky；
    列方向、gap 等布局差异留在各页 scoped 里。 */
 .panel-titlebar {
@@ -868,8 +931,8 @@ th {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: -16px -16px 0;
-  --inset-top: 16px; --inset-right: 16px; --inset-bottom: 16px; --inset-left: 16px;
+  margin: 0;
+  --inset-top: var(--ui-main-card-inset); --inset-right: var(--ui-main-card-inset); --inset-bottom: var(--ui-main-card-inset); --inset-left: var(--ui-main-card-inset);
   border-bottom: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card) var(--ui-radius-card) 0 0;
   background: var(--ui-table-head);
@@ -879,8 +942,13 @@ th {
 :where(.margin-shell) {
   display: flow-root;
 }
-.margin-shell {
+.margin-shell,
+.margin-shell > .margin-content,
+.margin-shell > .margin-content > .panel-scroll-body {
   padding: 0 !important;
+}
+.panel-scroll-layout.margin-shell > .margin-content:has(> .panel-titlebar--flush) {
+  margin: 0;
 }
 .margin-content {
   display: inherit;
@@ -916,6 +984,16 @@ th {
   margin: 0;
 }
 
+/* 将普通标题栏原来由外壳承担的留白移到正文。 */
+.margin-content:has(> .panel-titlebar:not(.panel-titlebar--flush)) {
+  margin-block-start: 0;
+  margin-inline: 0;
+}
+
+:where(.margin-content:has(> .panel-titlebar:not(.panel-titlebar--flush))) > :not(.panel-titlebar, .panel-scroll-body--bleed) {
+  margin-inline: var(--ui-main-card-inset);
+}
+
 /* —— 可复用：标题栏固定 + 内容区独立滚动 ——
    带 .panel-titlebar 的卡片不再让整页滚动：标题栏固定在卡片顶部（取消吸顶，
    滚动内容便不会经过其上方圆角缺口），下方内容区独自滚动并裁剪溢出，
@@ -926,7 +1004,7 @@ th {
 .page-scroll:has(.panel-scroll-layout) {
   overflow-y: auto;
   /* 外层横向滚动条已占用的高度算入视口底部留白。 */
-  --page-pad-bottom: max(0px, calc(var(--page-pad, 16px) - var(--page-bottom-inset, 0px)));
+  --page-pad-bottom: max(0px, calc(var(--page-pad, 12px) - var(--page-bottom-inset, 0px)));
 }
 /* 页面包裹层提供可用高度，卡片作为路由根时则直接按内容取高。 */
 .page-scroll > :not(.panel-scroll-layout):has(.panel-scroll-layout) {
@@ -980,6 +1058,15 @@ th {
   box-shadow: none;
 }
 
+/* 内容区内的状态提示直接使用所在卡片的背景和边界。 */
+:is(.panel-scroll-body, .page-card-surface, .book-card, .n-card)
+  :is(.empty-state, .offline-state) {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
 /* 资产卡片共用的当日净变化标记。 */
 .asset-daily-change {
   overflow: hidden;
@@ -1013,12 +1100,16 @@ th {
 /* —— 可复用：内容区铺满卡片宽度 ——
    少数列表/表格按「出血到卡片边缘」设计（如节令日历的奖励按钮列需要完整宽度），
    子内容一旦越过 .panel-scroll-body 的内容盒就会在 overflow-y:auto 上撑出横向滚动条。
-   此时让内容区自身横向出血到卡片边缘（出血量 = 卡片内边距 --panel-pad，默认 16px），
+   此时让内容区自身横向出血到卡片边缘（出血量 = 卡片内边距 --panel-pad，默认 12px），
    子内容无需越界即可容纳；卡片自身的 overflow: clip 负责圆角裁切，不会产生页面级滚动条。
    与 .panel-list 二选一：普通行式列表用 .panel-list（内容区等宽），
    需要整行铺满卡片的用 .panel-scroll-body--bleed。 */
 .panel-scroll-body--bleed {
-  margin-inline: calc(-1 * var(--panel-pad, 16px));
+  margin-inline: calc(-1 * var(--ui-main-card-inset)) calc(-1 * var(--panel-pad, var(--ui-main-card-inset)));
+}
+
+.margin-content:has(> .panel-titlebar:not(.panel-titlebar--flush)) > .panel-scroll-body--bleed {
+  margin-inline: 0;
 }
 /* —— 可复用：撕页日历图标 ——
    结构固定为 .date-leaf > .date-leaf__month（顶部月份条）+ .date-leaf__day（大号日期数字）
@@ -1574,7 +1665,7 @@ select:focus-visible {
 
 .page-tabs.n-tabs.n-tabs--line-type {
   --page-tab-width: 104px;
-  --page-tab-gap: 16px;
+  --page-tab-gap: 12px;
   --n-tab-gap: var(--page-tab-gap) !important;
 }
 
@@ -1961,7 +2052,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
 }
 
 .farm-mode-switch {
@@ -2010,7 +2101,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 16px;
+  gap: 10px 12px;
   margin-left: auto;
 }
 
@@ -2084,9 +2175,10 @@ select:focus-visible {
 /* New card grids should use these shared spacing values. */
 :root {
   --ui-card-grid-gap: 12px;
+  --ui-shop-card-min-width: 300px;
+  --ui-main-card-inset: 12px;
   /* 卡片内容层距底边的默认外边距。 */
   --ui-card-content-bottom-margin: 10px;
-  --ui-card-content-padding: 16px;
 }
 
 
@@ -2124,6 +2216,11 @@ button:disabled,
   font-weight: var(--ui-disabled-button-weight) !important;
   opacity: 0.5 !important;
 }
+
+/* 纯文字按钮保留加载锁，避免临时插入图标改变按钮宽度。 */
+.n-button:not(.button-has-icon) > .n-button__icon:has(.n-base-loading) {
+  display: none;
+}
 .n-button.n-button--disabled {
   --n-text-color-disabled: var(--ui-disabled-button-text) !important;
   --n-color-disabled: var(--ui-disabled-button-bg) !important;
@@ -2147,21 +2244,62 @@ button:disabled,
   font-size: var(--ui-content-item-font-height-tiny-12);
 }
 :is(.n-button, .n-input:not(.n-input--textarea), .n-base-selection) {
-  --n-font-size: var(--ui-font-size-small-13) !important;
+  --n-font-size: var(--number-field-font-size, var(--ui-font-size-small-13)) !important;
 }
 :is(.n-button:not(.bag-item__action-tiny), .n-input:not(.n-input--textarea), .n-base-selection) {
-  --n-height: var(--ui-content-item-control-height-30) !important;
+  --n-height: var(--number-field-height, var(--ui-content-item-control-height-30)) !important;
 }
 :is(.panel-titlebar, .book-toolbar, .log-filters, .toolbar-filters, .toolbar-control, .friends-toolbar)
   :is(.n-button, .n-input:not(.n-input--textarea), .n-base-selection),
 .toolbar-control:is(.n-button, .n-input, .n-base-selection) {
-  --n-height: var(--ui-content-titlebar-control-height-34) !important;
+  --n-height: var(--number-field-height, var(--ui-content-titlebar-control-height-34)) !important;
 }
 :is(.panel-titlebar, .book-toolbar, .log-filters, .toolbar-filters, .toolbar-control, .friends-toolbar)
   :is(.n-button, .toolbar-fit),
 .toolbar-control.n-button {
   height: var(--ui-content-titlebar-control-height-34) !important;
 }
+/* 关闭按钮与 Naive UI 内置关闭按钮共用同一交互样式。 */
+:is(.ui-close-button, .n-base-close) {
+  --ui-close-size: 18px;
+  --ui-close-icon-size: 12px;
+  display: inline-grid;
+  box-sizing: border-box;
+  width: var(--ui-close-size) !important;
+  height: var(--ui-close-size) !important;
+  flex: none;
+  place-items: center;
+  padding: 0 !important;
+  border: 1px solid transparent !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: var(--ui-subtle) !important;
+  font-size: var(--ui-close-icon-size) !important;
+  line-height: 1;
+  cursor: pointer;
+}
+
+:is(.ui-close-button, .n-base-close) > :is(span, div, svg) {
+  width: var(--ui-close-icon-size) !important;
+  height: var(--ui-close-icon-size) !important;
+  color: inherit !important;
+  font-size: inherit !important;
+}
+
+.n-base-close::before {
+  content: none !important;
+}
+
+:is(.ui-close-button, .n-base-close):not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) {
+  border-color: currentColor !important;
+  color: var(--ui-primary) !important;
+}
+
+:is(.ui-close-button, .n-base-close):is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .n-button--circle {
   --n-width: var(--ui-content-item-control-height-30) !important;
 }
@@ -2250,7 +2388,7 @@ progress.ui-progress-track::-webkit-progress-bar {
 .mall-typography :is(
   .page-tabs .n-tabs-tab, .shop-asset, .shop-asset b, .shop-bar__status,
   .goods-tag, .goods-price, .goods-price strong, .goods-card__single b,
-  .reward-total, .reward-chip b, .shop-message,
+  .reward-total, .shop-message,
   .empty-state__title, .empty-state__description,
   .merchant-status, .merchant-status__text, .merchant-discount, .merchant-offer__qty,
   .merchant-price, .merchant-price strong, .merchant-hint, .history-empty,
@@ -2280,7 +2418,229 @@ progress.ui-progress-track::-webkit-progress-bar {
   font-weight: normal;
 }
 
-.mall-typography .panel-titlebar .n-button {
+.mall-typography .panel-titlebar .n-button:not(:where(.rare-heading *)) {
   --n-font-size: var(--ui-content-item-font-height-tiny-12) !important;
   font-weight: normal;
+}
+
+/* 活动列表卡片模板 */
+.activity-entry {
+  position: relative;
+  min-height: 92px;
+  display: flex;
+  overflow: hidden;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  color: var(--ui-ink);
+  text-align: left;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-sm);
+  cursor: pointer;
+  appearance: none;
+}
+
+.activity-entry--supported:not(:disabled):is(:hover, :active, :focus-visible) {
+  border-color: var(--ui-primary);
+  transform: none;
+}
+
+.activity-entry--upcoming {
+  border-color: rgba(186, 125, 27, 0.3);
+}
+
+.activity-entry--ended {
+  border-color: rgba(89, 102, 97, 0.18);
+  background: color-mix(in srgb, var(--ui-surface-soft) 70%, transparent);
+}
+
+/* 常驻条目与限时活动共用同一套卡片，只把边框和标记换成橙黄以示区分。
+   这条要放在 upcoming/ended 之后，才能覆盖它们对边框色的设置。 */
+.activity-entry--standing {
+  border: 1.5px solid var(--ui-warning);
+  background: color-mix(in srgb, var(--ui-warning-soft) 40%, var(--ui-surface));
+}
+
+.activity-entry--standing.activity-entry--supported:not(:disabled):is(:hover, :active, :focus-visible) {
+  border-color: color-mix(in srgb, var(--ui-warning) 75%, white);
+}
+
+.activity-entry--standing .activity-entry__icon,
+.activity-entry--standing .activity-entry__status {
+  border-color: color-mix(in srgb, var(--ui-warning) 26%, transparent);
+  color: var(--ui-warning);
+  background: var(--ui-warning-soft);
+}
+
+.activity-entry:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.activity-entry__topline {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* 图标与活动名同处左侧一组：名称紧贴图标右侧，右端留给状态标签。 */
+.activity-entry__ident {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.activity-entry__topline {
+  margin-bottom: 10px;
+}
+
+.activity-entry__icon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+}
+
+.activity-entry__icon > span {
+  font-size: var(--ui-font-size-large-15);
+}
+
+/* 图标图片限制在图标框内，避免溢出后贴到右侧活动名。 */
+.activity-entry__icon img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.activity-entry__status {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid rgba(67, 141, 99, 0.18);
+  border-radius: 999px;
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-weight: 400;
+}
+
+.activity-entry--upcoming .activity-entry__icon,
+.activity-entry--upcoming .activity-entry__status {
+  color: var(--ui-warning);
+  background: var(--ui-warning-soft);
+}
+
+.activity-entry--ended .activity-entry__icon,
+.activity-entry--ended .activity-entry__status {
+  color: var(--ui-muted);
+  background: var(--ui-bg-soft);
+}
+
+.activity-entry__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-ink);
+  font-size: var(--ui-font-size-large-15);
+  font-weight: 400;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 日期与状态提示同一行：日期在左，提示在右。 */
+.activity-entry__period {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--ui-muted);
+  font-size: var(--ui-content-item-font-height-tiny-12);
+}
+
+.activity-entry__period-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 状态提示：与日期同行，靠右。 */
+.activity-entry__hint {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.activity-entry__hint > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-weight: 400;
+}
+
+.activity-entry--supported .activity-entry__hint > span {
+  color: var(--ui-primary);
+}
+
+.activity-entry__hint .i-carbon-arrow-right,
+.activity-entry__hint .i-carbon-locked {
+  font-size: var(--ui-font-size-small-13);
+}
+
+.activity-entry__icon .activity-entry__pet {
+  width: 26px;
+  height: 26px;
+}
+/* 顶部消息限制在应用标题和账号操作之间。 */
+@supports (left: anchor(left)) {
+  @media (min-width: 800px) {
+    body:has(.page-header__toast-anchor) .n-message-container.app-toast-lane {
+      position-anchor: --app-toast-lane;
+      left: anchor(left);
+      right: anchor(right);
+      top: anchor(top);
+      align-items: flex-start;
+      justify-content: flex-start;
+    }
+  }
+}
+
+.n-message-container.app-toast-lane {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+}
+
+.app-toast-lane .n-message-wrapper {
+  flex: none;
+  min-width: 0;
+  margin-inline: 0;
+}
+
+.app-toast-lane .n-message {
+  min-width: 0;
+  max-width: none;
+  overflow: visible;
+}
+
+.app-toast-lane .n-message__content {
+  flex: none;
+  overflow: visible;
+  white-space: nowrap;
 }

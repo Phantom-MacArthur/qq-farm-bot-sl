@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BaseInput from '@/components/ui/BaseInput.vue'
 import type { PetItem } from '@/stores/pet-diary'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
@@ -553,8 +554,8 @@ watch(pet, (value) => {
           <h2 id="pet-exchange-title">
             兑换
           </h2>
-          <button type="button" class="pet-dialog__close" aria-label="关闭兑换窗口" @click="exchangeDialog?.close()">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
+          <button type="button" class="ui-close-button pet-dialog__close" aria-label="关闭兑换窗口" @click="exchangeDialog?.close()">
+            <span class="i-carbon-close" aria-hidden="true" />
           </button>
         </header>
         <div v-if="exchangeItem" class="pet-dialog__body">
@@ -567,13 +568,11 @@ watch(pet, (value) => {
           </div>
           <label class="pet-field" for="pet-exchange-quantity">兑换数量</label>
           <div class="pet-quantity">
-            <button type="button" :disabled="!!pending || exchangeQuantity <= 1" aria-label="减少兑换数量" @click="exchangeQuantity = Math.max(1, (Number(exchangeQuantity) || 1) - 1)">
-              −
-            </button>
-            <input id="pet-exchange-quantity" v-model.number="exchangeQuantity" type="number" inputmode="numeric" min="1" :max="exchangeLimit" :disabled="!!pending">
-            <button type="button" :disabled="!!pending || exchangeQuantity >= exchangeLimit" aria-label="增加兑换数量" @click="exchangeQuantity = Math.min(exchangeLimit, (Number(exchangeQuantity) || 0) + 1)">
-              +
-            </button>
+            <BaseInput
+              type="number" class="w-18" :model-value="exchangeQuantity" :min="1" :max="exchangeLimit || 1" :precision="0"
+              :input-props="{ id: 'pet-exchange-quantity', inputmode: 'numeric' }" :disabled="!!pending"
+              @update:model-value="exchangeQuantity = Number($event) || 1"
+            />
             <button type="button" :disabled="!!pending || !affordableQuantity" @click="exchangeQuantity = affordableQuantity">
               最大
             </button>
@@ -601,8 +600,8 @@ watch(pet, (value) => {
           <h2 id="pet-record-title">
             互动记录
           </h2>
-          <button type="button" class="pet-dialog__close" aria-label="关闭互动记录" @click="recordDialog?.close()">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
+          <button type="button" class="ui-close-button pet-dialog__close" aria-label="关闭互动记录" @click="recordDialog?.close()">
+            <span class="i-carbon-close" aria-hidden="true" />
           </button>
         </header>
         <div class="pet-dialog__body">
@@ -993,7 +992,7 @@ watch(pet, (value) => {
 .pet-content {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   width: 100%;
   max-width: 1060px;
   margin: 0 auto;
@@ -1006,7 +1005,7 @@ watch(pet, (value) => {
 .pet-solar {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 /* ---------- 通用控件 ---------- */
@@ -1135,7 +1134,7 @@ watch(pet, (value) => {
 .pet-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 16px;
+  gap: 12px;
   align-items: start;
 }
 
@@ -1143,7 +1142,7 @@ watch(pet, (value) => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px;
+  padding: var(--ui-main-card-inset);
   border: 1px solid var(--pet-line);
   border-radius: 14px;
   background: #fff;
@@ -1618,7 +1617,7 @@ watch(pet, (value) => {
 .pet-album__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 16px;
+  gap: 12px;
 }
 
 .pet-photo {
@@ -2024,7 +2023,7 @@ watch(pet, (value) => {
   gap: 12px;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 18px 20px;
+  padding: 12px 18px 20px;
 }
 
 .pet-dialog__product {
@@ -2091,22 +2090,6 @@ watch(pet, (value) => {
 .pet-quantity button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.pet-quantity input {
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
-  height: var(--ui-content-item-control-height-30);
-  padding: 0 10px;
-  border: 1px solid var(--pet-line);
-  border-radius: 10px;
-  background: #fff;
-  color: var(--pet-ink);
-  font-size: var(--ui-font-size-medium-14);
-  font-weight: 800;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 
 .pet-costs {

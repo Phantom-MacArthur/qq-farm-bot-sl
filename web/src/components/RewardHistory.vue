@@ -52,9 +52,9 @@ async function openHistory() {
         <header class="reward-history__titlebar panel-titlebar panel-titlebar--flush">
           <div class="reward-history__header">
             <h2>领取记录</h2>
-            <BaseButton variant="ghost" aria-label="关闭领取记录" @click="showHistory = false">
+            <button type="button" class="ui-close-button" aria-label="关闭领取记录" @click="showHistory = false">
               <span class="i-carbon-close" aria-hidden="true" />
-            </BaseButton>
+            </button>
           </div>
         </header>
         <p v-if="historyLoading" class="reward-history__message">正在读取领取记录…</p>

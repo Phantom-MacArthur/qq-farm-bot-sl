@@ -139,6 +139,7 @@ onBeforeUnmount(() => store.reset())
         <template #overview>
           <BookOverview
             embedded
+            hide-title
             title="蓝晶藏品"
             icon="i-carbon-trophy"
             :badge-value="isOffline ? 0 : data?.activatedCount ?? 0"
@@ -289,11 +290,11 @@ onBeforeUnmount(() => store.reset())
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .book-page:not(:has(> .offline-state)) {
-  padding-bottom: 16px;
+  padding-bottom: 12px;
 }
 
 .book-loading {
@@ -350,7 +351,7 @@ onBeforeUnmount(() => store.reset())
 .collection-detail {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .collection-detail__hero {

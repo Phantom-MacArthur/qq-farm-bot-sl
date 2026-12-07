@@ -217,13 +217,16 @@ const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
 };
 
 /**
- * 保留旧版启停设置，微信掉线重登统一使用五分钟间隔。
+ * 旧配置缺少重登间隔时沿用五分钟。
  */
 function normalizeAutoCodeRefresh(input: unknown): AutoCodeRefreshConfig {
     const src: any = (input && typeof input === 'object') ? input : {};
+    const seconds = Number(src.offlineDelaySeconds);
     return {
         offlineEnabled: (src.offlineEnabled ?? src.enabled) !== false,
-        offlineDelaySeconds: OFFLINE_RECONNECT_INTERVAL_SECONDS,
+        offlineDelaySeconds: Number.isFinite(seconds) && seconds > 0
+            ? Math.min(1440, Math.max(1, Math.round(seconds / 60))) * 60
+            : OFFLINE_RECONNECT_INTERVAL_SECONDS,
     };
 }
 

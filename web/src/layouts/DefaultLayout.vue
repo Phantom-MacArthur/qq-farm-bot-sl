@@ -12,7 +12,6 @@ const route = useRoute()
 const { activityUsesCustomLayout, layoutMinWidth } = storeToRefs(useAppStore())
 const customActivityLayout = computed(() => ['activity-center', 'ranch-activity-center'].includes(String(route.name)) && activityUsesCustomLayout.value)
 const showPageHeader = computed(() => !route.meta.fullBleed && !customActivityLayout.value)
-const compactSettings = computed(() => Boolean(route.meta.settingsPage))
 const scrolled = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
 const pageTabsTarget = ref<HTMLElement | null>(null)
@@ -62,7 +61,7 @@ onBeforeUnmount(() => {
     <Sidebar />
 
     <main class="app-main relative h-full min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden">
-      <div class="app-content min-h-0 flex flex-1 flex-col overflow-hidden" :class="{ 'is-scrolled': scrolled, 'app-content--settings': compactSettings }">
+      <div class="app-content min-h-0 flex flex-1 flex-col overflow-hidden" :class="{ 'is-scrolled': scrolled }">
         <div v-if="showPageHeader" class="page-header-bar">
           <div class="page-header-content">
             <PageHeader />
@@ -98,7 +97,7 @@ onBeforeUnmount(() => {
   flex: 1 1 0%;
   min-height: 0;
   /* 最小宽度包含侧栏；外层统一横向滚动，页头、侧栏与正文一起移动。 */
-  min-width: var(--app-min-width);
+  min-width: max(var(--app-min-width), var(--ranch-row-layout-width, 0px));
 }
 
 /* 滚动条补偿直接生效，不能被全局动效规则变成 padding/margin 过渡。 */
@@ -110,15 +109,11 @@ onBeforeUnmount(() => {
 
 /* 页头和内容共用左右留白，顶栏透出页面原有的渐变背景。 */
 .app-content {
-  --page-pad: 16px;
-  /* 滚动条占位包含在右侧留白内，避免出现 16px + 滚动条宽度的额外间隙。 */
+  --page-pad: 12px;
+  /* 滚动条占位包含在右侧留白内。 */
   --page-pad-end: max(0px, calc(var(--page-pad) - var(--scrollbar-w, 0px)));
   /* 吸顶偏移与 .page-scroll > * 的 margin-block-start 一致：吸顶后工具栏与子菜单保持原间距。 */
   --sticky-top: 12px;
-}
-
-.app-content.app-content--settings {
-  --page-pad: var(--ui-settings-space);
 }
 
 .page-header-bar {

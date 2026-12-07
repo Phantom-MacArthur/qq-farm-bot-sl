@@ -8,6 +8,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useCloseFriendStore } from '@/stores/close-friend'
 import { useToastStore } from '@/stores/toast'
@@ -333,375 +334,392 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="close-friend">
-    <div class="cf-summary">
-      <img class="cf-summary__emblem" src="/friend-assets/badge-heart.png" alt="" width="32" height="25">
-      <span class="cf-summary__item">
-        <span class="cf-summary__icon i-carbon-friendship" />
-        <strong>{{ friends.length }}</strong> 密友
-      </span>
-      <span class="cf-summary__item" :class="{ 'is-warn': unreadApplications > 0 }">
-        <span class="cf-summary__icon i-carbon-user-follow" />
-        待处理 <strong>{{ applications.length }}</strong> 条<template v-if="unreadApplications"> · {{ unreadApplications }} 未读</template>
-      </span>
-      <span class="cf-summary__item">
-        <span class="cf-summary__icon i-carbon-user-multiple" />
-        可建立 <strong>{{ candidates.length }}</strong> 人
-      </span>
-      <NButton
-        class="cf-summary__refresh"
-        secondary
-        size="small"
-        :loading="loading"
-        :disabled="!currentAccountId || !currentAccountRunning"
-        title="重新读取密友数据"
-        @click="load(true)"
-      >
-        <template #icon>
-          <span class="i-carbon-renew" />
-        </template>
-        刷新
-      </NButton>
-    </div>
-
-    <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后读取密友数据" icon="i-carbon-user-avatar" bare />
-    <EmptyState v-else-if="!currentAccountRunning" title="账号未运行" description="启动账号后即可读取密友数据" icon="i-carbon-connection-signal-off" bare />
-    <EmptyState v-else-if="loading && !overview" title="正在读取" description="正在向游戏服务端拉取密友数据…" icon="i-carbon-loading" bare />
-
-    <template v-else>
-      <!-- 密友关系 -->
-      <section class="cf-card">
-        <header class="cf-card__head">
-          <img class="cf-card__icon" src="/friend-assets/icon-relation.png" alt="" width="26" height="26">
-          <h3>密友关系</h3>
-          <span class="cf-badge" :class="{ 'cf-badge--muted': friends.length === 0 }">{{ friends.length }} 人</span>
-        </header>
-
-        <p v-if="overview?.friendsError" class="cf-error">{{ overview.friendsError }}</p>
-        <p v-else-if="friends.length === 0" class="cf-muted">还没有建立任何密友关系。</p>
-
-        <ul v-else class="cf-friend-list">
-          <li v-for="friend in friends" :key="friend.gid" class="cf-friend">
-            <div class="cf-avatar" :class="{ 'is-empty': !canShowAvatar(friend.gid, friend.avatarUrl) }">
-              <img
-                v-if="canShowAvatar(friend.gid, friend.avatarUrl)"
-                :src="friend.avatarUrl"
-                alt=""
-                loading="lazy"
-                @error="onAvatarError(friend.gid)"
-              >
-              <span v-else class="i-carbon-user" />
-            </div>
-
-            <div class="cf-friend__identity">
-              <div class="cf-friend__name">
-                <strong>{{ friend.name || `GID:${friend.gid}` }}</strong>
-                <span v-if="friend.level > 0" class="cf-level">Lv.{{ friend.level }}</span>
-              </div>
-              <div class="cf-friend__gid">GID {{ friend.gid }}</div>
-              <div class="cf-friend__tags">
-                <span class="cf-relation" :class="`cf-relation--${friend.relationType}`">{{ relationBase(friend) }}</span>
-              </div>
-            </div>
-
-            <div class="cf-friend__intimacy">
-              <div class="cf-intimacy-line">
-                <img class="cf-heart" src="/friend-assets/icon-heart.png" alt="" width="16" height="13">
-                <strong>{{ formatNumber(friend.intimacy) }}</strong>
-                <span v-if="friend.relationLevel > 0" class="cf-level cf-level--relation">{{ friend.relationLevel }} 级</span>
-                <span class="cf-intimacy__meta">
-                  <template v-if="showIntimacyNext(friend)">本级 · 还差 {{ formatNumber(friend.intimacyNext) }}</template>
-                </span>
-              </div>
-              <div class="cf-meter" :title="`亲密度 ${formatNumber(friend.intimacy)} / ${formatNumber(intimacyTotal(friend))}`">
-                <div class="cf-meter__fill" :style="{ width: `${intimacyPercent(friend)}%` }">
-                  <span class="cf-meter__shine" />
-                </div>
-              </div>
-              <div
-                v-if="weeklyFor(friend.gid)"
-                class="cf-intimacy__foot"
-                :class="{ 'is-depleted': weeklyDepleted(friend.gid) }"
-              >
-                本周剩余 {{ formatNumber(weeklyFor(friend.gid)!.remaining) }} / {{ formatNumber(weeklyFor(friend.gid)!.limit) }}
-              </div>
-            </div>
-
-            <div class="cf-friend__stats">
-              <div class="cf-stat">
-                <span class="cf-stat__label">天数</span>
-                <span class="cf-stat__value">{{ formatNumber(friend.stats.days) }}</span>
-              </div>
-              <div class="cf-stat">
-                <span class="cf-stat__label">道具互动</span>
-                <span class="cf-stat__value">{{ formatNumber(friend.stats.itemInteractions) }}</span>
-              </div>
-              <div class="cf-stat">
-                <span class="cf-stat__label">摘取</span>
-                <span class="cf-stat__value">{{ formatNumber(friend.stats.stolenCrops) }}</span>
-              </div>
-              <div class="cf-stat">
-                <span class="cf-stat__label">打理</span>
-                <span class="cf-stat__value">{{ formatNumber(friend.stats.farmTended) }}</span>
-              </div>
-            </div>
-
-            <div class="cf-friend__ops">
-              <NButton
-                size="small"
-                secondary
-                :disabled="!!busyGid"
-                @click="openRemark(friend.gid, friend.name, friend.remark, friend.relationType)"
-              >
-                改称谓
-              </NButton>
-              <NButton
-                size="small"
-                secondary
-                type="error"
-                :loading="busyGid === friend.gid"
-                :disabled="!!busyGid && busyGid !== friend.gid"
-                @click="askDissolve(friend.gid, friend.name)"
-              >
-                解除
-              </NButton>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <!-- 收到的申请 -->
-      <section class="cf-card">
-        <header class="cf-card__head">
-          <img class="cf-card__icon" src="/friend-assets/icon-apply.png" alt="" width="26" height="26">
-          <h3>收到的密友申请</h3>
-          <span v-if="unreadApplications" class="cf-badge cf-badge--warn">{{ unreadApplications }} 条未读</span>
-          <span class="cf-badge" :class="{ 'cf-badge--muted': applications.length === 0 }">{{ applications.length }} 条</span>
-        </header>
-
-        <p v-if="overview?.applicationsError" class="cf-error">{{ overview.applicationsError }}</p>
-        <p v-else-if="applications.length === 0" class="cf-muted">当前没有待处理的密友申请。</p>
-
-        <ul v-else class="cf-rows">
-          <li v-for="app in applications" :key="app.gid" class="cf-row">
-            <div class="cf-avatar cf-avatar--sm" :class="{ 'is-empty': !canShowAvatar(`app-${app.gid}`, app.avatarUrl) }">
-              <img
-                v-if="canShowAvatar(`app-${app.gid}`, app.avatarUrl)"
-                :src="app.avatarUrl"
-                alt=""
-                loading="lazy"
-                @error="onAvatarError(`app-${app.gid}`)"
-              >
-              <span v-else class="i-carbon-user" />
-            </div>
-            <div class="cf-row__main">
-              <div class="cf-friend__name">
-                <strong>{{ app.name || `GID:${app.gid}` }}</strong>
-                <span v-if="app.level > 0" class="cf-level">Lv.{{ app.level }}</span>
-                <span v-if="app.unread" class="cf-dot" title="未读" />
-              </div>
-              <p class="cf-line">
-                想成为<em>{{ relationLabel(app.relationType, app.relationTypeName) }}</em>
-                <span class="cf-time">{{ formatTime(app.createdAt) }}</span>
-              </p>
-            </div>
-            <div class="cf-row__ops">
-              <NButton size="tiny" type="primary" secondary :loading="busyGid === app.gid" :disabled="!!busyGid" @click="acceptFriend(app.gid)">
-                接受
-              </NButton>
-              <NPopconfirm @positive-click="rejectFriend(app.gid)">
-                <template #trigger>
-                  <NButton size="tiny" quaternary :disabled="!!busyGid">拒绝</NButton>
-                </template>
-                拒绝 {{ app.name || `GID:${app.gid}` }} 的密友申请？
-              </NPopconfirm>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <!-- 可建立关系 -->
-      <section class="cf-card">
-        <header class="cf-card__head">
-          <img class="cf-card__icon" src="/friend-assets/icon-add.png" alt="" width="26" height="26">
-          <h3>可建立关系的好友</h3>
-          <span class="cf-badge" :class="{ 'cf-badge--muted': candidates.length === 0 }">{{ candidates.length }} 人</span>
-        </header>
-
-        <p v-if="overview?.candidatesError" class="cf-error">{{ overview.candidatesError }}</p>
-        <p v-else-if="candidates.length === 0" class="cf-muted">当前没有可建立关系的好友。</p>
-
-        <ul v-else class="cf-rows">
-          <li v-for="cand in candidates" :key="cand.gid" class="cf-row">
-            <div class="cf-avatar cf-avatar--sm" :class="{ 'is-empty': !canShowAvatar(`cand-${cand.gid}`, cand.avatarUrl) }">
-              <img
-                v-if="canShowAvatar(`cand-${cand.gid}`, cand.avatarUrl)"
-                :src="cand.avatarUrl"
-                alt=""
-                loading="lazy"
-                @error="onAvatarError(`cand-${cand.gid}`)"
-              >
-              <span v-else class="i-carbon-user" />
-            </div>
-            <div class="cf-row__main">
-              <div class="cf-friend__name">
-                <strong>{{ cand.name || `GID:${cand.gid}` }}</strong>
-                <span v-if="cand.level > 0" class="cf-level">Lv.{{ cand.level }}</span>
-              </div>
-              <p class="cf-line">
-                <img class="cf-heart" src="/friend-assets/icon-heart.png" alt="" width="16" height="13">
-                亲密度 <strong>{{ cand.intimacy }}</strong>
-              </p>
-            </div>
-            <div class="cf-row__ops">
-              <NButton size="tiny" secondary :loading="busyGid === cand.gid" :disabled="!!busyGid" @click="openRelation(cand.gid, cand.name)">
-                建立关系
-              </NButton>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <!-- 互助记录 -->
-      <section class="cf-card">
-        <header class="cf-card__head">
-          <img class="cf-card__icon" src="/friend-assets/icon-share.png" alt="" width="26" height="26">
-          <h3>互助记录</h3>
-          <span class="cf-badge" :class="{ 'cf-badge--muted': interactions.length === 0 }">{{ interactions.length }} 条</span>
-        </header>
-
-        <p v-if="overview?.interactionsError" class="cf-error">{{ overview.interactionsError }}</p>
-        <p v-else-if="interactions.length === 0" class="cf-muted">还没有互助记录。</p>
-
-        <ul v-else class="cf-rows">
-          <li v-for="(item, index) in interactions" :key="`${item.gid}-${item.createdAt}-${index}`" class="cf-row">
-            <div class="cf-avatar cf-avatar--sm" :class="{ 'is-empty': !canShowAvatar(`inter-${item.gid}-${index}`, item.avatarUrl) }">
-              <img
-                v-if="canShowAvatar(`inter-${item.gid}-${index}`, item.avatarUrl)"
-                :src="item.avatarUrl"
-                alt=""
-                loading="lazy"
-                @error="onAvatarError(`inter-${item.gid}-${index}`)"
-              >
-              <span v-else class="i-carbon-user" />
-            </div>
-            <div class="cf-row__main">
-              <div class="cf-friend__name">
-                <strong>{{ item.name || `GID:${item.gid}` }}</strong>
-                <span class="cf-relation" :class="`cf-relation--${item.relationType}`">{{ relationText(item) }}</span>
-              </div>
-              <p class="cf-line">
-                {{ item.eventLabel || `事件 ${item.eventType}` }}
-                <span v-if="item.intimacy > 0" class="cf-muted">· 亲密度 {{ item.intimacy }}</span>
-              </p>
-            </div>
-            <span class="cf-row__time">{{ formatTime(item.createdAt) }}</span>
-            <NButton
-              size="tiny"
-              secondary
-              class="cf-claim"
-              :type="isClaimed(item) ? 'default' : 'primary'"
-              :loading="claimingKey === interactionKey(item)"
-              :disabled="isClaimed(item) || (!!claimingKey && claimingKey !== interactionKey(item))"
-              @click="claimReward(item)"
-            >
-              <template #icon>
-                <img src="/friend-assets/icon-heart.png" alt="" width="13" height="11">
-              </template>
-              {{ isClaimed(item) ? '已领取' : '领奖' }}
-            </NButton>
-          </li>
-        </ul>
-      </section>
-
-
-      <NModal
-        :show="remarkModal.open"
-        preset="card"
-        title="修改称谓"
-        :style="{ width: '420px', maxWidth: '92vw' }"
-        :bordered="false"
-        @update:show="(value: boolean) => { if (!value) closeRemark() }"
-      >
-        <p class="cf-muted">
-          称谓是固定选项（与游戏内「选择称谓」一致），选项由服务端下发，不能自由填写。
-          当前对象：{{ remarkModal.name || remarkModal.gid }}
-        </p>
-        <NSelect
-          v-model:value="remarkModal.value"
-          :options="remarkSelectOptions"
-          :style="{ width: '100%' }"
-          :disabled="remarkSelectOptions.length === 0"
-          placeholder="选择一个称谓"
-        />
-        <p v-if="remarkSelectOptions.length" class="cf-tip">
-          可选：{{ remarkSelectOptions.map(item => item.label).join(' / ') }}
-        </p>
-        <p v-else class="cf-tip">该关系类型暂时没有可用的称谓选项。</p>
-        <template #footer>
-          <div class="cf-remark-actions">
-            <NButton size="small" secondary @click="closeRemark">取消</NButton>
-            <NButton size="small" type="primary" :disabled="remarkSelectOptions.length === 0" @click="saveRemark">保存</NButton>
-          </div>
-        </template>
-      </NModal>
-
-      <NModal
-        :show="relationModal.open"
-        preset="card"
-        title="建立关系"
-        :style="{ width: '440px', maxWidth: '92vw' }"
-        :bordered="false"
-        @update:show="(value: boolean) => { if (!value) closeRelation() }"
-      >
-        <p class="cf-muted">
-          选择要与 {{ relationModal.name || relationModal.gid }} 建立的关系，选项由服务端下发。
-        </p>
-        <div class="cf-relation-picker">
-          <button
-            v-for="option in relationOptions"
-            :key="option.type"
-            type="button"
-            class="cf-relation-option"
-            :class="{ 'is-active': relationModal.type === option.type }"
-            @click="relationModal.type = option.type"
-          >
-            <img
-              v-if="relationIcon(option.type)"
-              class="cf-relation-option__ico"
-              :src="relationIcon(option.type)"
-              alt=""
-            >
-            <span v-else class="cf-relation-option__ico cf-relation-option__ico--text">{{ option.name.slice(0, 1) }}</span>
-            <span class="cf-relation-option__text">
-              <span class="cf-relation-option__name">{{ option.name }}</span>
-              <span class="cf-relation-option__meta">
-                最多 {{ option.maxCount }} 位 · 需亲密度 {{ option.minIntimacy }}
-              </span>
-            </span>
-          </button>
+  <section class="close-friend page-card-surface panel-scroll-layout margin-shell">
+    <div class="margin-content">
+      <header class="cf-summary panel-titlebar panel-titlebar--flush margin-shell" aria-label="密友概览">
+        <div class="margin-content">
+          <img class="cf-summary__emblem" src="/friend-assets/badge-heart.png" alt="" width="32" height="25">
+          <span class="cf-summary__item">
+            <span class="cf-summary__icon i-carbon-friendship" />
+            <strong>{{ friends.length }}</strong> 密友
+          </span>
+          <span class="cf-summary__item" :class="{ 'is-warn': unreadApplications > 0 }">
+            <span class="cf-summary__icon i-carbon-user-follow" />
+            待处理 <strong>{{ applications.length }}</strong> 条<template v-if="unreadApplications"> · {{ unreadApplications }} 未读</template>
+          </span>
+          <span class="cf-summary__item">
+            <span class="cf-summary__icon i-carbon-user-multiple" />
+            可建立 <strong>{{ candidates.length }}</strong> 人
+          </span>
+          <RefreshButton
+            class="cf-summary__refresh"
+            :loading="loading"
+            :disabled="loading || !currentAccountId || !currentAccountRunning"
+            title="重新读取密友数据"
+            @click="load(true)"
+          />
         </div>
-        <p class="cf-tip">四种关系均需亲密度达到门槛才可建立，人数上限取自客户端配置表。</p>
-        <template #footer>
-          <div class="cf-remark-actions">
-            <NButton size="small" secondary @click="closeRelation">取消</NButton>
-            <NButton size="small" type="primary" @click="confirmRelation">发送申请</NButton>
-          </div>
-        </template>
-      </NModal>
+      </header>
 
-      <ConfirmModal
-        :show="!!dissolveTarget"
-        title="解除密友关系"
-        type="danger"
-        confirm-text="解除"
-        :loading="!!dissolveTarget && busyGid === dissolveTarget.gid"
-        :message="`确定要解除与 ${dissolveTarget?.name || `GID:${dissolveTarget?.gid}`} 的密友关系吗？\n解除后亲密度与互助记录会一并失效，需要重新申请并对方同意才能恢复。`"
-        @confirm="confirmDissolve"
-        @cancel="dissolveTarget = null"
-      />
-    </template>
-  </div>
+      <div class="cf-content panel-scroll-body">
+        <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后读取密友数据" icon="i-carbon-user-avatar" bare />
+        <EmptyState v-else-if="!currentAccountRunning" title="账号未运行" description="启动账号后即可读取密友数据" icon="i-carbon-connection-signal-off" bare />
+        <EmptyState v-else-if="loading && !overview" title="正在读取" description="正在向游戏服务端拉取密友数据…" icon="i-carbon-renew" bare />
+
+        <template v-else>
+          <!-- 密友关系 -->
+          <section class="cf-card">
+            <header class="cf-card__head">
+              <img class="cf-card__icon" src="/friend-assets/icon-relation.png" alt="" width="26" height="26">
+              <h3>密友关系</h3>
+              <span class="cf-badge" :class="{ 'cf-badge--muted': friends.length === 0 }">{{ friends.length }} 人</span>
+            </header>
+
+            <p v-if="overview?.friendsError" class="cf-error">{{ overview.friendsError }}</p>
+            <p v-else-if="friends.length === 0" class="cf-muted">还没有建立任何密友关系。</p>
+
+            <ul v-else class="cf-friend-list">
+              <li v-for="friend in friends" :key="friend.gid" class="cf-friend">
+                <div class="cf-avatar" :class="{ 'is-empty': !canShowAvatar(friend.gid, friend.avatarUrl) }">
+                  <img
+                    v-if="canShowAvatar(friend.gid, friend.avatarUrl)"
+                    :src="friend.avatarUrl"
+                    alt=""
+                    loading="lazy"
+                    @error="onAvatarError(friend.gid)"
+                  >
+                  <span v-else class="i-carbon-user" />
+                </div>
+
+                <div class="cf-friend__identity">
+                  <div class="cf-friend__name">
+                    <strong>{{ friend.name || `GID:${friend.gid}` }}</strong>
+                    <span v-if="friend.level > 0" class="cf-level">Lv.{{ friend.level }}</span>
+                  </div>
+                  <div class="cf-friend__gid">GID {{ friend.gid }}</div>
+                  <div class="cf-friend__tags">
+                    <span class="cf-relation" :class="`cf-relation--${friend.relationType}`">{{ relationBase(friend) }}</span>
+                  </div>
+                </div>
+
+                <div class="cf-friend__intimacy">
+                  <div class="cf-intimacy-line">
+                    <img class="cf-heart" src="/friend-assets/icon-heart.png" alt="" width="16" height="13">
+                    <strong>{{ formatNumber(friend.intimacy) }}</strong>
+                    <span v-if="friend.relationLevel > 0" class="cf-level cf-level--relation">{{ friend.relationLevel }} 级</span>
+                    <span class="cf-intimacy__meta">
+                      <template v-if="showIntimacyNext(friend)">本级 · 还差 {{ formatNumber(friend.intimacyNext) }}</template>
+                    </span>
+                  </div>
+                  <div class="cf-meter" :title="`亲密度 ${formatNumber(friend.intimacy)} / ${formatNumber(intimacyTotal(friend))}`">
+                    <div class="cf-meter__fill" :style="{ width: `${intimacyPercent(friend)}%` }">
+                      <span class="cf-meter__shine" />
+                    </div>
+                  </div>
+                  <div
+                    v-if="weeklyFor(friend.gid)"
+                    class="cf-intimacy__foot"
+                    :class="{ 'is-depleted': weeklyDepleted(friend.gid) }"
+                  >
+                    本周剩余 {{ formatNumber(weeklyFor(friend.gid)!.remaining) }} / {{ formatNumber(weeklyFor(friend.gid)!.limit) }}
+                  </div>
+                </div>
+
+                <div class="cf-friend__stats">
+                  <div class="cf-stat">
+                    <span class="cf-stat__label">天数</span>
+                    <span class="cf-stat__value">{{ formatNumber(friend.stats.days) }}</span>
+                  </div>
+                  <div class="cf-stat">
+                    <span class="cf-stat__label">道具互动</span>
+                    <span class="cf-stat__value">{{ formatNumber(friend.stats.itemInteractions) }}</span>
+                  </div>
+                  <div class="cf-stat">
+                    <span class="cf-stat__label">摘取</span>
+                    <span class="cf-stat__value">{{ formatNumber(friend.stats.stolenCrops) }}</span>
+                  </div>
+                  <div class="cf-stat">
+                    <span class="cf-stat__label">打理</span>
+                    <span class="cf-stat__value">{{ formatNumber(friend.stats.farmTended) }}</span>
+                  </div>
+                </div>
+
+                <div class="cf-friend__ops">
+                  <NButton
+                    size="small"
+                    secondary
+                    :disabled="!!busyGid"
+                    @click="openRemark(friend.gid, friend.name, friend.remark, friend.relationType)"
+                  >
+                    改称谓
+                  </NButton>
+                  <NButton
+                    size="small"
+                    secondary
+                    type="error"
+                    :loading="busyGid === friend.gid"
+                    :disabled="!!busyGid && busyGid !== friend.gid"
+                    @click="askDissolve(friend.gid, friend.name)"
+                  >
+                    解除
+                  </NButton>
+                </div>
+              </li>
+            </ul>
+          </section>
+
+          <!-- 收到的申请 -->
+          <section class="cf-card">
+            <header class="cf-card__head">
+              <img class="cf-card__icon" src="/friend-assets/icon-apply.png" alt="" width="26" height="26">
+              <h3>收到的密友申请</h3>
+              <span v-if="unreadApplications" class="cf-badge cf-badge--warn">{{ unreadApplications }} 条未读</span>
+              <span class="cf-badge" :class="{ 'cf-badge--muted': applications.length === 0 }">{{ applications.length }} 条</span>
+            </header>
+
+            <p v-if="overview?.applicationsError" class="cf-error">{{ overview.applicationsError }}</p>
+            <p v-else-if="applications.length === 0" class="cf-muted">当前没有待处理的密友申请。</p>
+
+            <ul v-else class="cf-rows">
+              <li v-for="app in applications" :key="app.gid" class="cf-row">
+                <div class="cf-avatar cf-avatar--sm" :class="{ 'is-empty': !canShowAvatar(`app-${app.gid}`, app.avatarUrl) }">
+                  <img
+                    v-if="canShowAvatar(`app-${app.gid}`, app.avatarUrl)"
+                    :src="app.avatarUrl"
+                    alt=""
+                    loading="lazy"
+                    @error="onAvatarError(`app-${app.gid}`)"
+                  >
+                  <span v-else class="i-carbon-user" />
+                </div>
+                <div class="cf-row__main">
+                  <div class="cf-friend__name">
+                    <strong>{{ app.name || `GID:${app.gid}` }}</strong>
+                    <span v-if="app.level > 0" class="cf-level">Lv.{{ app.level }}</span>
+                    <span v-if="app.unread" class="cf-dot" title="未读" />
+                  </div>
+                  <p class="cf-line">
+                    想成为<em>{{ relationLabel(app.relationType, app.relationTypeName) }}</em>
+                    <span class="cf-time">{{ formatTime(app.createdAt) }}</span>
+                  </p>
+                </div>
+                <div class="cf-row__ops">
+                  <NButton size="tiny" type="primary" secondary :loading="busyGid === app.gid" :disabled="!!busyGid" @click="acceptFriend(app.gid)">
+                    接受
+                  </NButton>
+                  <NPopconfirm @positive-click="rejectFriend(app.gid)">
+                    <template #trigger>
+                      <NButton size="tiny" quaternary :disabled="!!busyGid">拒绝</NButton>
+                    </template>
+                    拒绝 {{ app.name || `GID:${app.gid}` }} 的密友申请？
+                  </NPopconfirm>
+                </div>
+              </li>
+            </ul>
+          </section>
+
+          <!-- 可建立关系 -->
+          <section class="cf-card">
+            <header class="cf-card__head">
+              <img class="cf-card__icon" src="/friend-assets/icon-add.png" alt="" width="26" height="26">
+              <h3>可建立关系的好友</h3>
+              <span class="cf-badge" :class="{ 'cf-badge--muted': candidates.length === 0 }">{{ candidates.length }} 人</span>
+            </header>
+
+            <p v-if="overview?.candidatesError" class="cf-error">{{ overview.candidatesError }}</p>
+            <p v-else-if="candidates.length === 0" class="cf-muted">当前没有可建立关系的好友。</p>
+
+            <ul v-else class="cf-rows">
+              <li v-for="cand in candidates" :key="cand.gid" class="cf-row">
+                <div class="cf-avatar cf-avatar--sm" :class="{ 'is-empty': !canShowAvatar(`cand-${cand.gid}`, cand.avatarUrl) }">
+                  <img
+                    v-if="canShowAvatar(`cand-${cand.gid}`, cand.avatarUrl)"
+                    :src="cand.avatarUrl"
+                    alt=""
+                    loading="lazy"
+                    @error="onAvatarError(`cand-${cand.gid}`)"
+                  >
+                  <span v-else class="i-carbon-user" />
+                </div>
+                <div class="cf-row__main">
+                  <div class="cf-friend__name">
+                    <strong>{{ cand.name || `GID:${cand.gid}` }}</strong>
+                    <span v-if="cand.level > 0" class="cf-level">Lv.{{ cand.level }}</span>
+                  </div>
+                  <p class="cf-line">
+                    <img class="cf-heart" src="/friend-assets/icon-heart.png" alt="" width="16" height="13">
+                    亲密度 <strong>{{ cand.intimacy }}</strong>
+                  </p>
+                </div>
+                <div class="cf-row__ops">
+                  <NButton size="tiny" secondary :loading="busyGid === cand.gid" :disabled="!!busyGid" @click="openRelation(cand.gid, cand.name)">
+                    建立关系
+                  </NButton>
+                </div>
+              </li>
+            </ul>
+          </section>
+
+          <!-- 互助记录 -->
+          <section class="cf-card">
+            <header class="cf-card__head">
+              <img class="cf-card__icon" src="/friend-assets/icon-share.png" alt="" width="26" height="26">
+              <h3>互助记录</h3>
+              <span class="cf-badge" :class="{ 'cf-badge--muted': interactions.length === 0 }">{{ interactions.length }} 条</span>
+            </header>
+
+            <p v-if="overview?.interactionsError" class="cf-error">{{ overview.interactionsError }}</p>
+            <p v-else-if="interactions.length === 0" class="cf-muted">还没有互助记录。</p>
+
+            <ul v-else class="cf-rows">
+              <li v-for="(item, index) in interactions" :key="`${item.gid}-${item.createdAt}-${index}`" class="cf-row">
+                <div class="cf-avatar cf-avatar--sm" :class="{ 'is-empty': !canShowAvatar(`inter-${item.gid}-${index}`, item.avatarUrl) }">
+                  <img
+                    v-if="canShowAvatar(`inter-${item.gid}-${index}`, item.avatarUrl)"
+                    :src="item.avatarUrl"
+                    alt=""
+                    loading="lazy"
+                    @error="onAvatarError(`inter-${item.gid}-${index}`)"
+                  >
+                  <span v-else class="i-carbon-user" />
+                </div>
+                <div class="cf-row__main">
+                  <div class="cf-friend__name">
+                    <strong>{{ item.name || `GID:${item.gid}` }}</strong>
+                    <span class="cf-relation" :class="`cf-relation--${item.relationType}`">{{ relationText(item) }}</span>
+                  </div>
+                  <p class="cf-line">
+                    {{ item.eventLabel || `事件 ${item.eventType}` }}
+                    <span v-if="item.intimacy > 0" class="cf-muted">· 亲密度 {{ item.intimacy }}</span>
+                  </p>
+                </div>
+                <span class="cf-row__time">{{ formatTime(item.createdAt) }}</span>
+                <NButton
+                  size="tiny"
+                  secondary
+                      class="cf-claim button-has-icon"
+                  :type="isClaimed(item) ? 'default' : 'primary'"
+                  :loading="claimingKey === interactionKey(item)"
+                  :disabled="isClaimed(item) || (!!claimingKey && claimingKey !== interactionKey(item))"
+                  @click="claimReward(item)"
+                >
+                  <template #icon>
+                    <img src="/friend-assets/icon-heart.png" alt="" width="13" height="11">
+                  </template>
+                  {{ isClaimed(item) ? '已领取' : '领奖' }}
+                </NButton>
+              </li>
+            </ul>
+          </section>
+
+
+          <NModal
+            :show="remarkModal.open"
+            preset="card"
+            :closable="false"
+            aria-label="修改称谓"
+            header-style="padding: 0"
+            content-style="padding: 0"
+            footer-style="padding: 0"
+            :style="{ width: '420px', maxWidth: '92vw' }"
+            :bordered="false"
+            @update:show="(value: boolean) => { if (!value) closeRemark() }"
+          >
+            <template #header>
+              <h3 class="cf-modal-title">修改称谓</h3>
+            </template>
+            <div class="cf-modal-body">
+              <p class="cf-muted">
+                称谓是固定选项（与游戏内「选择称谓」一致），选项由服务端下发，不能自由填写。
+                当前对象：{{ remarkModal.name || remarkModal.gid }}
+              </p>
+              <NSelect
+                v-model:value="remarkModal.value"
+                :options="remarkSelectOptions"
+                :style="{ width: '100%' }"
+                :disabled="remarkSelectOptions.length === 0"
+                placeholder="选择一个称谓"
+              />
+              <p v-if="remarkSelectOptions.length" class="cf-tip">
+                可选：{{ remarkSelectOptions.map(item => item.label).join(' / ') }}
+              </p>
+              <p v-else class="cf-tip">该关系类型暂时没有可用的称谓选项。</p>
+            </div>
+            <template #footer>
+              <div class="cf-remark-actions">
+                <NButton size="small" type="primary" :disabled="remarkSelectOptions.length === 0" @click="saveRemark">保存</NButton>
+                <NButton size="small" secondary @click="closeRemark">取消</NButton>
+              </div>
+            </template>
+          </NModal>
+
+          <NModal
+            :show="relationModal.open"
+            preset="card"
+            :closable="false"
+            aria-label="建立关系"
+            header-style="padding: 0"
+            content-style="padding: 0"
+            footer-style="padding: 0"
+            :style="{ width: '440px', maxWidth: '92vw' }"
+            :bordered="false"
+            @update:show="(value: boolean) => { if (!value) closeRelation() }"
+          >
+            <template #header>
+              <h3 class="cf-modal-title">建立关系</h3>
+            </template>
+            <div class="cf-modal-body">
+              <p class="cf-muted">
+                选择要与 {{ relationModal.name || relationModal.gid }} 建立的关系，选项由服务端下发。
+              </p>
+              <div class="cf-relation-picker">
+                <button
+                  v-for="option in relationOptions"
+                  :key="option.type"
+                  type="button"
+                  class="cf-relation-option"
+                  :class="{ 'is-active': relationModal.type === option.type }"
+                  @click="relationModal.type = option.type"
+                >
+                  <img
+                    v-if="relationIcon(option.type)"
+                    class="cf-relation-option__ico"
+                    :src="relationIcon(option.type)"
+                    alt=""
+                  >
+                  <span v-else class="cf-relation-option__ico cf-relation-option__ico--text">{{ option.name.slice(0, 1) }}</span>
+                  <span class="cf-relation-option__text">
+                    <span class="cf-relation-option__name">{{ option.name }}</span>
+                    <span class="cf-relation-option__meta">
+                      最多 {{ option.maxCount }} 位 · 需亲密度 {{ option.minIntimacy }}
+                    </span>
+                  </span>
+                </button>
+              </div>
+              <p class="cf-tip">四种关系均需亲密度达到门槛才可建立，人数上限取自客户端配置表。</p>
+            </div>
+            <template #footer>
+              <div class="cf-remark-actions">
+                <NButton size="small" type="primary" @click="confirmRelation">发送申请</NButton>
+                <NButton size="small" secondary @click="closeRelation">取消</NButton>
+              </div>
+            </template>
+          </NModal>
+
+          <ConfirmModal
+            :show="!!dissolveTarget"
+            title="解除密友关系"
+            type="danger"
+            confirm-text="解除"
+            :loading="!!dissolveTarget && busyGid === dissolveTarget.gid"
+            :message="`确定要解除与 ${dissolveTarget?.name || `GID:${dissolveTarget?.gid}`} 的密友关系吗？\n解除后亲密度与互助记录会一并失效，需要重新申请并对方同意才能恢复。`"
+            @confirm="confirmDissolve"
+            @cancel="dissolveTarget = null"
+          />
+        </template>
+      </div>
+    </div>
+  </section>
 </template>
 
 <style scoped>
@@ -721,7 +739,6 @@ onMounted(() => {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 12px;
 }
 
 .dark .close-friend {
@@ -741,13 +758,11 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 14px 8px 12px;
-  border: 1px solid var(--cf-line);
-  border-radius: var(--ui-radius-card);
-  /* 左侧一团淡粉暖光，让概览条和下面的白卡片拉开层次。 */
-  background:
-    radial-gradient(120% 180% at 0% 50%, var(--cf-glow) 0%, transparent 62%),
-    var(--ui-surface);
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.cf-content > * {
+  margin: var(--ui-settings-space);
 }
 
 /* 游戏内密友贴图（粉心 + 星光），纯装饰。 */
@@ -776,8 +791,8 @@ onMounted(() => {
 
 .cf-summary__item strong {
   color: var(--ui-ink);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--ui-font-size-small-13);
+  font-weight: var(--fw-400);
 }
 
 .cf-summary__item.is-warn strong {
@@ -796,7 +811,7 @@ onMounted(() => {
 
 /* ---- 卡片 ---- */
 .cf-card {
-  padding: 14px 16px;
+  display: flow-root;
   border: 1px solid var(--cf-line);
   border-radius: var(--ui-radius-card);
   background: linear-gradient(180deg, var(--cf-cream) 0, var(--ui-surface) 88px);
@@ -807,9 +822,11 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
+  margin-bottom: 8px;
   border-bottom: 1px dashed var(--cf-line);
+}
+.cf-card__head > * {
+  margin-block-end: 8px;
 }
 
 .cf-card__head h3 {
@@ -818,7 +835,7 @@ onMounted(() => {
   margin: 0;
   color: var(--ui-ink);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: var(--fw-400);
 }
 
 .cf-card__icon {
@@ -835,7 +852,7 @@ onMounted(() => {
   background: var(--cf-pink-soft);
   color: var(--cf-pink-deep);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
 }
 
@@ -934,7 +951,7 @@ onMounted(() => {
 .cf-friend__name strong {
   min-width: 0;
   overflow: hidden;
-  font-weight: 600;
+  font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1314,6 +1331,50 @@ onMounted(() => {
   color: var(--ui-danger, #e5484d);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.cf-card > * {
+  margin-inline: var(--ui-settings-space);
+}
+
+.cf-card > .cf-card__head {
+  margin-inline: 0;
+}
+
+.cf-card__head > :first-child {
+  margin-inline-start: var(--ui-settings-space);
+}
+
+.cf-card__head > :last-child {
+  margin-inline-end: var(--ui-settings-space);
+}
+
+.cf-card > :first-child {
+  margin-block-start: var(--ui-settings-space);
+}
+
+.cf-card > :last-child {
+  margin-block-end: var(--ui-settings-space);
+}
+
+.cf-modal-title,
+.cf-modal-body,
+.cf-remark-actions {
+  margin: var(--ui-settings-space);
+}
+
+.cf-modal-title {
+  font-size: var(--ui-font-size-large-15);
+  font-weight: var(--fw-600);
+}
+
+.cf-modal-body {
+  display: grid;
+  gap: 8px;
+}
+
+.cf-modal-body > * {
+  margin-block: 0;
 }
 
 /* ---- 窄屏：行式布局折成两行 ---- */

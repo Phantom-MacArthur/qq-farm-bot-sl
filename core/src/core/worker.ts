@@ -33,8 +33,9 @@ const { startYishuTimer, stopYishuWatchdog, YISHU_AUTOMATION_KEYS } = require('.
 const { resetSessionGains, initStatsWithPersistence, saveStats, recordOperation } = require('../services/stats');
 const { initStatusBar, setStatusPlatform, statusData, updateStatusGold } = require('../services/status');
 const { isRareShopAutomationEnabled } = require('../services/rare-shop-auto');
+const { startCloseFriendTimer } = require('../services/close-friend-auto');
 const { setRecordGoldExpHook } = require('../services/status');
-const { cleanupTaskSystem, checkAndClaimTasks, getTaskClaimDailyState, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp } = require('../services/task');
+const { cleanupTaskSystem, checkAndClaimTasks, checkAndClaimGrowthTasks, getTaskInfo, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp } = require('../services/task');
 const {
     sellAllFruits,
     getBag,
@@ -433,6 +434,7 @@ async function runFarmTick(auto: any): Promise<void> {
         return;
     }
     farmTaskRunning = true;
+    const generation = runtimeGeneration;
     const farmMs = randomIntervalMs(
         CONFIG.farmCheckIntervalMin || CONFIG.farmCheckInterval || 2000,
         CONFIG.farmCheckIntervalMax || CONFIG.farmCheckInterval || 2000
@@ -440,7 +442,9 @@ async function runFarmTick(auto: any): Promise<void> {
     try {
         // 自己农场的定时任务统一挂在 farm 班次：优先级高于好友任务，低于用户前台操作。
         await runWithRequestClass('farm', async () => {
-            if (auto.farm) await checkFarm();
+            const canContinue = () => loginReady && generation === runtimeGeneration;
+            if (auto.farm && canContinue()) await checkFarm();
+            if (auto.task && canContinue()) await checkAndClaimGrowthTasks(canContinue);
         });
     } catch {
         // ignore
@@ -641,6 +645,7 @@ function startBusinessLoops(): void {
     startRareShopTimer();
     startSolarCalendarTimer();
     startYishuTimer(workerScheduler, isActivityAutomationReady);
+    startCloseFriendTimer(workerScheduler, isActivityAutomationReady);
 }
 
 function isActivityAutomationReady(): boolean {
@@ -825,6 +830,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                     runExclusiveAutomationTask('rare_shop', runRareShopTick).catch(() => null);
                 });
             }
+            startCloseFriendTimer(workerScheduler, isActivityAutomationReady);
         }
         scheduleUnifiedNextTick();
     }
@@ -1668,12 +1674,11 @@ async function handleApiCall(msg: any): Promise<void> {
 
 async function getDailyGiftOverview(propagateErrors: boolean = false): Promise<any> {
     const auto = getAutomation() || {};
-    const task = getTaskDailyStateLikeApp
-        ? await getTaskDailyStateLikeApp(propagateErrors)
-        : (getTaskClaimDailyState ? getTaskClaimDailyState() : { doneToday: false, lastClaimAt: 0 });
-    const growthTask = getGrowthTaskStateLikeApp
-        ? await getGrowthTaskStateLikeApp(propagateErrors)
-        : { doneToday: false, completedCount: 0, totalCount: 0, tasks: [] };
+    const taskInfo = getTaskInfo();
+    const [task, growthTask] = await Promise.all([
+        getTaskDailyStateLikeApp(propagateErrors, taskInfo),
+        getGrowthTaskStateLikeApp(propagateErrors, taskInfo),
+    ]);
     const email = getEmailDailyState ? getEmailDailyState() : { doneToday: false, lastCheckAt: 0 };
     const free = getFreeGiftDailyState ? getFreeGiftDailyState() : { doneToday: false, lastClaimAt: 0 };
     const share = getShareDailyState ? getShareDailyState() : { doneToday: false, lastClaimAt: 0 };

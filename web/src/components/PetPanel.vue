@@ -1,8 +1,8 @@
 <script setup lang="ts">
+import BaseInput from '@/components/ui/BaseInput.vue'
 import type { MallCatalogDto, MallGoodsDto } from '@/stores/commerce'
 import type { DogFoodInfo, PetInfo } from '@/stores/pet'
 import { NButton } from 'naive-ui/es/button'
-import { NInputNumber } from 'naive-ui/es/input-number'
 import { NModal } from 'naive-ui/es/modal'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
@@ -258,7 +258,7 @@ async function purchasePet(count: number) {
     if (accountId !== currentAccountId.value || !isConnected.value)
       return
     selectedOffer.value = null
-    toastStore.success(`购买成功：${offer.goods.name} x${count}`)
+    toastStore.success(`购买成功：${offer.goods.name} ×${count}`)
     await Promise.all([petStore.fetchPetInfo(accountId), bagStore.fetchBag(accountId), loadPetOffers(accountId)])
   }
   catch (cause) {
@@ -357,7 +357,7 @@ async function handleClaimGifts() {
 
   const claimed = Math.max(0, Number(result.claimed || 0))
   if (claimed > 0)
-    toastStore.success(`已拾取同气连枝礼包 x${claimed}`)
+    toastStore.success(`已拾取同气连枝礼包 ×${claimed}`)
   else
     toastStore.warning('当前没有待拾取的同气连枝礼包')
 }
@@ -368,7 +368,7 @@ async function handleUseFood(food: DogFoodInfo) {
   const count = selectedCount(food)
   const result = await petStore.useDogFood(currentAccountId.value, food.id, count)
   if (result) {
-    toastStore.success(`已从狗盆喂食 ${food.name} x${count}`)
+    toastStore.success(`已从狗盆喂食 ${food.name} ×${count}`)
     if (isConnected.value)
       await bagStore.fetchBag(currentAccountId.value)
   }
@@ -550,7 +550,7 @@ watch([currentAccountId, presence], ([id, next]) => {
             <img v-if="logItem.friendAvatar" :src="logItem.friendAvatar" :alt="logItem.friendName" class="protect-log-avatar">
             <span v-else class="protect-log-avatar protect-log-avatar--empty"><span class="i-carbon-user" aria-hidden="true" /></span>
             <div class="protect-log-copy">
-              <p><strong>{{ logItem.dogName || '宠物' }}</strong> 拦下了 <strong>{{ logItem.friendName }}</strong> 的摘取</p>
+              <p>{{ logItem.dogName || '宠物' }} 拦下了 {{ logItem.friendName }} 的摘取</p>
               <span>拦截果实 {{ logItem.stolenCount }} · 守护金币 {{ logItem.protectedGold }}</span>
             </div>
             <time>{{ formatProtectTime(logItem.timestamp) }}</time>
@@ -570,20 +570,18 @@ watch([currentAccountId, presence], ([id, next]) => {
       @confirm="purchasePet"
     />
 
-    <NModal
-      v-model:show="showFeedingModal"
-      preset="card"
-      title="喂食"
-      class="pet-feeding-modal"
-      :bordered="false"
-      :style="{ width: 'min(640px, calc(100vw - 32px))', maxHeight: 'min(760px, calc(100vh - 32px))' }"
-    >
-      <div class="pet-bowl pet-feeding-bowl">
-        <div v-if="activeDog" class="pet-bowl__meter">
-          <div class="pet-bowl__label">
+    <NModal v-model:show="showFeedingModal">
+      <section class="pet-bowl" role="dialog" aria-modal="true" aria-label="喂食">
+        <header class="pet-bowl__header">
+          <div v-if="activeDog" class="pet-bowl__label">
             <span>狗粮剩余</span>
-            <strong :class="{ 'is-low': durationLow }">{{ formatDuration(protectDuration) }}</strong>
+            <span class="pet-bowl__duration">{{ formatDuration(protectDuration) }}</span>
           </div>
+          <button type="button" class="ui-close-button pet-bowl__close" aria-label="关闭" @click="showFeedingModal = false">
+            <span class="i-carbon-close" aria-hidden="true" />
+          </button>
+        </header>
+        <div v-if="activeDog" class="pet-bowl__meter">
           <div
             class="pet-bowl__track ui-progress-track" :class="{ 'is-low': durationLow }" role="progressbar" aria-label="狗粮剩余时间"
             aria-valuemin="0" aria-valuemax="100" :aria-valuenow="durationPercent"
@@ -603,10 +601,10 @@ watch([currentAccountId, presence], ([id, next]) => {
               <strong>{{ food.name }}</strong>
               <span>每份 +{{ formatFoodDuration(food.duration) }} · 库存 {{ food.count }}</span>
             </div>
-            <NInputNumber
-              :value="selectedCount(food)" :min="1" :max="Math.max(1, maxUsableCount(food))" size="small"
+            <BaseInput type="number"
+              :model-value="selectedCount(food)" :min="1" :max="Math.max(1, maxUsableCount(food))" size="small"
               :disabled="!canUseFood(food)" class="pet-food__count" :aria-label="`${food.name}喂食份数`"
-              @update:value="value => setUseCount(food, value)"
+              @update:model-value="value => setUseCount(food, Number(value) || null)"
             />
             <NButton size="small" type="primary" :loading="usingFood" :disabled="!canUseFood(food)" :title="feedTitle(food)" @click="handleUseFood(food)">
               喂食
@@ -616,7 +614,7 @@ watch([currentAccountId, presence], ([id, next]) => {
         <p v-else class="pet-bowl__empty">
           狗盆里暂无狗粮
         </p>
-      </div>
+      </section>
     </NModal>
   </span></div>
 </template>
@@ -628,10 +626,10 @@ watch([currentAccountId, presence], ([id, next]) => {
 }
 
 .pet-panel-card {
-  --panel-pad: 16px;
+  --panel-pad: var(--ui-main-card-inset);
   display: flex;
   flex-direction: column;
-  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: var(--panel-pad); --inset-left: var(--panel-pad);
+  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: var(--panel-pad); --inset-left: var(--ui-main-card-inset);
 }
 
 .protect-log-panel {
@@ -726,7 +724,7 @@ p {
 .pet-skills strong {
   color: var(--ui-ink);
   font-size: var(--ui-font-size-small-13);
-  font-weight: var(--fw-650);
+  font-weight: var(--fw-400);
 }
 
 .pet-skills p {
@@ -769,43 +767,47 @@ p {
 
 .pet-bowl {
   display: flex;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
   min-width: 0;
   flex-direction: column;
-  gap: 14px;
-  padding: 20px 22px;
-  border-left: 1px solid var(--ui-border);
-  background: var(--ui-surface-soft);
+  overflow: auto;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface-strong);
 }
 
-.pet-feeding-bowl {
-  border-left: 0;
-  border-radius: var(--ui-radius-card);
+.pet-bowl__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 12px 6px;
+}
+
+.pet-bowl__close {
+  margin-inline-start: auto;
 }
 
 .pet-bowl__meter {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
+  margin: 0 12px 8px;
 }
 
 .pet-bowl__label {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   color: var(--ui-muted);
   font-size: var(--ui-content-item-font-height-tiny-12);
 }
 
-.pet-bowl__label strong {
-  color: var(--ui-primary);
-  font-size: var(--ui-font-size-large-15);
-  font-weight: var(--fw-700);
-  font-variant-numeric: tabular-nums;
-}
-
-.pet-bowl__label strong.is-low {
+.pet-bowl__duration {
   color: var(--ui-warning);
+  font-variant-numeric: tabular-nums;
 }
 
 .pet-bowl__track {
@@ -836,7 +838,7 @@ p {
 .pet-foods {
   display: flex;
   flex-direction: column;
-  margin: 0;
+  margin: 0 0 4px;
   padding: 0;
   border-top: 1px solid var(--ui-border);
   list-style: none;
@@ -846,12 +848,12 @@ p {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 10px;
-  padding: 10px 0;
+  gap: 6px;
+  padding: 6px 12px;
 }
 
 .pet-food + .pet-food {
-  border-top: 1px dashed var(--ui-border);
+  border-top: 1px solid var(--ui-border);
 }
 
 .pet-food img {
@@ -883,13 +885,11 @@ p {
 }
 
 .pet-food__count {
-  width: 88px;
   flex: none;
 }
 
 .pet-bowl__empty {
-  padding-top: 12px;
-  border-top: 1px solid var(--ui-border);
+  margin: 0 12px 8px;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
 }
@@ -950,7 +950,7 @@ p {
   min-width: 0;
   margin: 0;
   font-size: var(--ui-font-size-medium-14);
-  font-weight: var(--fw-650);
+  font-weight: var(--fw-400);
   white-space: nowrap;
 }
 
@@ -970,7 +970,7 @@ p {
 .pet-roster > :not(.panel-list),
 .protect-log-panel > :not(.panel-list),
 .panel-scroll-body > :is(.empty-state, .offline-state) {
-  margin-inline: var(--panel-pad);
+  margin-inline: var(--ui-main-card-inset) var(--panel-pad);
 }
 
 /* 窄屏：身份块（头像 + 名称 + 稀有度/状态）与按钮一行，技能与获得条件在下方通栏 */
@@ -983,7 +983,7 @@ p {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px 14px;
-  --inset-top: 16px; --inset-right: 18px; --inset-bottom: 16px; --inset-left: 18px;
+  --inset-top: var(--ui-main-card-inset); --inset-right: 18px; --inset-bottom: var(--ui-main-card-inset); --inset-left: 18px;
 }
 
 .pet-row:first-child {
@@ -1049,7 +1049,7 @@ p {
   grid-area: name;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-large-15);
-  font-weight: var(--fw-650);
+  font-weight: var(--fw-400);
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1077,7 +1077,7 @@ p {
 
 .pet-row__status.is-active {
   color: var(--ui-primary);
-  font-weight: var(--fw-600);
+  font-weight: var(--fw-400);
 }
 
 .pet-row__skills {
@@ -1166,7 +1166,7 @@ p {
   display: flex;
   align-items: center;
   gap: 12px;
-  --inset-top: 12px; --inset-right: var(--panel-pad); --inset-bottom: 12px; --inset-left: var(--panel-pad);
+  --inset-top: 12px; --inset-right: var(--panel-pad); --inset-bottom: 12px; --inset-left: var(--ui-main-card-inset);
 }
 
 .protect-log-avatar {
@@ -1192,10 +1192,6 @@ p {
   gap: 2px;
   font-size: var(--ui-font-size-small-13);
   overflow-wrap: anywhere;
-}
-
-.protect-log-copy strong {
-  font-weight: var(--fw-650);
 }
 
 .protect-log-copy span,

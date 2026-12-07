@@ -153,8 +153,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <section :class="embedded ? '' : 'farm-card rounded-lg p-4'">
-    <div v-if="!embedded" class="mb-4 flex items-start gap-3">
+  <section :class="embedded ? '' : 'farm-card rounded-lg p-3'">
+    <div v-if="!embedded" class="mb-3 flex items-start gap-3">
       <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-900/25 dark:text-rose-400">
         <span class="i-carbon-gift text-xl" />
       </div>

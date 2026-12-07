@@ -141,11 +141,13 @@ function dropBagSeed(seedId: number, event: DragEvent) {
               {{ item.name }} · {{ item.scope }}
               <button
                 type="button"
-                class="i-carbon-close text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200"
+                class="ui-close-button"
                 :title="`清除 ${item.name} 的土地限制`"
                 :aria-label="`清除 ${item.name} 的土地限制`"
                 @click="emit('setLandTypes', item.seedId, [])"
-              />
+              >
+                <span class="i-carbon-close" aria-hidden="true" />
+              </button>
             </span>
           </div>
         </div>

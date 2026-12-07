@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BaseInput from '@/components/ui/BaseInput.vue'
 import type { QingMeiActivityDto } from '@/stores/activity-center'
 import { computed, ref, watch } from 'vue'
 
@@ -117,17 +118,15 @@ function itemCount(uid: string) {
           <div v-for="item in ingredients" :key="item.key" class="ingredient-choice" :class="{ selected: selectedUids.has(item.uid) }">
             <button type="button" class="ingredient-toggle" :disabled="busy" :aria-pressed="selectedUids.has(item.uid)" @click="toggleIngredient(item.uid)">
               <img v-if="item.image" :src="item.image" alt="">
-              <span><strong>{{ item.name || '青梅果实' }}</strong><small>UID {{ item.uid }} · 背包拥有 x{{ item.count }}<template v-if="mutantTypeLabel(item)"> · 变异 {{ mutantTypeLabel(item) }}</template></small></span>
+              <span><strong>{{ item.name || '青梅果实' }}</strong><small>UID {{ item.uid }} · 背包拥有 ×{{ item.count }}<template v-if="mutantTypeLabel(item)"> · 变异 {{ mutantTypeLabel(item) }}</template></small></span>
               <span class="selection-mark"><span v-if="selectedUids.has(item.uid)" class="i-carbon-checkmark" /></span>
             </button>
             <div class="count-control">
-              <button type="button" aria-label="减少数量" :disabled="busy || !selectedUids.has(item.uid) || itemCount(item.uid) <= 1" @click="setCount(item.uid, itemCount(item.uid) - 1)">
-                <span class="i-carbon-subtract" />
-              </button>
-              <input :value="itemCount(item.uid)" type="number" inputmode="numeric" min="1" :max="item.count" :disabled="busy || !selectedUids.has(item.uid)" @input="setCount(item.uid, ($event.target as HTMLInputElement).value)">
-              <button type="button" aria-label="增加数量" :disabled="busy || !selectedUids.has(item.uid) || itemCount(item.uid) >= Number(item.count)" @click="setCount(item.uid, itemCount(item.uid) + 1)">
-                <span class="i-carbon-add" />
-              </button>
+              <BaseInput
+                type="number" class="w-16" :model-value="itemCount(item.uid)" :min="1" :max="Number(item.count)" :precision="0"
+                :input-props="{ inputmode: 'numeric' }" :disabled="busy || !selectedUids.has(item.uid)"
+                aria-label="使用数量" @update:model-value="setCount(item.uid, $event)"
+              />
               <button type="button" class="maximum-button" :disabled="busy || !selectedUids.has(item.uid) || itemCount(item.uid) >= Number(item.count)" @click="setCount(item.uid, item.count)">
                 全部
               </button>
@@ -403,38 +402,28 @@ function itemCount(uid: string) {
 }
 .count-control {
   display: grid;
-  grid-template-columns: 38px minmax(52px, 1fr) 38px 50px;
+  grid-template-columns: max-content 50px;
+  align-items: center;
   gap: 5px;
 }
-.count-control button,
-.count-control input {
+.count-control > .maximum-button {
   height: var(--ui-content-item-control-height-30);
   border: 1px solid #9eb5a7;
   border-radius: 8px;
 }
-.count-control button {
+.count-control > .maximum-button {
   display: grid;
   place-items: center;
   padding: 0;
   color: #315244;
   background: rgba(236, 245, 240, 0.9);
 }
-.count-control button:disabled,
-.count-control input:disabled {
+.count-control > .maximum-button:disabled {
   opacity: 0.45;
 }
 .count-control .maximum-button {
   font-size: var(--ui-content-item-font-height-tiny-12);
   font-weight: var(--fw-700);
-}
-.count-control input {
-  width: 100%;
-  min-width: 0;
-  padding: 0 6px;
-  color: #203a32;
-  background: rgba(255, 255, 255, 0.82);
-  font-size: var(--ui-font-size-large-15);
-  text-align: center;
 }
 .quote-grid {
   display: grid;
@@ -495,7 +484,7 @@ function itemCount(uid: string) {
 }
 .qingmei-rules {
   margin-top: 12px;
-  padding: 16px 18px;
+  padding: 12px 18px;
   border: 1px solid rgba(49, 82, 70, 0.1);
   border-radius: 14px;
   color: #647a70;

@@ -118,7 +118,7 @@ function confirmSettings() {
 </script>
 
 <template>
-  <section class="settings-group space-y-2">
+  <section class="settings-group settings-group--spaced">
     <h4 class="settings-group__title">活动设置</h4>
     <div class="flex flex-wrap gap-2">
       <div v-for="activity in [calendarSettings, yishuSettings, ...activeActivities]" :key="activity.id" class="inline-flex items-center gap-1">
@@ -142,7 +142,7 @@ function confirmSettings() {
       <header class="settings-dialog__header border-b">
         <h3 class="settings-dialog__title">{{ selectedActivity?.name }}</h3>
       </header>
-      <div class="settings-dialog__body space-y-3">
+      <div class="settings-dialog__body">
         <YishuAutomationFields v-if="selectedActivity?.kind === 'yishu'" v-model="yishuDraft" />
         <div v-else class="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <BaseSwitch v-for="option in options" :key="option.key" v-model="switches[option.key]" :label="option.label" :aria-label="option.label" />

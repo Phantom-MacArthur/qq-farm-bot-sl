@@ -122,7 +122,7 @@ onMounted(load)
       </span>
     </div>
 
-    <div class="farm-card border border-transparent rounded-2xl bg-white p-3 shadow-md dark:bg-gray-800 sm:p-4">
+    <div class="farm-card border border-transparent rounded-2xl bg-white p-3 shadow-md dark:bg-gray-800 sm:p-3">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-3 dark:border-gray-700">
         <div class="min-w-0 flex items-center gap-3">
           <span class="inline-grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-gray-100 text-xl dark:bg-gray-700">

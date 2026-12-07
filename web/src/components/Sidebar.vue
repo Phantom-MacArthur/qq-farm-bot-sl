@@ -189,7 +189,7 @@ const navItems = computed(() => {
     aria-label="主导航"
   >
     <!-- 侧栏开关：固定高度占位，窄屏隐藏按钮时概览仍保持原位不上移 -->
-    <div class="sidebar-toggle flex h-15 items-center px-4">
+    <div class="sidebar-toggle flex h-15 items-center px-3">
       <NButton
         v-if="!sidebarAutoCollapsed"
         quaternary
@@ -205,7 +205,7 @@ const navItems = computed(() => {
     </div>
 
     <!-- Navigation -->
-    <nav class="sidebar-nav flex-1 overflow-y-auto px-3 py-4 space-y-1">
+    <nav class="sidebar-nav flex-1 overflow-y-auto px-3 py-3 space-y-1">
       <NTooltip
         v-for="item in navItems"
         :key="item.path"

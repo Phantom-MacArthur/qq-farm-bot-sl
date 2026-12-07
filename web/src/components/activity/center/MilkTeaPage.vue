@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import BaseInput from '@/components/ui/BaseInput.vue'
 import { NButton } from 'naive-ui/es/button'
 import { NCard } from 'naive-ui/es/card'
-import { NInputNumber } from 'naive-ui/es/input-number'
 import { NModal } from 'naive-ui/es/modal'
 import { NTab, NTabs } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
@@ -301,7 +301,7 @@ onUnmounted(() => sequence++)
           </section>
           <div v-if="dialog.quantity" class="tea-confirm__quantity">
             <span>数量</span>
-            <NInputNumber :value="count" :min="1" :max="dialog.max || 1" :disabled="busy" aria-label="数量" @update:value="setCount" />
+            <BaseInput type="number" :model-value="count" :min="1" :max="dialog.max || 1" :disabled="busy" aria-label="数量" @update:model-value="setCount(Number($event) || null)" />
             <NButton secondary :disabled="busy || count >= (dialog.max || 1)" @click="setCount(dialog.max || 1)">
               最大
             </NButton>
@@ -328,11 +328,11 @@ onUnmounted(() => sequence++)
         </div>
         <template #footer>
           <div class="tea-confirm__actions">
-            <NButton :disabled="busy" @click="closeDialog">
-              取消
-            </NButton>
             <NButton type="primary" :loading="busy" :disabled="busy || insufficient" @click="confirm">
               确认
+            </NButton>
+            <NButton :disabled="busy" @click="closeDialog">
+              取消
             </NButton>
           </div>
         </template>
@@ -352,7 +352,7 @@ onUnmounted(() => sequence++)
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px 16px;
+  gap: 12px 12px;
   padding: 14px 4px 12px;
   border-bottom: 1px solid var(--ui-border);
 }
@@ -370,7 +370,7 @@ onUnmounted(() => sequence++)
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-top: 16px;
+  padding-top: 12px;
 }
 
 .tea-toolbar__tabs {
@@ -537,7 +537,8 @@ onUnmounted(() => sequence++)
 
 .tea-confirm__quantity {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto max-content auto;
+  justify-content: start;
   align-items: center;
   gap: 10px;
   color: var(--ui-muted);

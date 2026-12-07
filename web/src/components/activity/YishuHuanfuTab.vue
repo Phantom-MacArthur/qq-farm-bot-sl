@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BaseInput from '@/components/ui/BaseInput.vue'
 import type { YishuHuanfuActivityDto, YishuHuanfuCatalogEntryDto, YishuHuanfuFriendShopDto } from '@/stores/activity-center'
 import type { YishuHuanfuTabKey } from './center/yishu-huanfu-details'
 import type { yishuSellMode } from '@/utils/account-feature-modules'
@@ -94,11 +95,6 @@ function closeExchange() {
   if (busy.value)
     return
   exchangeTarget.value = null
-}
-
-function stepExchange(delta: number) {
-  const current = Math.max(1, Math.floor(exchangeQty.value || 1))
-  exchangeQty.value = Math.min(exchangeMax.value, Math.max(1, current + delta))
 }
 
 function confirmExchange() {
@@ -257,22 +253,17 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
               <span class="exchange-meta">{{ formatPrice(exchangeTarget.price) }} 福气币 / 个</span>
             </div>
           </div>
-          <button type="button" class="exchange-close" aria-label="关闭" @click="closeExchange">×</button>
+          <button type="button" class="ui-close-button exchange-close" aria-label="关闭" @click="closeExchange"><span class="i-carbon-close" aria-hidden="true" /></button>
         </header>
 
         <div class="exchange-qty">
           <label for="yshf-exchange-qty">兑换数量</label>
           <div class="exchange-stepper">
-            <button type="button" :disabled="exchangeQty <= 1" aria-label="减少数量" @click="stepExchange(-1)">−</button>
-            <input
-              id="yshf-exchange-qty"
-              v-model.number="exchangeQty"
-              type="number"
-              min="1"
-              :max="exchangeMax"
-              inputmode="numeric"
-            >
-            <button type="button" :disabled="exchangeQty >= exchangeMax" aria-label="增加数量" @click="stepExchange(1)">+</button>
+            <BaseInput
+              type="number" class="w-18" :model-value="exchangeQty" :min="1" :max="exchangeMax || 1" :precision="0"
+              :input-props="{ id: 'yshf-exchange-qty', inputmode: 'numeric' }"
+              @update:model-value="exchangeQty = Number($event) || 1"
+            />
             <button type="button" class="exchange-all" :disabled="exchangeMax <= 1" @click="exchangeQty = exchangeMax">
               全部
             </button>
@@ -289,7 +280,6 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
         </div>
 
         <footer class="exchange-actions">
-          <button type="button" class="ghost" @click="closeExchange">取消</button>
           <button
             type="button"
             class="primary"
@@ -298,6 +288,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
           >
             {{ busy ? '兑换中…' : `确认兑换 ${exchangeQty} 个` }}
           </button>
+          <button type="button" class="ghost" @click="closeExchange">取消</button>
         </footer>
       </section>
     </div>
@@ -362,9 +353,9 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
   gap: 8px;
   border-bottom: 1px solid var(--ui-border);
   --inset-top: 10px;
-  --inset-right: 16px;
+  --inset-right: var(--ui-main-card-inset);
   --inset-bottom: 10px;
-  --inset-left: 16px;
+  --inset-left: var(--ui-main-card-inset);
 }
 
 .compare-count {
@@ -408,8 +399,8 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
   min-width: 0;
   column-gap: 12px;
   row-gap: 4px;
-  --inset-right: 16px;
-  --inset-left: 16px;
+  --inset-right: var(--ui-main-card-inset);
+  --inset-left: var(--ui-main-card-inset);
 }
 
 .panel-list > .catalog-row {
@@ -468,7 +459,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 }
 
 .yshf-empty {
-  margin: 12px 16px;
+  margin: 12px 12px;
 }
 
 .panel-list > .compare-row {
@@ -557,7 +548,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 
 .exchange-dialog {
   width: min(420px, 100%);
-  padding: 18px 20px 16px;
+  padding: 18px 20px 12px;
   border-radius: 18px;
   background: var(--ui-surface-strong);
   box-shadow: var(--ui-shadow-lg, 0 24px 60px rgba(0, 0, 0, 0.28));
@@ -611,7 +602,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 }
 
 .exchange-qty {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .exchange-qty > label {
@@ -639,19 +630,6 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 .exchange-stepper button:disabled {
   color: var(--ui-muted);
   cursor: not-allowed;
-}
-
-.exchange-stepper input {
-  flex: 1;
-  min-width: 0;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 10px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-solid);
-  color: var(--ui-ink);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
 }
 
 .exchange-stepper input:focus {
@@ -696,7 +674,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 .exchange-actions {
   display: flex;
   gap: 10px;
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .exchange-actions button {

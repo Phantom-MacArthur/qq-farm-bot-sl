@@ -274,7 +274,7 @@ async function scrollToNext() {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .book-page:not(:has(.offline-state)) {

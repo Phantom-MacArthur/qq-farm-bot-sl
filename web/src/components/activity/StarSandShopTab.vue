@@ -272,7 +272,7 @@ article.disabled {
 }
 .shop-categories {
   gap: 7px;
-  margin: 12px 0 16px;
+  margin: 12px 0 12px;
   padding-bottom: 8px;
   border-bottom-color: rgba(48, 79, 68, 0.1);
 }

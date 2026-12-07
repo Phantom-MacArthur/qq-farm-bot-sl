@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch, watchEffect } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
 
@@ -18,6 +18,7 @@ interface GitHistory {
 }
 
 const props = defineProps<{
+  revision: number
   activeCommit: string
   applySupported: boolean
   disabled: boolean
@@ -29,8 +30,40 @@ const emit = defineEmits<{
 }>()
 
 const history = ref<GitHistory | null>(null)
-const historyExpanded = ref(true)
-const action = ref<'read' | 'refresh' | 'next' | null>(null)
+const action = ref<'read' | 'next' | null>(null)
+const historyCard = ref<HTMLElement | null>(null)
+const historyHeader = ref<HTMLElement | null>(null)
+const historyBody = ref<HTMLElement | null>(null)
+const historyList = ref<HTMLElement | null>(null)
+const minimumHistoryHeight = ref(0)
+
+watchEffect((onCleanup) => {
+  const card = historyCard.value
+  const header = historyHeader.value
+  const body = historyBody.value
+  const list = historyList.value
+  const rows = Array.from(list?.children ?? []).slice(0, 3)
+  const lastRow = rows[rows.length - 1]
+  if (!card || !header || !body || !list || !lastRow) {
+    minimumHistoryHeight.value = 0
+    return
+  }
+
+  const measure = () => {
+    minimumHistoryHeight.value = Math.ceil(
+      lastRow.getBoundingClientRect().bottom - card.getBoundingClientRect().top
+      + body.scrollTop + card.offsetHeight - card.clientHeight - card.clientTop,
+    )
+  }
+  const observer = new ResizeObserver(measure)
+  observer.observe(header)
+  observer.observe(list)
+  rows.forEach(row => observer.observe(row))
+  measure()
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
+
+let requestId = 0
 const error = ref('')
 const busy = computed(() => props.disabled || action.value !== null)
 const requestConfig = { skipErrorToast: true, timeout: 90_000 }
@@ -50,12 +83,13 @@ function requestRollback(commit: GitCommit) {
 }
 
 async function loadHistory(next: NonNullable<typeof action.value>) {
-  if (action.value || (props.disabled && next !== 'read'))
+  if (next === 'next' && busy.value)
     return
   const previous = next === 'next' ? history.value : null
   if (next === 'next' && (!previous || previous.nextOffset === null))
     return
 
+  const id = ++requestId
   action.value = next
   error.value = ''
   try {
@@ -64,64 +98,46 @@ async function loadHistory(next: NonNullable<typeof action.value>) {
       params: {
         offset: previous?.nextOffset ?? 0,
         head: previous?.head,
-        refresh: next === 'refresh' ? 1 : undefined,
       },
     })
     if (!data?.ok || !data.data)
       throw new Error(getApiErrorMessage(data, '读取 Git 提交历史失败'))
+    if (id !== requestId)
+      return
     history.value = previous
       ? { ...data.data, commits: [...previous.commits, ...data.data.commits] }
       : data.data
   }
   catch (e) {
-    error.value = getApiErrorMessage(e, next === 'refresh' ? '同步 Git 提交失败' : '读取 Git 提交历史失败')
+    if (id === requestId)
+      error.value = getApiErrorMessage(e, '读取 Git 提交历史失败')
   }
   finally {
-    action.value = null
+    if (id === requestId)
+      action.value = null
   }
 }
 
-onMounted(() => void loadHistory('read'))
+watch(() => props.revision, () => void loadHistory('read'), { immediate: true })
 </script>
 
 <template>
   <section
+    ref="historyCard"
     class="git-history-card page-card-surface panel-scroll-layout margin-shell"
-    :class="{ 'git-history-card--expanded': historyExpanded }"
+    :style="{ minHeight: `max(128px, ${minimumHistoryHeight}px)` }"
     aria-labelledby="git-history-title"
   >
-    <header class="m-4 flex shrink-0 flex-wrap items-center justify-between gap-2">
+    <header ref="historyHeader" class="m-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
       <h2 id="git-history-title" class="text-sm font-semibold">
         Git 提交历史
       </h2>
-      <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-        <BaseButton
-          size="sm"
-          variant="secondary"
-          :aria-expanded="historyExpanded"
-          aria-controls="git-history-body"
-          @click="historyExpanded = !historyExpanded"
-        >
-          <template #icon>
-            <span :class="historyExpanded ? 'i-carbon-chevron-up' : 'i-carbon-chevron-down'" aria-hidden="true" />
-          </template>
-          {{ historyExpanded ? '收起历史' : '展开历史' }}
-        </BaseButton>
-        <BaseButton
-          size="sm"
-          variant="secondary"
-          :disabled="busy"
-          :loading="action === 'refresh'"
-          @click="loadHistory('refresh')"
-        >
-          {{ history?.shallow ? '同步完整历史' : '同步提交' }}
-        </BaseButton>
-      </div>
     </header>
+    <hr class="m-0 mb-3 shrink-0 border-0 border-t border-[var(--ui-border)]">
 
     <div
-      v-show="historyExpanded"
       id="git-history-body"
+      ref="historyBody"
       class="git-history-body panel-scroll-body"
       role="region"
       aria-labelledby="git-history-title"
@@ -137,7 +153,7 @@ onMounted(() => void loadHistory('read'))
         <p v-if="!history.commits.length" class="text-sm text-[var(--ui-muted)]">
           当前分支没有你的提交。
         </p>
-        <ul v-else class="panel-list list-divider">
+        <ul v-else ref="historyList" class="panel-list list-divider">
           <li v-for="item in history.commits" :key="item.commit" class="margin-shell">
             <div class="git-history-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
               <div class="min-w-0">
@@ -187,11 +203,7 @@ onMounted(() => void loadHistory('read'))
 <style scoped>
 .git-history-card {
   overflow: clip;
-}
-
-.git-history-card--expanded {
   flex: 1 1 auto;
-  min-height: 128px;
 }
 
 .git-history-body {
@@ -201,14 +213,15 @@ onMounted(() => void loadHistory('read'))
 
 .git-history-body > p,
 .git-history-more {
-  margin: 12px 16px;
+  margin: 12px 12px;
 }
 
-.git-history-body > p:first-child {
+.git-history-body > p:first-child,
+.git-history-body > ul:first-child > li:first-child > .git-history-row {
   margin-top: 0;
 }
 
 .git-history-row {
-  margin: 10px 16px;
+  margin: 10px 12px;
 }
 </style>

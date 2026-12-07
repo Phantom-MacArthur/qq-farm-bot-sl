@@ -85,6 +85,7 @@ function stepNumber(delta: number) {
     <NInputNumber
       v-if="type === 'number'"
       v-model:value="numberValue"
+      size="small"
       v-bind="attrs"
       class="w-full"
       :class="{ 'base-field__number--inset': verticalControls }"

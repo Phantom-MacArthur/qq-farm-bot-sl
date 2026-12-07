@@ -167,11 +167,11 @@ watch(() => props.activity?.loveBalance, () => confirmingDonate.value = false)
               <span>协议会一次性清空当前爱心余额</span>
             </div>
             <div v-if="confirmingDonate" class="confirm-actions">
-              <button type="button" class="secondary" :disabled="pendingDonate" @click="confirmingDonate = false">
-                取消
-              </button>
               <button type="button" :disabled="pendingDonate" @click="confirmDonation">
                 <span class="i-carbon-send-alt" />确认捐赠
+              </button>
+              <button type="button" class="secondary" :disabled="pendingDonate" @click="confirmingDonate = false">
+                取消
               </button>
             </div>
             <button
@@ -401,7 +401,7 @@ h2 {
 .section-heading,
 .settlement-band {
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
 }
 
 .global-band header > strong {
@@ -498,7 +498,7 @@ button:disabled {
   min-width: 0;
   align-items: flex-start;
   gap: 11px;
-  padding: 16px;
+  padding: 12px;
 }
 
 .command-item + .command-item {
@@ -672,7 +672,7 @@ button:disabled {
 }
 
 .settlement-band {
-  padding: 16px 22px;
+  padding: 12px 22px;
   border-left: 4px solid #7161a8;
 }
 

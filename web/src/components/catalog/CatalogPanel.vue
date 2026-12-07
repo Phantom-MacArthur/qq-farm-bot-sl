@@ -14,7 +14,7 @@ const page = defineModel<number>('page', { default: 1 })
 </script>
 
 <template>
-  <section class="catalog-panel page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
+  <section class="catalog-panel page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="catalog-panel__content margin-content">
     <!-- 标题栏：各页签自己的搜索与筛选控件 -->
     <div class="catalog-toolbar panel-titlebar margin-shell"><span class="margin-content">
       <slot name="toolbar" />
@@ -42,17 +42,25 @@ const page = defineModel<number>('page', { default: 1 })
   display: flex;
   flex-direction: column;
   overflow: clip;
-  --inset-top: 16px; --inset-right: 16px; --inset-bottom: 16px; --inset-left: 16px;
+  --inset-top: var(--ui-main-card-inset); --inset-right: var(--ui-main-card-inset); --inset-bottom: var(--ui-main-card-inset); --inset-left: var(--ui-main-card-inset);
   background: var(--ui-surface-solid) !important;
 }
 
-/* 标题栏格式走全局 .panel-titlebar；卡片 padding 16px 作基准，内容区用负 margin 出血贴边。 */
+.catalog-panel__content {
+  margin: 0;
+}
+
+.catalog-panel .catalog-toolbar {
+  margin: 0;
+}
+
+/* 标题栏格式走全局 .panel-titlebar；以卡片留白为基准，内容区用负 margin 出血贴边。 */
 /* 内容区左右贴边，纵向和横向滚动都交给同一个表格容器。 */
 .catalog-body {
   display: flex;
   flex-direction: column;
   overflow: clip;
-  margin: 0 -16px;
+  margin: 0;
   background: var(--ui-surface-solid);
 }
 
@@ -63,8 +71,8 @@ const page = defineModel<number>('page', { default: 1 })
   flex: none;
   align-items: center;
   justify-content: center;
-  margin: 0 -16px;
-  --inset-top: 12px; --inset-right: 16px; --inset-bottom: 12px; --inset-left: 16px;
+  margin: 0;
+  --inset-top: 12px; --inset-right: var(--ui-main-card-inset); --inset-bottom: 12px; --inset-left: var(--ui-main-card-inset);
   border-top: 1px solid var(--ui-border);
 }
 
@@ -92,7 +100,7 @@ const page = defineModel<number>('page', { default: 1 })
 /* 果实/道具表的内框；种子表直接贴边，不加这一层 */
 :deep(.catalog-table-frame) {
   overflow: hidden;
-  margin: 0 16px 16px;
+  margin: 0 var(--ui-main-card-inset) var(--ui-main-card-inset);
   border: 1px solid var(--ui-border);
   border-radius: 10px;
   isolation: isolate;

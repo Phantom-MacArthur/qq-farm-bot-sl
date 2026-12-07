@@ -10,6 +10,8 @@ function harness({
     preferredSeed = strategy === 'preferred' ? 1 : 0, gold = 1000, confirmedGold = gold, purchaseError,
     shopSeeds = [1, 2, 3, 4], shopUnitCounts = {}, activityEnd = 0, eligibleActivityLands = [], automaticRedPotatoes = false,
     limitRedPotatoMaturity = true,
+    growthTarget = null,
+    useTaskSeedFallback = !!growthTarget,
 } = {}) {
     const calls = [];
     const lands = Array.from({ length: 6 }, (_, index) => ({ id: index + 1, unlocked: true }));
@@ -18,7 +20,7 @@ function harness({
     const pending = [1, 2, 3];
     const box = { exports: {} };
     const state = { level: 100, gold };
-    const priceOf = id => strategy === 'illustrated' ? 1 : (id === 1 ? 10 : id === 20307 ? 3 : id);
+    const priceOf = id => strategy === 'illustrated' || id === 20002 ? 1 : (id === 1 ? 10 : id === 20307 ? 3 : id);
     const num = value => Number(value) || 0;
     const config = {
         getPlantBySeedId: id => ({ seed_id: num(id), size: 1, name: String(id) }),
@@ -26,13 +28,14 @@ function harness({
         getPlantByFruitId: () => null,
         getPlantNameBySeedId: String,
         getPlantGrowTime: () => 0,
+        getAllSeeds: () => [{ seedId: 2, name: '大白菜' }],
     };
     const api = {
         getAllLands: async () => ({ lands }),
         getShopInfo: async () => ({
             goods_list: shopSeeds.map(id => ({
                 id, item_id: id, item_count: shopUnitCounts[id] || 1, price: priceOf(id), unlocked: true,
-                conds: [{ type: 1, param: id === 20307 ? 1 : id }],
+                conds: [{ type: 1, param: [20002, 20307].includes(id) ? 1 : id }],
             })),
         }),
         buyGoods: async (id, count) => {
@@ -58,7 +61,7 @@ function harness({
         }) },
         '../yishuhuanfu-history': { appendYishuHistory() {} },
         '../../models/store': {
-            getAutomation: () => ({ yishu_plant: automaticRedPotatoes, yishu_plant_maturity_limit: limitRedPotatoMaturity }),
+            getAutomation: () => ({ task: !!growthTarget, yishu_plant: automaticRedPotatoes, yishu_plant_maturity_limit: limitRedPotatoMaturity }),
             getPlantingStrategy: () => strategy, getBagSeedFallbackStrategy: () => fallback,
             getRankedSeedFallbackStrategy: () => rankedFallback,
             getBagSeedPriority: () => [], getBagSeedLandTypes: () => ({}), getBagSeedMultiLandReservationEnabled: () => false,
@@ -80,6 +83,10 @@ function harness({
             }),
             getCurrentTotalsFromBag: async () => ({ gold: confirmedGold }),
         },
+        '../task': {
+            getGrowthPlantingTarget: async () => growthTarget,
+            invalidateGrowthTaskSnapshot: () => {},
+        },
         './api': api,
         './land-analysis': {
             ALL_FERTILIZER_LAND_TYPES: [], normalizeFertilizerLandTypes: () => [], getLandTypeByLevel: () => 'normal',
@@ -94,8 +101,56 @@ function harness({
         module: box, exports: box.exports, mocks, console, process: { env: {} },
         require: name => imports[name] || (name.startsWith('node:') || name === 'protobufjs' ? require(name) : {}),
     });
-    return { calls, run: () => box.exports.autoPlantEmptyLands([], empty(), { knownLands: lands }) };
+    return { calls, run: () => box.exports.autoPlantEmptyLands([], empty(), { knownLands: lands, useTaskSeedFallback }) };
 }
+
+test('automatic planting only uses the task seed when the first two strategies leave empty plots', async () => {
+    const target = { taskId: 100008, cropName: '大白菜', remaining: 3 };
+    const normal = harness({ strategy: 'preferred', fallback: 'bag_priority', stock: [1], growthTarget: target });
+    await normal.run();
+    assert.deepEqual(normal.calls, [{ kind: 'plant', id: 1, count: 6 }]);
+
+    const h = harness({
+        strategy: 'preferred', preferredSeed: 99, fallback: 'bag_priority',
+        shopSeeds: [2, 20002], growthTarget: target,
+    });
+    await h.run();
+    assert.deepEqual(h.calls, [
+        { kind: 'buy', id: 2, count: 3 },
+        { kind: 'plant', id: 2, count: 3 },
+        { kind: 'buy', id: 20002, count: 3 },
+        { kind: 'plant', id: 20002, count: 3 },
+    ]);
+});
+
+test('automatic planting falls back to white radish if there is no planting task or its seed is unaffordable', async () => {
+    for (const growthTarget of [null, { taskId: 100008, cropName: '大白菜', remaining: 3 }]) {
+        const h = harness({
+            strategy: 'preferred', preferredSeed: 99, fallback: 'bag_priority',
+            shopSeeds: [2, 20002], gold: 1, growthTarget, useTaskSeedFallback: true,
+        });
+        await h.run();
+        assert.deepEqual(h.calls, [
+            { kind: 'buy', id: 20002, count: 1 },
+            { kind: 'plant', id: 20002, count: 1 },
+        ]);
+    }
+});
+
+test('automatic fallback tries the top experience seed, then the top profit seed, before white radish', async () => {
+    const options = {
+        strategy: 'preferred', preferredSeed: 99, fallback: 'bag_priority',
+        shopSeeds: [1, 2, 20002], useTaskSeedFallback: true,
+    };
+    for (const [gold, expected] of [[10, 1], [2, 2], [1, 20002]]) {
+        const h = harness({ ...options, gold });
+        await h.run();
+        assert.deepEqual(h.calls.slice(0, 2), [
+            { kind: 'buy', id: expected, count: 1 },
+            { kind: 'plant', id: expected, count: 1 },
+        ]);
+    }
+});
 
 test('ordinary book plants one per missing species, bag first, then fills with completed species', async () => {
     const h = harness();

@@ -64,8 +64,10 @@ function refresh() {
       </span>
     </div>
     <span v-else />
+    <slot name="after-currencies" />
 
     <div class="shop-bar__end">
+      <slot name="before-status" />
       <p v-if="status" class="shop-bar__status" :class="`is-${statusTone}`">
         <span :class="statusIcon" aria-hidden="true" />
         <span>{{ status }}</span>

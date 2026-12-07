@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
 import { BUCKETS, formatCount, formatHours, RANCH_IMAGE, useRanchActions, useRanchClock, useRanchLoader } from '@/components/ranch/ranch-shared'
 import { formatCountdown } from '@/utils/format-countdown'
 import RanchAnimalCard from '@/components/ranch/RanchAnimalCard.vue'
@@ -21,6 +21,31 @@ const { state, loading } = storeToRefs(ranch)
 const { refresh } = useRanchLoader('animals')
 const { disabled, request, requestDirect } = useRanchActions()
 const { remainingSeconds } = useRanchClock()
+const animalRows = ref<HTMLElement[]>([])
+
+watchPostEffect((onCleanup) => {
+  const rows = animalRows.value.filter(Boolean)
+  const layout = rows[0]?.closest<HTMLElement>('.liquid-layout')
+  if (!layout) return
+
+  function updateWidth() {
+    if (!layout) return
+    const left = layout.getBoundingClientRect().left
+    const rowEnd = Math.max(...rows.map(row => row.getBoundingClientRect().right - left))
+    // 留出列表右侧外距、面板描边和页面右侧留白。
+    layout.style.setProperty('--ranch-row-layout-width', `${Math.ceil(rowEnd + 26)}px`)
+  }
+
+  const observer = new ResizeObserver(updateWidth)
+  rows.forEach(row => observer.observe(row))
+  const sidebar = layout.querySelector('.app-sidebar')
+  if (sidebar) observer.observe(sidebar)
+  updateWidth()
+  onCleanup(() => {
+    observer.disconnect()
+    layout.style.removeProperty('--ranch-row-layout-width')
+  })
+})
 
 let ranchPanelMounted = true
 onBeforeUnmount(() => { ranchPanelMounted = false })
@@ -415,7 +440,7 @@ function target(animal: any) {
               :disabled="disabled || selectionBusy || !eligibleIds.includes(String(facility.id))"
               :aria-pressed="selectedIds.includes(String(facility.id))"
               @click="selectedIds = selectedIds.includes(String(facility.id)) ? selectedIds.filter(id => id !== String(facility.id)) : [...selectedIds, String(facility.id)]"><span class="margin-content margin-content--button">
-              {{ facility.name }} Lv.{{ facility.level }}
+              {{ facility.name }} (Lv.{{ facility.level }})
             </span></button>
           </div>
 
@@ -429,7 +454,7 @@ function target(animal: any) {
           </div>
           <template v-else-if="!selecting || !selectingFacilities">
             <section v-for="group in penGroups" :key="group.type" class="ranch-pen" :aria-label="`${group.name}的动物`">
-              <div v-if="group.animals.length" class="ranch-grid">
+              <div v-if="group.animals.length" ref="animalRows" class="ranch-grid">
                 <div
                   v-for="animal in group.animals"
                   :key="`${animal.ranchId}:${animal.id}`"
@@ -488,8 +513,8 @@ function target(animal: any) {
 </template>
 
 <style scoped>
-.ranch-card-content { --inset-top: var(--ui-card-content-padding); --inset-right: var(--ui-card-content-padding); --inset-bottom: var(--ui-card-content-padding); --inset-left: var(--ui-card-content-padding); }
-.farm-selection-row { margin-bottom: 16px; }
+.ranch-card-content { --inset-top: var(--ui-main-card-inset); --inset-right: var(--ui-main-card-inset); --inset-bottom: var(--ui-main-card-inset); --inset-left: var(--ui-main-card-inset); }
+.farm-selection-row { margin-bottom: 12px; }
 .ranch-facility-selection { display: flex; flex-wrap: wrap; gap: 12px; }
 .ranch-facility-selection button { --inset-top: 12px; --inset-right: 12px; --inset-bottom: 12px; --inset-left: 12px; background: var(--ui-surface); }
 .ranch-facility-selection button:disabled, .ranch-selectable.is-unavailable { opacity: 0.55; }
@@ -520,8 +545,8 @@ function target(animal: any) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 16px;
-  padding: 12px 16px;
+  gap: 8px 12px;
+  padding: 12px var(--ui-main-card-inset) 12px var(--ui-main-card-inset);
   border-bottom: 1px solid var(--ui-border);
   font-size: var(--ui-content-item-font-height-tiny-12);
 }
@@ -552,7 +577,7 @@ function target(animal: any) {
   margin-inline-start: auto;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: 4px 12px;
   color: var(--ui-muted);
 }
 
@@ -591,8 +616,10 @@ function target(animal: any) {
 
 .ranch-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(170px, max-content);
   gap: var(--ui-card-grid-gap);
+  width: max-content;
 }
 
 .ranch-empty {
@@ -600,7 +627,7 @@ function target(animal: any) {
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 36px 16px;
+  padding: 36px var(--ui-main-card-inset);
   color: var(--ui-muted);
   text-align: center;
 }
@@ -623,7 +650,7 @@ function target(animal: any) {
 
 .ranch-shelves {
   margin-top: var(--ui-card-grid-gap);
-  padding-top: 16px;
+  padding-top: 12px;
   border-top: 1px dashed var(--ui-border-strong);
 }
 
@@ -668,18 +695,8 @@ function target(animal: any) {
 @media (max-width: 639px) {
   .ranch-head,
   .ranch-summary {
-    --inset-left: 16px; --inset-right: 16px;
+    --inset-left: var(--ui-main-card-inset); --inset-right: var(--ui-main-card-inset);
   }
 
-  .ranch-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--ui-card-grid-gap);
-  }
-}
-
-@media (max-width: 400px) {
-  .ranch-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 </style>

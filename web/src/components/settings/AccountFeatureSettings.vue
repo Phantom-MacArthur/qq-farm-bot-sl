@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { RanchFeedStage } from '@/stores/setting'
 import type { BagPreferenceModule, FeatureAutomationShape, FeatureModuleKey, FeatureStrategyShape, FriendAction } from '@/utils/account-feature-modules'
+import { NCheckbox } from 'naive-ui/es/checkbox'
+import { NModal } from 'naive-ui/es/modal'
 import { NTimePicker } from 'naive-ui/es/time-picker'
 import { computed, ref, watch } from 'vue'
 import ActivitySettingsButtons from '@/components/settings/ActivitySettingsButtons.vue'
@@ -12,6 +14,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
+import { useFriendStore } from '@/stores/friend'
 import { applyAllowedMysteryShopCurrency, applyModuleEnabled, FEATURE_MODULES, getAllowedMysteryShopCurrency, getSharedFriendAction, isModuleEnabled, MYSTERY_SHOP_CURRENCIES, setSharedFriendAction } from '@/utils/account-feature-modules'
 
 const props = defineProps<{
@@ -43,6 +46,46 @@ const editSnapshot = ref<{ strategy: FeatureStrategyShape, automation: FeatureAu
 const moduleContext = computed(() => ({ strategy: strategy.value, automation: automation.value }))
 const activeInfo = computed(() => FEATURE_MODULES.find(item => item.key === activeModule.value) || null)
 const auto = computed(() => automation.value.automation)
+const friendStore = useFriendStore()
+const closeFriendPickerOpen = ref(false)
+const closeFriendSearch = ref('')
+const selectedCloseFriendGids = ref<string[]>([])
+const visibleCloseFriends = computed(() => {
+  const query = closeFriendSearch.value.trim().toLowerCase()
+  return friendStore.friends.filter(friend => String(friend.gid).includes(query)
+    || (friend.name || '').toLowerCase().includes(query))
+})
+
+function openCloseFriendPicker() {
+  closeFriendSearch.value = ''
+  selectedCloseFriendGids.value = [...(auto.value.close_friend_auto_gids ?? [])]
+  closeFriendPickerOpen.value = true
+  if (props.accountId)
+    void friendStore.fetchFriends(props.accountId, true)
+}
+
+function setCloseFriendSelected(gid: string, checked: boolean) {
+  selectedCloseFriendGids.value = checked
+    ? [...selectedCloseFriendGids.value, gid]
+    : selectedCloseFriendGids.value.filter(selected => selected !== gid)
+}
+
+function confirmCloseFriends() {
+  auto.value.close_friend_auto_gids = selectedCloseFriendGids.value
+  auto.value.close_friend_auto_place_item = true
+  closeFriendPickerOpen.value = false
+}
+
+function toggleCloseFriendPlacement(enabled: boolean | undefined) {
+  if (enabled)
+    openCloseFriendPicker()
+  else
+    auto.value.close_friend_auto_place_item = false
+}
+
+watch([activeModule, () => props.accountId, () => auto.value.close_friend_auto_enabled], () => {
+  closeFriendPickerOpen.value = false
+})
 watch(() => auto.value.ranch_strategy, (strategy) => {
   if (strategy === 'bag_priority' && auto.value.ranch_bag_fallback === 'bag_priority')
     auto.value.ranch_bag_fallback = 'level'
@@ -188,7 +231,7 @@ async function saveRanchCubs() {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="space-y-3">
     <div v-if="!strategy || !automation" class="py-8 text-center text-gray-500">
       <div class="i-carbon-settings mx-auto mb-2 text-3xl text-gray-400" />
       <p>账号设置加载失败，请切换账号或刷新页面重试</p>
@@ -238,11 +281,11 @@ async function saveRanchCubs() {
     <Teleport to="body">
       <div
         v-if="activeModule && activeInfo"
-        class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-gray-950/45 p-[var(--ui-settings-space)] backdrop-blur-[2px]"
+        class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-gray-950/45 backdrop-blur-[2px]"
         @click.self="cancel"
       >
         <section
-          class="settings-dialog max-h-[calc(100dvh-24px)] max-w-[560px] w-full flex flex-col overflow-hidden"
+          class="settings-dialog m-[var(--ui-settings-space)] max-h-[calc(100dvh-24px)] max-w-[560px] w-full flex flex-col overflow-hidden"
           role="dialog"
           aria-modal="true"
           aria-labelledby="feature-dialog-title"
@@ -262,15 +305,12 @@ async function saveRanchCubs() {
                 </div>
               </div>
             </div>
-            <button type="button" class="settings-dialog__close" aria-label="关闭" :disabled="saving" @click="cancel">
-              <span class="i-carbon-close text-xl" />
-            </button>
           </header>
 
-          <fieldset class="settings-dialog__body modal-scroll m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0" :disabled="saving">
+          <fieldset class="settings-dialog__body m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-0" :disabled="saving">
             <!-- ========== 种植与收获 ========== -->
             <div v-if="activeModule === 'planting'" class="space-y-3">
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <div class="settings-group__title">
                   基础功能
                 </div>
@@ -293,7 +333,7 @@ async function saveRanchCubs() {
             </div>
 
             <div v-else-if="activeModule === 'ranchProduction'" class="space-y-3">
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">生产与补栏</h4>
                 <div class="grid grid-cols-2 gap-2">
                   <BaseSwitch v-model="auto.ranch_produce" label="自动生产" />
@@ -302,7 +342,7 @@ async function saveRanchCubs() {
                   <BaseSwitch v-model="auto.ranch_sell" label="自动出售产物" />
                 </div>
               </section>
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <div class="grid grid-cols-2 gap-2">
                   <BaseSelect v-model="auto.ranch_strategy" label="第一优先策略" :options="ranchStrategies" :virtual-scroll="false" :theme-overrides="{ peers: { InternalSelectMenu: { height: 'none' } } }" />
                   <div v-if="auto.ranch_strategy === 'bag_priority'" class="base-field">
@@ -362,7 +402,7 @@ async function saveRanchCubs() {
 
             <!-- ========== 土地与施肥 ========== -->
             <div v-else-if="activeModule === 'fertilizer'" class="space-y-3">
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <div class="settings-group__title">
                   基础功能
                 </div>
@@ -376,7 +416,7 @@ async function saveRanchCubs() {
                 </div>
               </section>
 
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">
                   施肥范围与策略
                 </h4>
@@ -408,7 +448,7 @@ async function saveRanchCubs() {
 
               <section
                 v-if="auto.fertilizer_buy_organic || auto.fertilizer_buy_normal"
-                class="settings-group space-y-2"
+                class="settings-group settings-group--spaced"
               >
                 <div class="settings-group__title">
                   自动补肥参数
@@ -425,14 +465,14 @@ async function saveRanchCubs() {
             </div>
 
             <div v-else-if="activeModule === 'ranchFacilities'" class="space-y-3">
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">设施维护</h4>
                 <div class="grid grid-cols-2 gap-2">
                   <BaseSwitch v-model="auto.ranch_upgrade" label="自动升级建筑（金券）" />
                   <BaseSwitch v-model="auto.ranch_clean" label="自动清理自家牧场" />
                 </div>
               </section>
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">牧草</h4>
                 <div class="grid grid-cols-2 gap-2">
                   <BaseSwitch v-model="auto.ranch_grass" label="自动补充牧草" />
@@ -443,7 +483,7 @@ async function saveRanchCubs() {
                   <span class="settings-note" aria-hidden="true">%</span>
                 </div>
               </section>
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">罐头</h4>
                 <BaseSwitch v-model="auto.ranch_fill_cans" label="自动填充库存罐头" />
                 <div class="space-y-2">
@@ -462,7 +502,7 @@ async function saveRanchCubs() {
 
             <!-- ========== 好友 ========== -->
             <div v-else-if="activeModule === 'friends'" class="space-y-3">
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <div class="settings-group__title">
                   互动行为
                 </div>
@@ -531,12 +571,41 @@ async function saveRanchCubs() {
                 </div>
               </section>
 
+              <section class="settings-group settings-group--spaced">
+                <div class="settings-group__title">好友互动自动化</div>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <BaseSwitch v-model="auto.close_friend_auto_enabled" label="开启好友互动自动化" />
+                  <div v-if="auto.close_friend_auto_enabled" class="flex flex-wrap items-center gap-2">
+                    <BaseSwitch
+                      :model-value="auto.close_friend_auto_place_item"
+                      label="自动对选定好友放互动道具"
+                      @update:model-value="toggleCloseFriendPlacement"
+                    />
+                    <BaseButton
+                      size="sm"
+                      variant="text"
+                      class="close-friend-picker-button shrink-0 whitespace-nowrap"
+                      :class="{ invisible: !auto.close_friend_auto_place_item }"
+                      :disabled="!auto.close_friend_auto_place_item"
+                      :aria-hidden="!auto.close_friend_auto_place_item"
+                      @click="openCloseFriendPicker"
+                    >
+                      已选好友({{ auto.close_friend_auto_gids?.length ?? 0 }})
+                    </BaseButton>
+                  </div>
+                </div>
+                <template v-if="auto.close_friend_auto_enabled">
+                  <BaseInput v-model.number="auto.close_friend_auto_interval_minutes" label="执行间隔（分钟）" type="number" min="5" max="1440" />
+                  <BaseSwitch v-model="auto.close_friend_auto_claim_reward" label="自动领取互动和等级奖励" />
+                </template>
+              </section>
+
               <PatrolIntervalFields v-model:minimum="strategy.intervals.friendMin" v-model:maximum="strategy.intervals.friendMax" title="农牧场好友巡查间隔(秒)" />
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <div class="settings-group__title">
                   农牧场好友静默时段
                 </div>
-                <div class="flex flex-wrap items-center gap-4">
+                <div class="flex flex-wrap items-center gap-3">
                   <BaseSwitch v-model="strategy.friendQuietHours.enabled" label="启用静默时段" />
                   <div class="flex items-center gap-2">
                     <NTimePicker
@@ -573,7 +642,7 @@ async function saveRanchCubs() {
 
             <!-- ========== 日常与活动 ========== -->
             <div v-else class="space-y-3">
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">农场日常任务</h4>
                 <div class="grid grid-cols-2 gap-2">
                   <BaseSwitch v-model="auto.task" label="自动领取任务奖励" />
@@ -609,13 +678,26 @@ async function saveRanchCubs() {
                     <BaseSwitch v-model="auto.rare_shop_purchase_notify" label="发送购买通知" />
                   </div>
                   <div class="grid grid-cols-2 gap-2">
-                    <BaseInput v-model="auto.rare_shop_execute_time" label="执行时间" type="time" />
+                    <div class="base-field">
+                      <span class="base-field__label">执行时间</span>
+                      <NTimePicker
+                        class="rare-shop-time-picker"
+                        :formatted-value="auto.rare_shop_execute_time || null"
+                        format="HH:mm"
+                        value-format="HH:mm"
+                        placeholder="不限时间"
+                        aria-label="执行时间"
+                        clearable
+                        size="small"
+                        @update:formatted-value="auto.rare_shop_execute_time = $event ?? ''"
+                      />
+                    </div>
                     <BaseInput v-model.number="auto.rare_shop_stagger_minutes" label="错峰分钟数" type="number" min="0" max="59" />
                   </div>
                 </div>
               </section>
 
-              <section class="settings-group space-y-2">
+              <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">牧场日常任务</h4>
                 <div class="grid grid-cols-2 gap-2">
                   <BaseSwitch v-model="auto.ranch_task" label="自动领取任务奖励" />
@@ -646,20 +728,87 @@ async function saveRanchCubs() {
       </div>
     </Teleport>
   </div>
+
+  <NModal
+    v-model:show="closeFriendPickerOpen"
+    preset="card"
+    :closable="false"
+    aria-label="选择互动好友"
+    content-style="padding: 0"
+    style="width: min(520px, calc(100vw - 32px))"
+  >
+    <div class="m-3 space-y-3">
+      <BaseInput v-model="closeFriendSearch" placeholder="搜索好友昵称或 GID" aria-label="搜索好友昵称或 GID" clearable />
+      <p v-if="friendStore.loading" role="status" class="text-sm ui-text-muted">正在加载好友…</p>
+      <p v-else-if="friendStore.friendsListState === 'error'" role="status" class="text-sm text-rose-500">
+        {{ friendStore.friendsError || '读取好友列表失败' }}
+      </p>
+      <p v-else-if="!visibleCloseFriends.length" role="status" class="text-sm ui-text-muted">
+        {{ friendStore.friends.length ? '没有匹配的好友' : '暂无好友可选' }}
+      </p>
+      <div v-if="visibleCloseFriends.length" class="max-h-[min(40vh,24rem)] overflow-y-auto">
+        <div v-for="friend in visibleCloseFriends" :key="friend.gid" class="py-1">
+          <NCheckbox
+            :theme-overrides="{ borderRadius: '50%' }"
+            :checked="selectedCloseFriendGids.includes(String(friend.gid))"
+            @update:checked="setCloseFriendSelected(String(friend.gid), $event)"
+          >
+            {{ friend.name || '未命名好友' }} <span class="text-sm ui-text-muted">· {{ friend.gid }}</span>
+          </NCheckbox>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span class="text-xs ui-text-muted">已选 {{ selectedCloseFriendGids.length }} 人</span>
+        <div class="flex gap-2">
+          <BaseButton size="sm" @click="confirmCloseFriends">确定</BaseButton>
+          <BaseButton size="sm" variant="secondary" @click="closeFriendPickerOpen = false">取消</BaseButton>
+        </div>
+      </div>
+    </div>
+  </NModal>
 </template>
 
 <style scoped>
+.rare-shop-time-picker :deep(.n-input) {
+  --n-height: var(--ui-compact-field-height) !important;
+  --n-border-radius: var(--ui-compact-field-radius) !important;
+}
+
+.n-button.close-friend-picker-button {
+  --n-height: 20px !important;
+  --n-font-size: 12px !important;
+  --n-border-radius: 4px !important;
+  block-size: 20px !important;
+  min-block-size: 20px;
+  max-block-size: 20px;
+  min-inline-size: 76px;
+  padding: 0 6px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.n-button.close-friend-picker-button:not(:disabled):is(:hover, :focus-visible) {
+  --n-text-color-hover: var(--ui-primary) !important;
+  --n-text-color-focus: var(--ui-primary) !important;
+  color: var(--ui-primary) !important;
+  box-shadow: inset 0 0 0 1px var(--ui-primary);
+}
+
 .friend-quiet-continue :deep(.base-switch__label:disabled) {
   background: transparent !important;
 }
 
 /* 容器宽度而不是视口宽度决定列数：窄区域一行 2 个，够宽则一行 4 个，卡片宽度自适应。 */
 .feature-grid-wrap {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  grid-template-rows: 12px auto 12px;
   container-type: inline-size;
 }
 
 .feature-grid {
   display: grid;
+  grid-area: 2 / 2;
   align-items: start;
   gap: var(--ui-settings-space);
   /* 列宽由区域自身决定：卡片至少 220px，按可用宽度自动排 1～N 列，
@@ -676,9 +825,12 @@ async function saveRanchCubs() {
   flex-direction: column;
   border: 1px solid color-mix(in srgb, var(--ui-primary) 30%, var(--ui-border));
   border-radius: var(--ui-radius-card);
-  padding: var(--ui-settings-space);
   background: var(--ui-surface-solid);
 }
+
+.feature-card > * { margin-inline: var(--ui-settings-space); }
+.feature-card > :first-child { margin-block-start: var(--ui-settings-space); }
+.feature-card > :last-child { margin-block-end: var(--ui-settings-space); }
 
 /* 4 列阈值仍按 1000px 切（用户要求其他不变），列宽下限收到 220px 后
    实际每张卡仍有 (1000 - 36) / 4 = 241px，不会碰线。 */

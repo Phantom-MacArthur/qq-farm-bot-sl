@@ -121,8 +121,8 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
-  padding-bottom: 16px;
+  gap: 12px;
+  padding-bottom: 12px;
 }
 
 /* 列表行自带内边距，行间分割线要贴卡片左右边缘，去掉 #body 的默认留白 */
@@ -140,8 +140,8 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) minmax(0, 240px) 128px;
   align-items: center;
-  gap: 16px;
-  padding: 12px 16px;
+  gap: 12px;
+  padding: 12px var(--ui-main-card-inset);
 }
 
 /* 藏品名称较短，收窄名称列，让获取条件紧跟名称并吃掉剩余宽度。 */
@@ -175,7 +175,7 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
   margin: 0;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-medium-14);
-  font-weight: var(--fw-650);
+  font-weight: 400;
   line-height: 20px;
 }
 

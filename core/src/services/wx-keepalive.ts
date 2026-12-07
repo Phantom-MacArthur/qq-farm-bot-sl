@@ -384,7 +384,11 @@ function tick(): void {
 }
 
 /** 账号掉线后安排重登；重复事件共用同一个等待或执行中的任务。 */
-function notifyAccountOffline(accountId: unknown, reason = 'offline', reloginAt = Date.now() + OFFLINE_RECONNECT_INTERVAL_MS): void {
+function offlineReconnectIntervalMs(account: any): number {
+    return account.platform === 'wx' ? getConfig().offlineDelaySeconds * 1000 : OFFLINE_RECONNECT_INTERVAL_MS;
+}
+
+function notifyAccountOffline(accountId: unknown, reason = 'offline', reloginAt?: number): void {
     const key = String(accountId);
     const pending = offlineRecoveries.get(key);
     if (pending) {
@@ -402,7 +406,7 @@ function notifyAccountOffline(accountId: unknown, reason = 'offline', reloginAt 
         return;
     }
 
-    const recovery: OfflineRecovery = { reloginAt };
+    const recovery: OfflineRecovery = { reloginAt: reloginAt ?? Date.now() + offlineReconnectIntervalMs(account) };
     offlineRecoveries.set(key, recovery);
     setAccountRuntimeState(key, 'relogin_waiting', { reloginAt: recovery.reloginAt });
     recovery.handle = setTimeout(async () => {
@@ -429,12 +433,13 @@ function notifyAccountOffline(accountId: unknown, reason = 'offline', reloginAt 
         if (offlineRecoveries.get(key) !== recovery) return;
         offlineRecoveries.delete(key);
         if (ok) return;
-        if (recovery.needsRescan || !findAccount(key)) {
+        const latest = findAccount(key);
+        if (recovery.needsRescan || !latest) {
             setAccountRuntimeState(key, 'offline');
             return;
         }
-        notifyAccountOffline(key, reason, Math.max(Date.now(), attemptedAt + OFFLINE_RECONNECT_INTERVAL_MS));
-    }, Math.max(0, reloginAt - Date.now()));
+        notifyAccountOffline(key, reason, Math.max(Date.now(), attemptedAt + offlineReconnectIntervalMs(latest)));
+    }, Math.max(0, recovery.reloginAt - Date.now()));
     if (typeof recovery.handle.unref === 'function') recovery.handle.unref();
 }
 

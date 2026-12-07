@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BaseInput from '@/components/ui/BaseInput.vue'
 import type { YishuHistory, YishuHuanfuTabKey } from './yishu-huanfu-details'
 import { NButton } from 'naive-ui/es/button'
 import { NModal } from 'naive-ui/es/modal'
@@ -594,14 +595,14 @@ onBeforeUnmount(() => {
         <header class="settings-dialog__header">
           <span class="yshf-settings__icon i-carbon-settings-adjust" aria-hidden="true" />
           <h2 id="yshf-settings-title" class="settings-dialog__title">以薯换福自动化设置</h2>
-          <button type="button" class="settings-dialog__close" aria-label="关闭" :disabled="settingsBusy" @click="settingsOpen = false">
+          <button type="button" class="ui-close-button settings-dialog__close" aria-label="关闭" :disabled="settingsBusy" @click="settingsOpen = false">
             <span class="i-carbon-close text-lg" aria-hidden="true" />
           </button>
         </header>
         <div class="settings-dialog__body modal-scroll"><YishuAutomationFields v-model="draft" /></div>
         <footer class="settings-dialog__footer">
-          <BaseButton variant="secondary" :disabled="settingsBusy" @click="settingsOpen = false">取消</BaseButton>
           <BaseButton :loading="settingsBusy" @click="saveAutomationSettings">保存设置</BaseButton>
+          <BaseButton variant="secondary" :disabled="settingsBusy" @click="settingsOpen = false">取消</BaseButton>
         </footer>
       </div>
     </NModal>
@@ -616,7 +617,11 @@ onBeforeUnmount(() => {
             <div>
               <dt><label for="yshf-sale-count">出售数量</label></dt>
               <dd>
-                <input id="yshf-sale-count" v-model.number="sale.count" type="number" min="1" :max="saleLimit" :disabled="saleBusy">
+                <BaseInput
+                  type="number" class="w-18" :model-value="sale.count" :min="1" :max="saleLimit || 1" :precision="0"
+                  :input-props="{ id: 'yshf-sale-count', inputmode: 'numeric' }" :disabled="saleBusy"
+                  @update:model-value="sale.count = Number($event) || 1"
+                />
                 <span class="yshf-muted">个</span>
               </dd>
             </div>
@@ -639,9 +644,9 @@ onBeforeUnmount(() => {
           <p v-else-if="saleCount > saleLimit" class="yshf-sale-message" role="status">最多可出售 {{ formatNumber(saleLimit) }} 个</p>
         </div>
         <footer class="settings-dialog__footer">
-          <BaseButton size="sm" variant="secondary" :disabled="saleBusy" @click="sale = null">取消</BaseButton>
           <BaseButton v-if="needsRequote" size="sm" :loading="saleBusy" :disabled="offline || !currentQuoteDay || !!history?.pendingOrder" @click="requoteSale">重新查价</BaseButton>
           <BaseButton v-else size="sm" :loading="saleBusy" :disabled="offline || !saleCountValid || !!history?.pendingOrder" @click="executeSale">确认出售</BaseButton>
+          <BaseButton size="sm" variant="secondary" :disabled="saleBusy" @click="sale = null">取消</BaseButton>
         </footer>
       </section>
     </NModal>
@@ -727,11 +732,11 @@ onBeforeUnmount(() => {
   flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 16px;
+  gap: 6px 12px;
   --inset-top: 8px;
-  --inset-right: 16px;
+  --inset-right: var(--ui-main-card-inset);
   --inset-bottom: 8px;
-  --inset-left: 16px;
+  --inset-left: var(--ui-main-card-inset);
   border-bottom: 1px solid var(--ui-border);
 }
 .yshf-wallet__item {
@@ -759,11 +764,11 @@ onBeforeUnmount(() => {
 .yshf-overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px 16px;
+  gap: 8px 12px;
   --inset-top: 12px;
-  --inset-right: 16px;
+  --inset-right: var(--ui-main-card-inset);
   --inset-bottom: 12px;
-  --inset-left: 16px;
+  --inset-left: var(--ui-main-card-inset);
   border-bottom: 1px solid var(--ui-border);
 }
 
@@ -826,7 +831,7 @@ onBeforeUnmount(() => {
 }
 
 .yshf-sale-dialog .settings-dialog__title {
-  margin: 0;
+  margin: var(--ui-settings-space) 0 var(--ui-settings-space) var(--ui-settings-space);
 }
 
 .yshf-sale-dialog .settings-dialog__footer {
@@ -840,7 +845,7 @@ onBeforeUnmount(() => {
 .yshf-sale-details {
   display: grid;
   gap: 9px;
-  margin: 0;
+  margin: var(--ui-settings-space);
 }
 
 .yshf-sale-details > div,
@@ -864,16 +869,6 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.yshf-sale-details input {
-  width: 9ch;
-  padding: 4px 8px;
-  border: 1px solid var(--ui-border-strong);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-soft);
-  color: var(--ui-ink);
-  font: inherit;
-}
-
 .yshf-sale-message {
   margin: 10px 0 0;
 }
@@ -894,7 +889,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px 20px;
+  padding: 12px 20px;
 }
 
 .yshf-settings .settings-dialog__footer {
@@ -916,7 +911,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 8px 16px;
+  margin: 8px 12px;
   padding: 6px 10px;
   border: 1px solid color-mix(in srgb, var(--ui-danger) 26%, transparent);
   border-radius: 10px;

@@ -1236,8 +1236,8 @@ function startHeartbeat(context: ConnectionContext): void {
         if (!isCurrentConnection(context) || context.phase !== 'online') return;
         const stats = trafficMeter.snapshot(TRAFFIC_STATS_LOG_INTERVAL_MS);
         if (stats.outbound + stats.responseIn + stats.pushIn === 0) return;
-        log('系统', `网关流量: ${trafficMeter.formatWindow(TRAFFIC_STATS_LOG_INTERVAL_MS)}, `
-            + `在途=${pendingCallbacks.size}, 排队=${requestQueue.length}, ${formatTcpSnapshot(context.socket)}`, { gid: userState.gid });
+        log('系统', `近 1 分钟网关流量：发送 ${stats.outbound}，回包 ${stats.responseIn}，推送 ${stats.pushIn}，`
+            + `单秒峰值 ${stats.peakRps}，在途 ${pendingCallbacks.size}，排队 ${requestQueue.length}`, { gid: userState.gid });
     }, { preventOverlap: true });
 
     networkScheduler.setIntervalTask('heartbeat_interval', CONFIG.heartbeatInterval, async () => {

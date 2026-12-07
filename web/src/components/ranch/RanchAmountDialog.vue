@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import BaseInput from '@/components/ui/BaseInput.vue'
 import { NButton } from 'naive-ui/es/button'
-import { NInputNumber } from 'naive-ui/es/input-number'
 import { NModal } from 'naive-ui/es/modal'
 import { computed, ref, useId, watch } from 'vue'
 
@@ -8,6 +8,7 @@ import { computed, ref, useId, watch } from 'vue'
 const props = withDefaults(defineProps<{
   show: boolean
   title: string
+  compact?: boolean
   name: string
   image?: string
   caption?: string
@@ -38,14 +39,16 @@ watch(limit, (maximum) => {
     preset="card"
     style="width: 400px; max-width: calc(100% - 32px)"
     :show="show"
-    :title="title"
+    :title="compact ? undefined : title"
     :aria-label="title"
-    closable
+    :closable="!compact"
+    :content-style="compact ? 'padding: 0' : undefined"
+    :footer-style="compact ? 'padding: 0' : undefined"
     @update:show="value => !value && emit('close')"
     @close="emit('close')"
   >
-    <div class="amount">
-      <div class="amount__item">
+    <div class="amount" :class="{ 'amount--compact': compact }">
+      <div v-if="!compact" class="amount__item">
         <span class="amount__well"><img v-if="image" :src="image" alt=""></span>
         <div>
           <strong>{{ name }}</strong>
@@ -56,7 +59,7 @@ watch(limit, (maximum) => {
       <div class="amount__row">
         <label :for="quantityId">数量</label>
         <div class="amount__stepper">
-          <NInputNumber v-model:value="count" :min="1" :max="limit || 1" :precision="0" :disabled="limit < 1" :input-props="{ id: quantityId, inputmode: 'numeric' }" class="w-32" />
+          <BaseInput type="number" :model-value="count ?? 1" @update:model-value="count = Number($event) || 1" :min="1" :max="limit || 1" :precision="0" :disabled="limit < 1" :input-props="{ id: quantityId, inputmode: 'numeric' }" class="w-32" />
           <NButton size="small" secondary :disabled="limit < 1 || count === limit" @click="count = limit">
             最大
           </NButton>
@@ -65,13 +68,19 @@ watch(limit, (maximum) => {
       <slot name="details" :count="quantity" />
     </div>
     <template #footer>
-      <div class="flex justify-end gap-2">
-        <NButton secondary @click="emit('close')">
-          取消
-        </NButton>
-        <NButton type="primary" :disabled="!ready || quantity === null" @click="quantity !== null && emit('submit', quantity)">
-          {{ submitText }}
-        </NButton>
+      <div :class="{ 'amount__footer--compact': compact }">
+        <div class="amount__actions">
+          <span v-if="compact && caption" class="amount__stock">
+            <img v-if="image" :src="image" :alt="name">
+            {{ caption }}
+          </span>
+          <NButton type="primary" :disabled="!ready || quantity === null" @click="quantity !== null && emit('submit', quantity)">
+            {{ submitText }}
+          </NButton>
+          <NButton secondary @click="emit('close')">
+            取消
+          </NButton>
+        </div>
       </div>
     </template>
   </NModal>
@@ -136,5 +145,49 @@ watch(limit, (maximum) => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.amount--compact,
+.amount__footer--compact {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  gap: 0;
+}
+
+.amount--compact {
+  grid-template-rows: 12px auto 12px;
+}
+
+.amount--compact .amount__row {
+  grid-area: 2 / 2;
+  border: 0;
+  padding: 0;
+}
+
+.amount__footer--compact {
+  grid-template-rows: auto 12px;
+}
+
+.amount__actions {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.amount__stock {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: 5px;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+.amount__stock img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
 }
 </style>

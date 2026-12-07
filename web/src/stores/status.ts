@@ -46,6 +46,12 @@ export const useStatusStore = defineStore('status', () => {
   const dailyGiftsLoading = ref(false)
   const dailyGiftsError = ref('')
   let dailyGiftsSequence = 0
+  watch(() => accountStore.currentAccountId, () => {
+    dailyGiftsSequence++
+    dailyGifts.value = null
+    dailyGiftsLoading.value = false
+    dailyGiftsError.value = ''
+  }, { flush: 'sync' })
   const diamondBalance = ref(0)
   const loading = ref(false)
   const error = ref('')
@@ -331,7 +337,7 @@ export const useStatusStore = defineStore('status', () => {
   }
 
   async function fetchDailyGifts(accountId: string) {
-    if (!accountId)
+    if (!accountId || accountId !== String(accountStore.currentAccountId || '') || dailyGiftsLoading.value)
       return
     const sequence = ++dailyGiftsSequence
     dailyGiftsLoading.value = true

@@ -168,6 +168,7 @@ function normalizeAutoCodeRefresh(input: unknown): LegacyAutoCodeRefreshConfig {
     const maxRetries = Number(src.maxRetries);
     return {
         enabled: src.enabled !== false,
+        offlineDelaySeconds: normalizeOfflineRecovery(src).offlineDelaySeconds,
         intervalMinutes: Math.max(1, Math.min(1440, Number.isFinite(intervalMinutes)
             ? Math.round(intervalMinutes)
             : DEFAULT_AUTO_CODE_REFRESH.intervalMinutes)),
@@ -178,7 +179,8 @@ function normalizeAutoCodeRefresh(input: unknown): LegacyAutoCodeRefreshConfig {
 }
 
 function getAutoCodeRefresh(): LegacyAutoCodeRefreshConfig {
-    return { ...normalizeAutoCodeRefresh(globalConfig.autoCodeRefresh), enabled: normalizeOfflineRecovery(globalConfig.systemConfig?.autoCodeRefresh ?? globalConfig.autoCodeRefresh).offlineEnabled };
+    const { offlineEnabled, offlineDelaySeconds } = normalizeOfflineRecovery(globalConfig.systemConfig?.autoCodeRefresh ?? globalConfig.autoCodeRefresh);
+    return { ...normalizeAutoCodeRefresh(globalConfig.autoCodeRefresh), enabled: offlineEnabled, offlineDelaySeconds };
 }
 
 function setAutoCodeRefresh(cfg: Partial<LegacyAutoCodeRefreshConfig> | undefined): LegacyAutoCodeRefreshConfig {

@@ -464,7 +464,7 @@ function rewardTitle(reward: any) {
       'icon info    status'
       '.    rewards rewards';
     grid-template-columns: 40px minmax(0, 1fr) auto;
-    --inset-left: 16px; --inset-right: 16px;
+    --inset-left: var(--ui-main-card-inset); --inset-right: var(--ui-main-card-inset);
   }
 
   .task-row__rewards,

@@ -355,10 +355,8 @@ function roundProgress(round: number) {
 
 .pen__giant {
   --ui-area-badge-tint: #c08a12;
-  min-width: 0;
+  flex: none;
   margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-size: var(--ui-content-item-font-height-tiny-12);
   font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;

@@ -121,7 +121,7 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
 }
 .ranch-reward-toolbar {
   justify-content: flex-end;
-  margin-block: 16px;
-  margin-right: 16px;
+  margin-block: 12px;
+  margin-right: var(--ui-main-card-inset);
 }
 </style>

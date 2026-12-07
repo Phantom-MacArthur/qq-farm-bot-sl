@@ -8,12 +8,38 @@
   font-weight: var(--fw-400);
 }
 
-.settings-dialog--padded,
+.settings-dialog,
 .settings-dialog__body,
-.settings-dialog__header,
-.settings-dialog__footer,
 .settings-group {
-  padding: var(--ui-settings-space);
+  padding: 0;
+}
+
+.settings-dialog__body {
+  display: flow-root;
+}
+
+:is(.settings-dialog--padded, .settings-dialog__body) > * {
+  margin-inline: var(--ui-settings-space);
+}
+
+:is(.settings-dialog--padded, .settings-dialog__body) > :first-child {
+  margin-block-start: var(--ui-settings-space);
+}
+
+:is(.settings-dialog--padded, .settings-dialog__body) > :last-child {
+  margin-block-end: var(--ui-settings-space);
+}
+
+:is(.settings-dialog__header, .settings-dialog__footer) > * {
+  margin-block: var(--ui-settings-space);
+}
+
+:is(.settings-dialog__header, .settings-dialog__footer) > :first-child {
+  margin-inline-start: var(--ui-settings-space);
+}
+
+:is(.settings-dialog__header, .settings-dialog__footer) > :last-child {
+  margin-inline-end: var(--ui-settings-space);
 }
 
 .settings-dialog__header,
@@ -27,20 +53,6 @@
 }
 
 .settings-dialog__status {
-  background: var(--ui-surface-soft);
-}
-
-.settings-dialog__close {
-  display: grid;
-  width: var(--ui-content-item-control-height-30);
-  height: var(--ui-content-item-control-height-30);
-  flex: none;
-  place-items: center;
-  border-radius: var(--ui-radius-control);
-  color: var(--ui-muted);
-}
-
-.settings-dialog__close:hover:not(:disabled) {
   background: var(--ui-surface-soft);
 }
 
@@ -70,6 +82,7 @@
 }
 
 .settings-group {
+  display: flow-root;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-control);
 }
@@ -94,10 +107,18 @@
   min-width: 0;
   align-items: center;
   gap: 8px;
-  padding-inline: var(--ui-settings-space);
   border: 1px dashed var(--ui-border-strong);
   border-radius: 6px;
   background: var(--ui-surface-soft);
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
 }
+
+.settings-preview > span {
+  margin-inline: var(--ui-settings-space);
+}
+
+.settings-group > * { margin-inline: var(--ui-settings-space); }
+.settings-group--spaced > :not([hidden]) ~ :not([hidden]) { margin-block-start: 8px; }
+.settings-group > :first-child { margin-block-start: var(--ui-settings-space); }
+.settings-group > :last-child { margin-block-end: var(--ui-settings-space); }

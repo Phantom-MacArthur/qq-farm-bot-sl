@@ -210,7 +210,7 @@ small {
 }
 
 .work-empty {
-  padding: 16px 0;
+  padding: 12px 0;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
   text-align: center;
@@ -239,14 +239,14 @@ small {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 16px;
+  gap: 12px;
 }
 
 .work-card {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   padding: 18px 20px 20px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);
@@ -292,7 +292,7 @@ small {
 .work-idle {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .work-employer {
@@ -325,7 +325,7 @@ small {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px 16px;
+  padding: 14px 12px;
   border-radius: 12px;
   background: var(--ui-surface-soft);
 }
@@ -367,7 +367,7 @@ small {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   padding: 10px 0;
   font-size: var(--ui-font-size-medium-14);
 }

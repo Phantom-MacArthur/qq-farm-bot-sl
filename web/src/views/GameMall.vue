@@ -38,7 +38,7 @@ function selectTab(tab: MallTab) {
 </script>
 
 <template>
-  <div class="mall-page mall-typography page-stack" :class="{ 'mall-page--fill': activeTab === 'mystery' }">
+  <div class="mall-page mall-typography page-stack">
     <PageTabs :value="activeTab" @update:value="selectTab">
       <NTab v-for="tab in tabs" :key="tab.key" :name="tab.key" :disabled="purchasing && activeTab !== tab.key">
         <span class="inline-flex items-center gap-2">
@@ -55,22 +55,19 @@ function selectTab(tab: MallTab) {
 </template>
 
 <style scoped>
-.mall-page {
-  min-height: 100%;
+:global(.page-scroll:has(.mall-page)) {
+  overflow-y: hidden;
+}
+
+.page-stack.mall-page {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
   color: var(--ui-ink);
 }
 
-/* 神秘商人页需要把页签剩下的高度全部交给面板（上半货币栏/货品卡，
-   下半购买历史），所以这里要参与滚动容器的 flex 分配。
-   DefaultLayout 的 `.page-scroll > *` 把页面根设成 flex: 0 0 auto，
-   因此这里用多一级类名提高优先级来覆写，而不是靠样式注入顺序。
-   min-height: 0 让它自己缩小到可视高度，不会把页面顶长；
-   窄屏下底部导航的占位由 DefaultLayout 的 padding-bottom 提供，因此历史卡
-   自动停在导航栏上方，不需要写死任何导航栏高度。 */
-.page-stack.mall-page--fill {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
+.mall-page :deep(:is(.mall-card, .rare-page, .mystery-card)) {
+  flex: 1 1 0;
 }
 </style>

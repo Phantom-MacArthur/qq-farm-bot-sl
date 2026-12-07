@@ -12,6 +12,7 @@
     "typecheck:web": "pnpm -C web typecheck",
     "build:contract": "turbo run build --filter=./packages/session-contract --cache=local:rw",
     "build:web": "turbo run build --filter=./web --cache=local:rw",
+    "deploy:web": "pnpm run build:web && node ./tools/service-control.mjs update web --skip-build",
     "build:core": "turbo run build --filter=./core --cache=local:rw",
     "build": "turbo run build --cache=local:rw",
     "package:win": "pnpm build && pnpm -C core build:win",

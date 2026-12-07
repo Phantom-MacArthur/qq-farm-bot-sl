@@ -58,7 +58,10 @@ function submitGrass(count: number) {
   const f = grassTarget.value
   grassTarget.value = null
   if (f)
-    void request('addGrass', { facilityId: f.id, count })
+    void request('addGrass', { facilityId: f.id, count }, {
+      costItems: [{ id: 7001, count: String(count) }],
+      rewards: [],
+    })
 }
 </script>
 
@@ -79,7 +82,7 @@ function submitGrass(count: number) {
             <span class="facility__icon" aria-hidden="true"><span :class="facilityIcon(f)" /></span>
             <div class="min-w-0 flex-1">
               <h3>{{ f.name }}</h3>
-              <small class="facility__level">Lv.{{ f.active ? f.level : 0 }}</small>
+              <small class="facility__level">(Lv.{{ f.active ? f.level : 0 }})</small>
             </div>
             <span v-if="f.active && f.upgradeState" class="facility__badge is-busy">升级中</span>
           </header>
@@ -115,7 +118,7 @@ function submitGrass(count: number) {
               </template>
               <div class="facility__hint">
                 <b>解锁{{ f.name }}</b>
-                <span v-if="f.moduleType === 7" :class="{ 'is-unmet': Number(state?.level) < 21 }">牧场等级 {{ state?.level }} / 需要 21</span>
+                <span v-if="f.moduleType === 7" :class="{ 'is-unmet': Number(state?.level) < 21 }">当前 (Lv.{{ state?.level }}) / 需要 (Lv.21)</span>
                 <span v-else>等待牧场开放</span>
               </div>
             </NPopover>
@@ -139,9 +142,9 @@ function submitGrass(count: number) {
                 </span>
               </template>
               <div class="facility__hint">
-                <b>升级至 Lv.{{ f.next.level }}</b>
+                <b>升级至 (Lv.{{ f.next.level }})</b>
                 <span>容量 {{ f.capacity }} → {{ f.next.capacity }}</span>
-                <span v-if="f.next.requiredLevel" :class="{ 'is-unmet': Number(state?.level) < f.next.requiredLevel }">牧场等级 {{ state?.level }} / 需要 {{ f.next.requiredLevel }}</span>
+                <span v-if="f.next.requiredLevel" :class="{ 'is-unmet': Number(state?.level) < f.next.requiredLevel }">当前 (Lv.{{ state?.level }}) / 需要 (Lv.{{ f.next.requiredLevel }})</span>
                 <span v-for="cost in f.next.costs" :key="cost.id">{{ cost.name }} × {{ formatCount(cost.count) }}</span>
                 <span>升级时间 {{ upgradeDuration(f.next.durationSec) }}</span>
               </div>
@@ -155,9 +158,11 @@ function submitGrass(count: number) {
     <RanchAmountDialog
       :show="!!grassTarget"
       :title="`为${grassTarget?.name || ''}补充牧草`"
+      compact
       name="牧草"
+      submit-text="确定"
       :image="RANCH_IMAGE(7001)"
-      :caption="`库存 ${formatCount(state?.grass ?? 0)} · 可再放入 ${grassTarget ? grassTarget.capacity - grassTarget.feed.count : 0}`"
+      :caption="`库存 ${formatCount(grass)}`"
       :max="grassTarget ? Math.min(grass, grassTarget.capacity - grassTarget.feed.count) : 1"
       @close="grassTarget = null"
       @submit="submitGrass"

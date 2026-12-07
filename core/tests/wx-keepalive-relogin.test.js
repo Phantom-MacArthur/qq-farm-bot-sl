@@ -17,7 +17,7 @@ function fixture(t) {
     const states = new Map();
     const calls = [];
     const account = { id: '1', name: 'Test', platform: 'wx', loginBuffer: 'buffer', refreshtoken: 'refresh' };
-    const config = { offlineEnabled: true, offlineDelaySeconds: 60 };
+    const config = { offlineEnabled: true, offlineDelaySeconds: interval / 1000 };
     const result = { next: () => Promise.resolve({ ok: false, error: 'temporary failure' }) };
     let online = false;
     let startWorks = true;
@@ -98,6 +98,18 @@ test('微信掉线每五分钟换码，重复掉线去重，持续失败不停�
     await f.advance(f.interval);
     assert.deepEqual(f.calls.slice(-2).map(([kind]) => kind), ['code', 'start']);
     assert.equal(f.timers.size, 0);
+});
+
+test('微信重登按设置控制首次等待和后续重试', async (t) => {
+    const f = fixture(t);
+    f.config.offlineDelaySeconds = 120;
+    f.service.notifyAccountOffline('1');
+    assert.equal(f.advance(119_999), undefined);
+    await f.advance(1);
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.advance(119_999), undefined);
+    await f.advance(1);
+    assert.equal(f.calls[1][1] - f.calls[0][1], 120_000);
 });
 
 test('手动停止撤销等待中和已经开始换码的自动重登', async (t) => {

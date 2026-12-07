@@ -181,7 +181,7 @@ watch(category, () => {
         <BaseInput v-model="keyword" type="search" clearable placeholder="输入名称搜索" />
         <BaseSelect v-model="category" :options="categoryOptions" fit-width aria-label="背包分类" />
         <div class="page-toolbar__actions">
-          <NButton secondary class="panel-multiselect-toggle" :disabled="disabled" @click="batchAction = batchAction ? null : 'useCan'">
+          <NButton class="panel-multiselect-toggle" size="medium" :type="batchAction ? 'default' : 'primary'" :secondary="!batchAction" :aria-label="batchAction ? '取消' : '多选'" :disabled="disabled" @click="batchAction = batchAction ? null : 'useCan'">
             <span class="i-carbon-checkbox-checked" aria-hidden="true" />
             <span class="panel-multiselect-toggle__label">{{ batchAction ? '取消' : '多选' }}</span>
           </NButton>
@@ -274,7 +274,7 @@ watch(category, () => {
   gap: 8px;
   flex: 1;
   min-width: 0;
-  margin: 16px;
+  margin: var(--ui-main-card-inset);
 }
 .bag-batch {
   display: flex;

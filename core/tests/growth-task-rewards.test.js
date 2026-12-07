@@ -26,6 +26,23 @@ function loadTaskService(taskInfo) {
     return require(id);
 }
 
+test('指定作物的成长任务按任务表识别种植目标和剩余数量', async () => {
+    const service = loadTaskService({
+        growth_tasks: [{ id: 100008, desc: '种植 6 个大白菜', progress: 1, total_progress: 6, is_unlocked: true }],
+    });
+    assert.deepEqual(await service.getGrowthPlantingTarget(), { taskId: 100008, cropName: '大白菜', remaining: 5 });
+});
+
+test('收获类成长任务和已完成的种植任务不会产生种植目标', async () => {
+    for (const task of [
+        { id: 100009, desc: '完成6次收获', progress: 1 },
+        { id: 100008, desc: '种植6个大白菜', progress: 6 },
+    ]) {
+        const service = loadTaskService({ growth_tasks: [{ ...task, total_progress: 6, is_unlocked: true }] });
+        assert.equal(await service.getGrowthPlantingTarget(), null);
+    }
+});
+
 test('成长任务下发奖励的名称、图标与数量，金币/经验旧 ID 归一到配置表 ID', async () => {
     const service = loadTaskService({
         growth_tasks: [{

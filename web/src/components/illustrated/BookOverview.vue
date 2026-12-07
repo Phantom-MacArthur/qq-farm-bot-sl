@@ -5,6 +5,7 @@ import { Comment, computed, useSlots } from 'vue'
 const props = withDefaults(defineProps<{
   title: string
   icon: string
+  hideTitle?: boolean
   badgeValue: string | number
   badgeLabel: string
   /** 进度条上方左侧说明，例如“已收藏 32 / 120”。 */
@@ -33,8 +34,8 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
       <b>{{ badgeValue }}</b><small>{{ badgeLabel }}</small>
     </div>
     <div class="book-overview__main">
-      <div class="book-overview__heading">
-        <h3><span :class="icon" />{{ title }}</h3>
+      <div v-if="!hideTitle || caption" class="book-overview__heading">
+        <h3 v-if="!hideTitle"><span :class="icon" />{{ title }}</h3>
         <span v-if="caption" class="book-overview__caption">{{ caption }}</span>
       </div>
       <template v-if="percent !== null">
@@ -69,8 +70,8 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
   /* 徽章 + 进度条 + 操作按钮：始终一行三列，宽度不够时由进度条那一列让步，不换行 */
   grid-template-columns: 56px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px 16px;
-  padding: 16px 18px;
+  gap: 14px 12px;
+  padding: var(--ui-main-card-inset) 18px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface);
@@ -218,10 +219,10 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
   border-top: 1px solid var(--ui-border);
 }
 
-/* 嵌入标题栏时分隔线向左、右出血 16px（BookToolbar 概览区的内边距），与卡片等宽 */
+/* 嵌入标题栏时分隔线抵消 BookToolbar 概览区的左右留白，与卡片等宽 */
 .book-overview--embedded .book-overview__extra {
-  margin-inline: -16px;
-  padding-inline: 16px;
+  margin-inline: calc(-1 * var(--ui-main-card-inset));
+  padding-inline: var(--ui-main-card-inset) var(--ui-main-card-inset);
 }
 
 :slotted(.book-chip) {

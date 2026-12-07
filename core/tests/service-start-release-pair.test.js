@@ -343,8 +343,8 @@ test('Git rollback builds an uninstalled mainline commit without changing the ch
     await git('add', '--', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'turbo.json', 'target-version',
         'web/package.json', 'web/dist', 'core/package.json', 'core/client.js', 'core/dist', 'packages/session-contract/package.json',
         'packages/session-contract/dist');
-    await git('commit', '-qm', 'Incompatible client version');
-    const incompatibleCommit = await git('rev-parse', 'HEAD');
+    await git('commit', '-qm', 'Different client version with compatible IPC');
+    const differentClientCommit = await git('rev-parse', 'HEAD');
     installation.setTarget('G', false);
     write('core/dist/config/config.js', "const DEFAULT_CLIENT_VERSION = 'QQ-test';\nconst DEFAULT_WX_CLIENT_VERSION = 'WX-test';");
     await git('add', '--', 'target-version', 'core/dist/config/config.js');
@@ -370,9 +370,12 @@ test('Git rollback builds an uninstalled mainline commit without changing the ch
     await installation.run('start');
     const current = await assertReady(installation, 'B');
     await assert.rejects(installation.run('rollback', 'git', '--commit', mergedCommit));
-    await assert.rejects(installation.run('rollback', 'git', '--commit', incompatibleCommit), /QQ/);
     const stillCurrent = await assertReady(installation, 'B');
     assert.equal(stillCurrent.backend.backendInstanceId, current.backend.backendInstanceId);
+
+    await installation.run('rollback', 'git', '--commit', differentClientCommit);
+    const differentClient = await assertReady(installation, 'I');
+    assert.equal(differentClient.host.hostInstanceId, current.host.hostInstanceId);
 
     await installation.run('rollback', 'git', '--commit', historicalCommit);
     const rolledBack = await assertReady(installation, 'G');

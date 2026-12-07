@@ -11,8 +11,8 @@ export interface AutomationConfig {
   ranch_facilities_enabled?: boolean
   friends_enabled?: boolean
   activity_enabled?: boolean
-  ranch_harvest?: boolean
   ranch_produce?: boolean
+  ranch_harvest?: boolean
   ranch_buy?: boolean
   ranch_upgrade?: boolean
   ranch_sell?: boolean
@@ -116,6 +116,11 @@ export interface AutomationConfig {
   yishu_sell_min_price?: number
   /** 到点之后才开始卖薯（"HH:MM"，空串 = 不限）。 */
   yishu_sell_after_time?: string
+  close_friend_auto_enabled?: boolean
+  close_friend_auto_interval_minutes?: number
+  close_friend_auto_gids?: string[]
+  close_friend_auto_place_item?: boolean
+  close_friend_auto_claim_reward?: boolean
 }
 
 export interface IntervalsConfig {
@@ -170,6 +175,7 @@ export interface UIConfig {
 
 export interface AutoCodeRefreshConfig {
   enabled: boolean
+  offlineDelaySeconds?: number
   intervalMinutes: number
   maxRetries: number
 }
@@ -297,6 +303,7 @@ function createDefaultSettings(): SettingsState {
 function createDefaultAutoCodeRefresh(): AutoCodeRefreshConfig {
   return {
     enabled: true,
+    offlineDelaySeconds: 300,
     intervalMinutes: 2,
     maxRetries: 8,
   }

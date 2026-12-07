@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import BaseInput from '@/components/ui/BaseInput.vue'
 import type { MallGoodsDto } from '@/stores/commerce'
+import { useEventListener } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { computed, ref, watch } from 'vue'
 import { formatCompactAmount } from '@/utils/format-number'
@@ -23,6 +25,7 @@ const props = defineProps<{
   hideRewards?: boolean
   pending?: boolean
   quantityCap?: number
+  quantityLabel?: string
   confirmLabel?: string
   mallTypography?: boolean
 }>()
@@ -31,6 +34,13 @@ const emit = defineEmits<{
   close: []
   confirm: [count: number]
 }>()
+
+useEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && props.open && props.goods && !props.pending) {
+    event.preventDefault()
+    emit('close')
+  }
+})
 
 const count = ref(1)
 const maxCount = computed(() => purchaseMaxCount({
@@ -60,73 +70,35 @@ watch(maxCount, () => setCount(count.value))
 function setCount(value: number) {
   count.value = Math.max(1, Math.min(maxCount.value, Math.floor(value) || 1))
 }
-function inputCount(event: Event) {
-  const input = event.target as HTMLInputElement
-  setCount(Number(input.value))
-  input.value = String(count.value)
-}
 </script>
 
 <template>
   <Teleport to="body">
     <div v-if="open && goods" class="purchase-mask" @click.self="!pending && emit('close')">
     <section class="purchase-dialog" :class="{ 'mall-typography': mallTypography }" role="dialog" aria-modal="true" :aria-label="`购买${goods.name}`">
-      <!-- 头部：小图 + 名称 + 单价，主图不再单独占据大块面积 -->
-      <header class="purchase-head">
-        <CommerceItemImage :src="goods.rewards[0]?.image" :alt="goods.rewards[0]?.name" size="md" />
-        <div class="purchase-head__text">
-          <h2>{{ goods.name }}</h2>
-          <p>
-            <template v-if="goods.isFree">
-              免费领取
-            </template>
-            <template v-else>
-              单价
-              <CommerceItemImage :src="goods.price.image" :alt="goods.price.name" size="sm" />
-              <b :title="showCurrencyName ? `${goods.price.name} ${fullAmount(goods.price.count)}` : undefined">{{ showCurrencyName ? formatCompactAmount(Number(goods.price.count)) : fullAmount(goods.price.count) }}</b>
-              <del v-if="goods.originalPrice">{{ goods.originalPrice.toLocaleString() }}</del>
-            </template>
-            <span v-if="goods.discountText" class="purchase-tag">{{ goods.discountText }}</span>
-          </p>
-        </div>
-        <button type="button" class="purchase-close" title="关闭" aria-label="关闭" :disabled="pending" @click="emit('close')">
-          <span class="i-carbon-close" />
-        </button>
-      </header>
-
       <div class="purchase-body dialog-scroll">
-        <template v-if="!hideRewards">
-          <div class="purchase-section-label">
-            每份包含<span v-if="goods.rewards.length > 1"> · {{ goods.rewards.length }} 件</span>
-          </div>
-          <ul class="purchase-rewards dialog-scroll">
-            <li v-for="reward in goods.rewards" :key="reward.id">
-              <CommerceItemImage :src="reward.image" :alt="reward.name" size="sm" />
-              <span class="purchase-rewards__name">{{ reward.name }}</span>
-              <b>×{{ fullAmount(reward.count) }}</b>
-            </li>
-          </ul>
-        </template>
+        <p class="purchase-intro">购买“{{ goods.name }}”将获得以下物品</p>
+        <ul class="purchase-rewards dialog-scroll" :style="{ gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, goods.rewards.length))}, minmax(0, 1fr))` }">
+          <li v-for="reward in goods.rewards" :key="reward.id" :title="reward.name">
+            <CommerceItemImage :src="reward.image" :alt="reward.name" size="sm" />
+            <b>×{{ fullAmount(reward.count) }}</b>
+          </li>
+        </ul>
 
         <div class="purchase-row">
           <div>
-            <span class="purchase-row__label">购买数量</span>
-            <small v-if="goods.limit">{{ limitLabel || '限购' }} · 还可购买 {{ maxCount }} 份</small>
+            <span class="purchase-row__label">{{ quantityLabel || '购买数量' }}</span>
           </div>
-          <div class="stepper">
-            <button type="button" title="减少" aria-label="减少" :disabled="pending || count <= 1" @click="setCount(count - 1)">
-              <span class="i-carbon-subtract" />
-            </button>
-            <input :value="count" inputmode="numeric" aria-label="购买数量" :disabled="pending || maxCount < 1" @input="inputCount">
-            <button type="button" title="增加" aria-label="增加" :disabled="pending || count >= maxCount" @click="setCount(count + 1)">
-              <span class="i-carbon-add" />
-            </button>
-          </div>
+          <BaseInput
+            type="number" :model-value="count" :min="1" :max="maxCount || 1" :precision="0"
+            :input-props="{ inputmode: 'numeric' }" :aria-label="quantityLabel || '购买数量'" class="w-18"
+            :disabled="pending || maxCount < 1" @update:model-value="setCount(Number($event))"
+          />
         </div>
 
         <div class="purchase-row purchase-row--total">
           <div>
-            <span class="purchase-row__label">合计</span>
+            <span class="purchase-row__label">总价</span>
             <small v-if="!goods.isFree && goods.price.balance != null">余额 {{ fullAmount(goods.price.balance) }}</small>
           </div>
           <strong v-if="goods.isFree" class="purchase-total is-free">免费</strong>
@@ -145,12 +117,10 @@ function inputCount(event: Event) {
       </div>
 
       <footer class="purchase-foot">
-        <NButton :disabled="pending" @click="emit('close')">
-          取消
-        </NButton>
         <NButton type="primary" :loading="pending" :disabled="pending || maxCount < 1 || insufficient || balanceUnknown || !goods.purchasable" @click="emit('confirm', count)">
-          {{ pending ? '购买中' : (confirmLabel || (goods.isFree ? '确认领取' : '确认购买')) }}
+          {{ pending ? '购买中' : (confirmLabel || (goods.isFree ? '领取' : '购买')) }}
         </NButton>
+        <NButton :disabled="pending" @click="emit('close')">取消</NButton>
       </footer>
     </section>
     </div>
@@ -164,15 +134,16 @@ function inputCount(event: Event) {
   inset: 0;
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: 12px;
   background: rgba(35, 47, 38, 0.32);
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
 }
 
 .purchase-dialog {
-  width: min(440px, 100%);
-  max-height: min(680px, calc(100dvh - 32px));
+  width: 300px;
+  max-width: 100%;
+  max-height: min(680px, calc(100dvh - 24px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -183,12 +154,17 @@ function inputCount(event: Event) {
   box-shadow: var(--ui-shadow-lg);
 }
 
+.purchase-heading {
+  border-bottom: 1px solid var(--ui-border);
+}
+
 .purchase-head {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 18px 18px 16px 20px;
-  border-bottom: 1px solid var(--ui-border);
+  padding: 0;
+  margin: 12px;
+
 }
 
 .purchase-head :deep(.item-image--md) {
@@ -207,7 +183,7 @@ function inputCount(event: Event) {
   margin: 0;
   overflow: hidden;
   font-size: var(--ui-font-size-large-15);
-  font-weight: var(--fw-700);
+  font-weight: 400;
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -251,33 +227,25 @@ function inputCount(event: Event) {
   line-height: 18px;
 }
 
-.purchase-close {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  flex: none;
-  align-self: flex-start;
-  place-items: center;
-  border-radius: 9px;
-  color: var(--ui-muted);
-  font-size: var(--ui-font-size-large-15);
-}
-
-.purchase-close:hover:not(:disabled) {
-  background: var(--ui-surface-soft);
+.purchase-intro {
+  text-align: center;
+  margin: 12px 12px 0;
+  font-size: var(--ui-font-size-small-13);
+  font-weight: 400;
 }
 
 .purchase-body {
   display: flex;
   min-height: 0;
   flex-direction: column;
-  gap: 14px;
-  margin-inline: var(--ui-dialog-scroll-inset);
-  padding: 16px calc(20px - var(--ui-dialog-scroll-inset)) 4px;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
   overflow-y: auto;
 }
 
 .purchase-section-label {
+  margin: 0 12px;
   color: var(--ui-muted);
   font-size: var(--ui-content-item-font-height-tiny-12);
   font-weight: var(--fw-600);
@@ -285,47 +253,35 @@ function inputCount(event: Event) {
 
 .purchase-rewards {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   max-height: 232px;
-  gap: 2px;
-  margin: -6px 0 0;
-  padding-block: 6px;
-  padding-inline-start: 6px;
+  gap: 12px;
+  margin: 0 12px;
+  padding: 0;
   overflow-y: auto;
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-soft);
   list-style: none;
 }
 
 .purchase-rewards li {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 8px 4px 4px;
-  border-radius: 8px;
+  justify-content: center;
+  gap: 6px;
 }
 
 .purchase-rewards li :deep(.item-image--sm) {
   width: 30px;
   height: 30px;
   border: 0;
-  border-radius: 8px;
+  background: transparent;
 }
-
-.purchase-rewards__name {
-  overflow: hidden;
-  font-size: var(--ui-font-size-small-13);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .purchase-rewards b {
-  color: var(--ui-ink);
   font-size: var(--ui-font-size-small-13);
-  font-variant-numeric: tabular-nums;
+  font-weight: 400;
 }
 
 .purchase-row {
+  margin-inline: 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -350,8 +306,17 @@ function inputCount(event: Event) {
 }
 
 .purchase-row--total {
-  padding-top: 14px;
-  border-top: 1px dashed var(--ui-border-strong);
+  margin-inline: 0;
+  padding: 0;
+  border-top: 1px solid var(--ui-border);
+}
+
+.purchase-row--total > :first-child {
+  margin: 12px 0 0 12px;
+}
+
+.purchase-row--total > :last-child {
+  margin: 12px 12px 0 0;
 }
 
 .purchase-total {
@@ -371,45 +336,6 @@ function inputCount(event: Event) {
   color: var(--ui-danger);
 }
 
-.stepper {
-  height: 34px;
-  display: grid;
-  grid-template-columns: 34px 56px 34px;
-  overflow: hidden;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: var(--glass-input);
-}
-
-.stepper button {
-  display: grid;
-  place-items: center;
-  color: var(--ui-muted);
-}
-
-.stepper button:hover:not(:disabled) {
-  color: var(--ui-primary);
-  background: var(--ui-surface-soft);
-}
-
-.stepper button:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
-
-.stepper input {
-  min-width: 0;
-  border: 0;
-  border-inline: 1px solid var(--ui-border);
-  outline: 0;
-  color: var(--ui-ink);
-  background: transparent;
-  font-size: var(--ui-font-size-medium-14);
-  font-weight: var(--fw-600);
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
 .purchase-error {
   margin: 0;
   padding: 8px 10px;
@@ -421,9 +347,10 @@ function inputCount(event: Event) {
 
 .purchase-foot {
   display: grid;
-  grid-template-columns: 1fr 1.6fr;
+  grid-template-columns: 1fr 1fr;
   gap: 10px;
-  padding: 16px 20px 18px;
+  padding: 0;
+  margin: 12px;
 }
 
 .purchase-foot :deep(.n-button) {

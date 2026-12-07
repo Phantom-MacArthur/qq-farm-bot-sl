@@ -52,11 +52,11 @@ function recipient(targetGid?: string, targetName?: string) {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px 12px;
   --inset-top: 8px;
-  --inset-right: 16px;
+  --inset-right: var(--ui-main-card-inset);
   --inset-bottom: 8px;
-  --inset-left: 16px;
+  --inset-left: var(--ui-main-card-inset);
 }
 
 .activity-log-toolbar {
@@ -99,6 +99,6 @@ function recipient(targetGid?: string, targetName?: string) {
 }
 
 .activity-log-empty {
-  margin: 12px 16px;
+  margin: 12px 12px;
 }
 </style>

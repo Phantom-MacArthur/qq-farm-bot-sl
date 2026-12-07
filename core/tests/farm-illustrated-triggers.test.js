@@ -13,7 +13,7 @@ function load(name, modules, expose = '', globals = {}) {
     const module = { exports: {} };
     return vm.runInNewContext(`${fs.readFileSync(filename, 'utf8')}\n${expose || 'module.exports'}`, {
         ...globals, module, exports: module.exports, process: { env: {}, on: noop },
-        require: id => modules[id] || {},
+        require: id => modules[id] || (id.endsWith('.json') ? require(path.resolve(path.dirname(filename), id)) : {}),
     }, { filename });
 }
 
@@ -152,6 +152,32 @@ test('farm task rewards skip already claimed daily tasks while growth can still 
     growth = [task(4, 1, 1)];
     await taskService.checkAndClaimTasks();
     assert.deepEqual(claims, [1, 2, 3, 4]);
+});
+
+test('farm patrol claims a completed growth task once and updates the task snapshot', async () => {
+    const codec = { create: value => value, encode: value => ({ finish: () => value }), decode: value => value };
+    const requests = [];
+    let taskInfo = { growth_tasks: [{ id: 100008, progress: 6, total_progress: 6, is_unlocked: true }] };
+    const service = load('services/task', {
+        './farm-reward-history': { recordFarmReward: noop },
+        '../models/store': { isAutomationOn: () => true },
+        '../utils/network': { sendMsgAsync: async (_name, method, request) => {
+            requests.push([method, request.id]);
+            if (method === 'TaskInfo') return { body: { task_info: taskInfo } };
+            taskInfo = { growth_tasks: [] };
+            return { body: { task_info: taskInfo, items: [] } };
+        } },
+        '../utils/proto': { types: {
+            TaskInfoRequest: codec, TaskInfoReply: codec,
+            ClaimTaskRewardRequest: codec, ClaimTaskRewardReply: codec,
+        } },
+        '../utils/reward-items': { describeRewardItems: value => value },
+        '../utils/utils': { toLong: value => value, toNum: Number, sleep: noop, log: noop, logWarn: (_tag, message) => assert.fail(message) },
+    });
+    service.invalidateGrowthTaskSnapshot(true);
+    await service.checkAndClaimGrowthTasks(() => true);
+    await service.checkAndClaimGrowthTasks(() => true);
+    assert.deepEqual(requests, [['TaskInfo', undefined], ['ClaimTaskReward', 100008]]);
 });
 
 test('only a confirmed UpgradeLand reply emits the shared upgrade signal', async () => {

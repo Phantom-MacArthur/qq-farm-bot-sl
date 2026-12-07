@@ -48,7 +48,7 @@ onBeforeUnmount(() => {
     :date-locale="dateZhCN"
   >
     <NGlobalStyle />
-    <NMessageProvider placement="top-right" keep-alive-on-hover>
+    <NMessageProvider placement="top" container-class="app-toast-lane" keep-alive-on-hover>
       <NDialogProvider>
         <NNotificationProvider placement="top-right" :max="4">
           <!-- 外壳保持视口宽度；布局小于最小宽度时，侧栏、页头与正文统一横向滚动。 -->

@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { formatCompactAmount } from '@/utils/format-number'
+import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
 import type { RareShopSlotDto } from '@/stores/commerce'
+import { NPopover } from 'naive-ui/es/popover'
 import { NButton } from 'naive-ui/es/button'
-import { NCard } from 'naive-ui/es/card'
-import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
@@ -16,9 +17,8 @@ const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
-const { rare, rareLoading, rareRefreshing, rarePurchasingIndex, error, notice } = storeToRefs(commerceStore)
+const { rare, rareLoading, rareRefreshing, rarePurchasingIndex, error } = storeToRefs(commerceStore)
 
-const refreshOpen = ref(false)
 const selected = ref<RareShopSlotDto | null>(null)
 const count = ref(1)
 const loadedAt = ref(Date.now())
@@ -110,21 +110,22 @@ function choose(slot: RareShopSlotDto) {
 }
 
 async function confirmRefresh() {
+  if (rareRefreshing.value || !currentAccountId.value)
+    return
   const ok = await commerceStore.refreshRare(String(currentAccountId.value || ''))
-  refreshOpen.value = false
   if (ok)
     toast.success('已看完广告，稀有种子已刷新')
   else
-    toast.error(error.value || '广告刷新失败，请稍后重试')
+    toast.error(error.value || '请在游戏内看广告换架，再重新读取货架')
 }
 
-async function confirmPurchase() {
+async function confirmPurchase(quantity: number) {
   const slot = selected.value
   if (!slot)
     return
-  const ok = await commerceStore.purchaseRare(String(currentAccountId.value || ''), slot, count.value)
+  const ok = await commerceStore.purchaseRare(String(currentAccountId.value || ''), slot, quantity)
   if (ok) {
-    toast.success(notice.value || '购买成功')
+    commerceStore.clearMessages()
     selected.value = null
   }
   else {
@@ -133,7 +134,6 @@ async function confirmPurchase() {
 }
 
 watch(currentAccountId, () => {
-  refreshOpen.value = false
   selected.value = null
   load()
 })
@@ -152,7 +152,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="rare-shop">
+  <div class="rare-shop panel-fill">
+    <section class="rare-page page-card-surface panel-scroll-layout margin-shell"><div class="margin-content !m-0">
+    <header class="panel-titlebar panel-titlebar--flush margin-shell"><div class="margin-content rare-heading">
     <CommerceShopBar
       :status="status"
       status-icon="i-carbon-flash"
@@ -161,54 +163,43 @@ onBeforeUnmount(() => {
       :disabled="!currentAccountId"
       refresh-label="重新读取稀有商店"
       @refresh="load"
-    />
-
-    <div class="rare-toolbar">
-      <div class="rare-toolbar__info">
-        <p class="rare-hint">
-          每周一、周五 00:00 刷新，上架 4 件；已购买的保留，未购买的随刷新替换。
-        </p>
-        <p v-if="rare" class="rare-hint rare-hint--ad" :class="{ 'is-empty': adRemaining <= 0 }">
-          <span class="i-carbon-video" />
-          服务端广告刷新次数：{{ adRemaining }}
-        </p>
-      </div>
+    >
+      <template #after-currencies>
+        <span v-if="rare" class="rare-refresh-count">刷新次数 <span>{{ adRemaining }}</span></span>
+      </template>
+      <template #actions>
+        <NPopover trigger="click" placement="bottom-end" :style="{ maxWidth: 'calc(100vw - 24px)' }" scrollable>
+          <template #trigger>
+            <NButton type="primary"><template #icon><span class="i-carbon-information" /></template>商店说明</NButton>
+          </template>
+          <div class="rare-instructions">
+            <p>每周一、周五 00:00 刷新，上架 4 件；已购买的保留，未购买的随刷新替换。</p>
+            <p>看广告刷新需要你在手机上自行看完广告，服务端只认广告平台回执，本工具无法代看。</p>
+            <p>钻石刷新（30 钻石 1 次）目前没有抓包数据，暂无法实现。</p>
+            <p>自动流程每自然日只尝试一次广告刷新，失败即停，不会重复消耗。</p>
+          </div>
+        </NPopover>
       <NButton
+        class="button-has-icon"
         type="primary"
-        secondary
         size="small"
         :disabled="!currentAccountId || rareRefreshing || rarePurchasingIndex !== null"
         :loading="rareRefreshing"
-        @click="refreshOpen = true"
+        @click="confirmRefresh"
       >
         <template #icon>
           <span class="i-carbon-video" />
         </template>
         看广告刷新
       </NButton>
-    </div>
+      </template>
+    </CommerceShopBar>
 
-    <ul class="rare-notes">
-      <li>
-        <span class="i-carbon-mobile" />
-        <span>看广告刷新需要你在<strong>手机上自行看完广告</strong>：服务端只认广告平台回执，本工具无法代看。</span>
-      </li>
-      <li>
-        <span class="i-carbon-information" />
-        <span>钻石刷新（30 钻石 1 次）目前没有抓包数据，暂无法实现。</span>
-      </li>
-      <li>
-        <span class="i-carbon-repeat" />
-        <span>自动流程每自然日只尝试一次广告刷新，失败即停，不会重复消耗。</span>
-      </li>
-    </ul>
+    </div></header>
+    <div class="rare-content panel-scroll-body">
 
-    <div v-if="(error && rare) || notice" class="shop-message" :class="{ 'is-success': !!notice && !error }" role="status">
-      <span>{{ error || notice }}</span>
-      <button type="button" title="关闭消息" aria-label="关闭消息" @click="commerceStore.clearMessages">
-        <span class="i-carbon-close" />
-      </button>
-    </div>
+
+
 
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="稀有货架与余额按当前账号读取" icon="i-carbon-user-avatar" />
     <div v-else-if="rareLoading && !rare" class="shop-loading">
@@ -219,137 +210,54 @@ onBeforeUnmount(() => {
         重新读取
       </NButton>
     </EmptyState>
-    <EmptyState v-else-if="!rare?.goods.length" title="当前没有稀有种子" description="看一次广告刷新货架后再试" icon="i-carbon-flash" />
-    <section v-else class="rare-grid" aria-live="polite">
+    <EmptyState v-else-if="!rare?.goods.length" title="当前没有稀有种子" description="可在游戏内看广告换架后再来购买" icon="i-carbon-flash" />
+    <section v-else class="rare-grid goods-grid" aria-live="polite">
       <article
         v-for="slot in rare.goods"
         :key="slot.index"
-        class="rare-card"
+        class="rare-card goods-card"
         :class="{ 'is-unavailable': !slot.available }"
       >
-        <div class="rare-card__visual">
-          <CommerceItemImage :src="slot.reward.image" :alt="slot.reward.name" size="md" />
-          <span class="rare-stock" :title="`剩余 ${slot.remaining} 颗`">×{{ slot.remaining }}</span>
-          <span v-if="slot.discountText" class="rare-tag">{{ slot.discountText }}</span>
+        <h3 class="goods-card__name" :title="slot.reward.name">{{ slot.reward.name }}</h3>
+        <div class="goods-card__rewards">
+          <span class="reward-chip" :title="slot.reward.name">
+            <CommerceItemImage :src="slot.reward.image" :alt="slot.reward.name" size="md" />
+            <b>×{{ slot.remaining }}</b>
+          </span>
         </div>
-        <div class="rare-card__main">
-          <h3 class="rare-card__name" :title="slot.reward.name">
-            {{ slot.reward.name }}
-          </h3>
-          <p class="rare-card__count">
-            每份 ×1
-            <span v-if="slot.totalLimit > 0" class="rare-card__limit">限购 {{ slot.boughtCount }}/{{ slot.totalLimit }}</span>
-          </p>
-          <p class="rare-card__status" :class="{ 'is-warn': !slot.available }">
-            {{ slot.status === 'soldout' ? '已售罄' : slot.status === 'insufficient' ? '余额不足' : slot.status === 'unavailable' ? '暂不可购买' : slot.affordable === null ? '余额未确认' : '可购买' }}
-          </p>
-        </div>
-        <div class="rare-card__buy">
-          <div class="rare-price" :title="`单颗 ${slot.price.count.toLocaleString()} ${slot.price.name}`">
+        <div class="goods-card__meta">限购 {{ slot.boughtCount }}/{{ slot.totalLimit }}</div>
+        <NButton type="primary" class="goods-card__purchase" :disabled="!canBuy(slot)" :loading="rarePurchasingIndex === slot.index" @click="choose(slot)">
+          <template v-if="!soldOut(slot)">
             <CommerceItemImage :src="slot.price.image" :alt="slot.price.name" size="sm" />
-            <strong>{{ slotTotal(slot).toLocaleString() }}</strong>
-          </div>
-          <NButton
-            size="small"
-            :type="canBuy(slot) ? 'primary' : 'default'"
-            :secondary="!canBuy(slot)"
-            :disabled="!canBuy(slot)"
-            :loading="rarePurchasingIndex === slot.index"
-            @click="choose(slot)"
-          >
-            {{ soldOut(slot) ? '已售罄' : '购买' }}
-          </NButton>
-        </div>
+            <span>{{ formatCompactAmount(slotTotal(slot)) }}</span>
+          </template>
+          <template v-else>已售罄</template>
+        </NButton>
       </article>
     </section>
 
-    <NModal
-      :show="refreshOpen"
-      :auto-focus="false"
-      :mask-closable="!rareRefreshing"
-      :close-on-esc="!rareRefreshing"
-      @update:show="show => refreshOpen = !!show"
-    >
-      <NCard
-        class="rare-dialog"
-        role="dialog"
-        aria-modal="true"
-        title="广告刷新"
-        size="medium"
-        :bordered="false"
-        :closable="!rareRefreshing"
-        @close="refreshOpen = false"
-      >
-        <div v-if="!rareRefreshing" class="rare-dialog__body">
-          <p>本架未购买的稀有种子会被替换。</p>
-          <p>看广告刷新需要你在手机上自行看完广告；这里只是代为提交广告奖励请求，服务端按广告平台回执判定，自动领取大概率失败。每自然日只尝试一次。</p>
-        </div>
-        <div v-else class="rare-dialog__playing">
-          <span class="i-svg-spinners-90-ring-with-bg" />
-          <p>正在提交广告奖励领取，请稍候…</p>
-        </div>
-        <template #footer>
-          <div class="rare-dialog__actions">
-            <NButton secondary :disabled="rareRefreshing" @click="refreshOpen = false">
-              取消
-            </NButton>
-            <NButton type="primary" :loading="rareRefreshing" @click="confirmRefresh">
-              {{ rareRefreshing ? '提交中…' : '看广告刷新' }}
-            </NButton>
-          </div>
-        </template>
-      </NCard>
-    </NModal>
+    </div>
+    </div></section>
 
-    <NModal
-      :show="!!selected"
-      :auto-focus="false"
-      @update:show="show => { if (!show) selected = null }"
-    >
-      <NCard
-        class="rare-dialog"
-        role="dialog"
-        aria-modal="true"
-        title="购买稀有种子"
-        size="medium"
-        :bordered="false"
-        :closable="true"
-        @close="selected = null"
-      >
-        <template v-if="selected">
-          <div class="rare-dialog__item">
-            <CommerceItemImage :src="selected.reward.image" :alt="selected.reward.name" size="md" />
-            <div>
-              <strong>{{ selected.reward.name }}</strong>
-              <p>每份 ×1（1 颗种子）· 单颗 {{ selected.price.name }} {{ selected.price.count.toLocaleString() }}<span v-if="selected.totalLimit > 0"> · 限购 {{ selected.boughtCount }}/{{ selected.totalLimit }}</span></p>
-            </div>
-          </div>
-          <div class="rare-dialog__count">
-            <span>购买数量</span>
-            <div class="rare-stepper">
-              <button type="button" aria-label="减少数量" :disabled="count <= 1" @click="count = Math.max(1, count - 1)">−</button>
-              <input v-model.number="count" type="number" min="1" :max="maxCount" aria-label="购买数量">
-              <button type="button" aria-label="增加数量" :disabled="count >= maxCount" @click="count = Math.min(maxCount, count + 1)">+</button>
-              <button type="button" class="rare-stepper__max" :disabled="count >= maxCount" @click="count = maxCount">最大</button>
-            </div>
-          </div>
-          <p class="rare-dialog__total">
-            合计 {{ (selected.price.count * count).toLocaleString() }} {{ selected.price.name }}
-            <span v-if="selected.price.balance !== null">· 余额 {{ selected.price.balance.toLocaleString() }}</span>
-          </p>
-        </template>
-        <template #footer>
-          <div class="rare-dialog__actions">
-            <NButton secondary @click="selected = null">
-              取消
-            </NButton>
-            <NButton type="primary" :loading="rarePurchasingIndex !== null" @click="confirmPurchase">
-              确定购买
-            </NButton>
-          </div>
-        </template>
-      </NCard>
-    </NModal>
+
+
+    <PurchaseDialog
+      :open="!!selected"
+      :goods="selected ? {
+        id: selected.index,
+        name: selected.reward.name,
+        rewards: [{ ...selected.reward, count: 1 }],
+        price: selected.price,
+        isFree: selected.price.count === 0,
+        purchasable: !soldOut(selected),
+        originalPrice: null,
+        limit: { remaining: selected.remaining },
+      } : null"
+      :pending="rarePurchasingIndex !== null"
+      :quantity-cap="maxCount"
+      @close="selected = null"
+      @confirm="confirmPurchase"
+    />
   </div>
 </template>
 
@@ -357,8 +265,7 @@ onBeforeUnmount(() => {
 .rare-shop {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding-bottom: 24px;
+  gap: 0;
 }
 
 .rare-toolbar {
@@ -425,42 +332,12 @@ onBeforeUnmount(() => {
   font-weight: var(--fw-650);
 }
 
-.shop-message {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
-  border: 1px solid var(--ui-danger-soft);
-  border-radius: var(--ui-radius-control);
-  color: var(--ui-danger);
-  font-size: 12px;
-}
-
-.shop-message.is-success {
-  border-color: var(--ui-success-soft, var(--ui-border));
-  color: var(--ui-success, var(--ui-ink));
-}
-
-.shop-message button {
-  border: 0;
-  color: inherit;
-  background: transparent;
-  cursor: pointer;
-}
-
 .shop-loading {
   display: grid;
   min-height: 240px;
   place-items: center;
   color: var(--ui-primary);
   font-size: 28px;
-}
-
-.rare-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 12px;
 }
 
 .rare-card {
@@ -609,7 +486,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 16px;
+  margin-top: 12px;
   color: var(--ui-ink);
   font-size: 13px;
 }
@@ -617,25 +494,18 @@ onBeforeUnmount(() => {
 .rare-stepper {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  overflow: hidden;
-}
-
-.rare-stepper button {
-  min-width: 34px;
-  height: 32px;
-  padding: 0 6px;
-  border: 0;
-  color: var(--ui-ink);
-  background: var(--ui-surface-soft);
-  cursor: pointer;
+  gap: 6px;
 }
 
 .rare-stepper__max {
-  border-left: 1px solid var(--ui-border) !important;
-  color: var(--ui-primary) !important;
-  font-size: 12px;
+  min-width: 34px;
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  color: var(--ui-ink);
+  background: var(--ui-surface-soft);
+  cursor: pointer;
 }
 
 .rare-dialog__playing {
@@ -646,20 +516,9 @@ onBeforeUnmount(() => {
   font-size: 22px;
 }
 
-.rare-stepper button:disabled {
+.rare-stepper__max:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.rare-stepper input {
-  width: 54px;
-  height: 32px;
-  border: 0;
-  outline: 0;
-  color: var(--ui-ink);
-  background: var(--ui-surface);
-  text-align: center;
-  font-variant-numeric: tabular-nums;
 }
 
 .rare-dialog__total {
@@ -673,4 +532,42 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 8px;
 }
+</style>
+
+<style scoped>
+.rare-page { min-height: 0; }
+.rare-heading { width: auto; }
+.rare-heading > :deep(*) { flex: 1; min-width: 0; }
+.rare-content { display: flex; flex-direction: column; gap: 12px; }
+.rare-content > :is(.rare-toolbar, .rare-notes, .rare-grid) { margin: 12px; }
+.rare-content > .rare-grid { margin-top: 12px; }
+.rare-card { border-radius: var(--ui-radius-card); background: var(--ui-surface); box-shadow: none; }
+.rare-card__name { font-weight: 400; }
+</style>
+
+<style scoped>
+.rare-refresh-count { margin-right: auto; white-space: nowrap; color: var(--ui-muted); font-size: var(--ui-font-size-small-13); }
+.rare-refresh-count > span { color: var(--ui-warning); }
+.rare-instructions { display: grid; gap: 6px; }
+.rare-instructions p { margin: 0; white-space: nowrap; }
+</style>
+
+<style scoped>
+.rare-card__main,
+.rare-card__buy { white-space: nowrap; }
+.rare-card__count,
+.rare-card__status { overflow: hidden; text-overflow: ellipsis; }
+</style>
+
+<style scoped src="./mall-goods.css"></style>
+<style scoped>
+.rare-card { display: flex; padding: 0; border: 0; background: var(--ui-surface-strong); }
+.rare-content:has(.rare-grid) { background: transparent; }
+</style>
+<style scoped>
+.rare-card.is-unavailable { opacity: 1; }
+</style>
+
+<style scoped>
+.rare-card.goods-card { border: 1px solid var(--ui-border); }
 </style>

@@ -73,7 +73,7 @@ function costTitle(cost: any) {
       <template #header>
         <span class="font-display">土地详情 <span class="land-detail-number land-detail-number--id">#{{ land?.id }}</span></span>
       </template>
-      <div v-if="info" ref="detailContent" class="land-detail-scroll dialog-scroll">
+      <div v-if="info" ref="detailContent" class="land-detail-content">
         <div class="land-detail-levels" :class="{ 'land-detail-levels--compare': info.next && info.current }">
           <div v-if="info.current" class="land-detail-soil">
             <img :src="info.current.image" :alt="info.current.name" width="84" height="70">
@@ -97,59 +97,61 @@ function costTitle(cost: any) {
             <strong>{{ info.next.name }}</strong>
           </div>
         </div>
-        <table class="land-detail-metrics">
-          <thead>
-            <tr>
-              <th><span>土地加成</span></th><th><span>{{ info.current ? '当前' : '解锁后' }}</span></th><th v-if="info.current && info.next">
-                <span>升级后</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in metrics" :key="row.key">
-              <th><span>{{ row.label }}</span></th>
-              <td><span class="land-detail-number">{{ metric(info.current || info.next, row.key, row.unit) }}</span></td>
-              <td v-if="info.current && info.next" :class="{ 'land-detail-improved': info.next[row.key] > info.current[row.key] }">
-                <span class="land-detail-number">{{ metric(info.next, row.key, row.unit) }}{{ info.next[row.key] > info.current[row.key] ? ' ↑' : '' }}</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <div v-if="info.mode === 'max'" class="land-detail-max">
-          <span>当前已满级</span>
+        <div class="land-detail-scroll dialog-scroll">
+          <table class="land-detail-metrics">
+            <thead>
+              <tr>
+                <th><span>土地加成</span></th><th><span>{{ info.current ? '当前' : '解锁后' }}</span></th><th v-if="info.current && info.next">
+                  <span>升级后</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in metrics" :key="row.key">
+                <th><span>{{ row.label }}</span></th>
+                <td><span class="land-detail-number">{{ metric(info.current || info.next, row.key, row.unit) }}</span></td>
+                <td v-if="info.current && info.next" :class="{ 'land-detail-improved': info.next[row.key] > info.current[row.key] }">
+                  <span class="land-detail-number">{{ metric(info.next, row.key, row.unit) }}{{ info.next[row.key] > info.current[row.key] ? ' ↑' : '' }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="info.mode === 'max'" class="land-detail-max">
+            <span>当前已满级</span>
+          </div>
+          <section v-else class="land-detail-requirements">
+            <h3>{{ info.mode === 'unlock' ? '解锁条件' : '升级条件' }}</h3>
+            <div v-if="info.needLevel !== null" class="land-detail-condition">
+              <span>种植等级达到 <b class="land-detail-number">{{ info.needLevel }}</b> 级</span>
+              <strong class="land-detail-number" :class="levelMet ? 'land-detail-improved' : 'land-detail-missing'">{{ connected ? player?.level ?? '—' : '—' }} / {{ info.needLevel }}</strong>
+            </div>
+            <div v-if="info.prerequisite" class="land-detail-condition">
+              <span>解锁第 <b class="land-detail-number">{{ info.prerequisite.landId }}</b> 块土地</span>
+              <strong :class="info.prerequisite.met ? 'land-detail-improved' : 'land-detail-missing'">{{ info.prerequisite.met ? '已满足' : '未满足' }}</strong>
+            </div>
+            <div v-if="info.precedingLands" class="land-detail-condition">
+              <span>{{ info.precedingLands.name }}及以上达到 <b class="land-detail-number">{{ info.precedingLands.required }}</b> 块</span>
+              <strong class="land-detail-number" :class="info.precedingLands.met === true ? 'land-detail-improved' : 'land-detail-missing'">{{ info.precedingLands.owned ?? '—' }} / {{ info.precedingLands.required }}</strong>
+            </div>
+            <div v-if="info.current && info.next" class="land-detail-condition">
+              <span>当前地块为{{ info.current.name }}</span><span class="land-detail-improved">已满足</span>
+            </div>
+            <div v-for="cost in costs" :key="cost.id" class="land-detail-cost">
+              <div class="land-detail-cost-name">
+                <img v-if="cost.image" :src="cost.image" alt="" width="28" height="28"><span>{{ cost.name }}</span>
+              </div>
+              <div class="land-detail-cost-amount resource-amount" :title="costTitle(cost)" :class="cost.missing === null ? 'land-detail-muted' : cost.missing === 0n ? 'land-detail-improved' : 'land-detail-missing'">
+                <span class="land-detail-number">{{ compact(cost.available) }} / {{ compact(cost.count) }}</span>
+              </div>
+            </div>
+            <p v-if="info.unknown" class="land-detail-missing">
+              部分条件暂未获取
+            </p>
+            <p v-else-if="info.serverAllowed && connected" class="land-detail-improved">
+              当前可{{ info.mode === 'unlock' ? '解锁' : '升级' }}
+            </p>
+          </section>
         </div>
-        <section v-else class="land-detail-requirements">
-          <h3>{{ info.mode === 'unlock' ? '解锁条件' : '升级条件' }}</h3>
-          <div v-if="info.needLevel !== null" class="land-detail-condition">
-            <span>种植等级达到 <b class="land-detail-number">{{ info.needLevel }}</b> 级</span>
-            <strong class="land-detail-number" :class="levelMet ? 'land-detail-improved' : 'land-detail-missing'">{{ connected ? player?.level ?? '—' : '—' }} / {{ info.needLevel }}</strong>
-          </div>
-          <div v-if="info.prerequisite" class="land-detail-condition">
-            <span>解锁第 <b class="land-detail-number">{{ info.prerequisite.landId }}</b> 块土地</span>
-            <strong :class="info.prerequisite.met ? 'land-detail-improved' : 'land-detail-missing'">{{ info.prerequisite.met ? '已满足' : '未满足' }}</strong>
-          </div>
-          <div v-if="info.precedingLands" class="land-detail-condition">
-            <span>{{ info.precedingLands.name }}及以上达到 <b class="land-detail-number">{{ info.precedingLands.required }}</b> 块</span>
-            <strong class="land-detail-number" :class="info.precedingLands.met === true ? 'land-detail-improved' : 'land-detail-missing'">{{ info.precedingLands.owned ?? '—' }} / {{ info.precedingLands.required }}</strong>
-          </div>
-          <div v-if="info.current && info.next" class="land-detail-condition">
-            <span>当前地块为{{ info.current.name }}</span><span class="land-detail-improved">已满足</span>
-          </div>
-          <div v-for="cost in costs" :key="cost.id" class="land-detail-cost">
-            <div class="land-detail-cost-name">
-              <img v-if="cost.image" :src="cost.image" alt="" width="28" height="28"><span>{{ cost.name }}</span>
-            </div>
-            <div class="land-detail-cost-amount resource-amount" :title="costTitle(cost)" :class="cost.missing === null ? 'land-detail-muted' : cost.missing === 0n ? 'land-detail-improved' : 'land-detail-missing'">
-              <span class="land-detail-number">{{ compact(cost.available) }} / {{ compact(cost.count) }}</span>
-            </div>
-          </div>
-          <p v-if="info.unknown" class="land-detail-missing">
-            部分条件暂未获取
-          </p>
-          <p v-else-if="info.serverAllowed && connected" class="land-detail-improved">
-            当前可{{ info.mode === 'unlock' ? '解锁' : '升级' }}
-          </p>
-        </section>
       </div>
       <p v-else>
         土地详情暂未获取，请刷新农场。
@@ -169,8 +171,7 @@ function costTitle(cost: any) {
   max-width: calc(100vw - 24px);
   height: auto;
   max-height: calc(100dvh - 24px);
-  overflow-x: auto;
-  overflow-y: auto;
+  overflow: hidden;
   border-radius: 16px;
   font-family: inherit;
   font-size: var(--ui-font-size-small-13);
@@ -180,15 +181,19 @@ function costTitle(cost: any) {
 }
 .land-detail-modal :deep(.n-card-header) {
   padding: 0;
+  flex: none;
 }
 .land-detail-modal :deep(.n-card-header__main) {
   margin: var(--ui-content-vertical-gap) 0 var(--ui-content-vertical-gap) 12px;
   font-size: var(--ui-content-titlebar-font-height-large-15);
 }
 .land-detail-modal :deep(.n-card-header__close) {
-  margin-right: 16px;
+  margin-right: 12px;
 }
 .land-detail-modal :deep(.n-card__content) {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
   padding: 0;
 }
 .land-detail-number {
@@ -208,6 +213,11 @@ function costTitle(cost: any) {
   min-height: 0;
   flex-direction: column;
 }
+.land-detail-content {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
 .land-detail-scroll {
   display: flow-root;
   margin: 0;
@@ -215,6 +225,7 @@ function costTitle(cost: any) {
   padding: 0;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   scrollbar-gutter: auto;
 }
 .land-detail-scroll :deep(*) {
@@ -222,6 +233,7 @@ function costTitle(cost: any) {
 }
 .land-detail-levels {
   display: grid;
+  flex: none;
   justify-content: center;
   align-items: center;
   gap: var(--ui-content-vertical-gap) 12px;
@@ -262,7 +274,8 @@ function costTitle(cost: any) {
 }
 .land-detail-metrics {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .land-detail-metrics th,
 .land-detail-metrics td {
@@ -280,6 +293,12 @@ function costTitle(cost: any) {
 }
 .land-detail-metrics thead {
   font-size: var(--ui-font-size-small-13);
+}
+.land-detail-metrics thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ui-surface-solid);
   border-bottom: 1px solid var(--n-border-color);
 }
 .land-detail-requirements {
