@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ActivityDirectoryItemDto } from '@/stores/activity-center'
+import { NModal } from 'naive-ui/es/modal'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
@@ -7,6 +8,7 @@ import { useRoute, useRouter } from 'vue-router'
 import api from '@/api'
 import { activityHasGameplay } from '@/components/activity/gameplays'
 import PageTabs from '@/components/PageTabs.vue'
+import GiftCodeRedeemCard from '@/components/settings/GiftCodeRedeemCard.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import { useReconnectRefresh } from '@/composables/useReconnectRefresh'
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   open: [activity: ActivityDirectoryItemDto]
 }>()
 const VIEW_TABS: ActivityViewTab[] = ['active', 'past']
+const giftCodeOpen = ref(false)
 const route = useRoute()
 const router = useRouter()
 const currentTab = computed<ActivityViewTab>({
@@ -318,13 +321,14 @@ const editionCounts = computed(() => {
 })
 /** 进行中页签的卡片：限时活动在前，常驻条目紧随其后。 */
 const activeCards = computed(() => [...currentActivities.value, ...standingActivities.value])
+const showGiftCode = computed(() => props.space === 'farm' && currentTab.value === 'active')
 /** 标题栏计数：按当前页签切换口径，「进行中」统计页签内的活动数，「往期活动」统计已结束数。 */
 const activitySummary = computed(() => {
-  if (!catalogAvailable.value && !hasActivities.value)
+  if (!catalogAvailable.value && !hasActivities.value && !showGiftCode.value)
     return '活动目录'
   return currentTab.value === 'past'
     ? `已结束的活动：${pastActivities.value.length}`
-    : `进行中的活动：${activeCards.value.length}`
+    : `进行中的活动：${activeCards.value.length + Number(showGiftCode.value)}`
 })
 function activityDisplayName(activity: ActivityDirectoryItemDto) {
   return activity.gameplayKey === 'pet' ? '萌宠日记' : activity.name
@@ -412,10 +416,10 @@ useReconnectRefresh(() => load(true))
           刷新活动
         </button>
       </div>
-      <p v-else-if="currentTab === 'active' ? !activeCards.length : !pastActivities.length" class="m-3 text-center text-[var(--ui-muted)]">
+      <p v-else-if="currentTab === 'active' ? !activeCards.length && !showGiftCode : !pastActivities.length" class="m-3 text-center text-[var(--ui-muted)]">
         {{ currentTab === 'active' ? '当前没有进行中的活动' : '当前没有往期活动' }}
       </p>
-      <div v-else class="picker-sections">
+      <div v-if="showGiftCode || (currentTab === 'active' ? activeCards.length : pastActivities.length)" class="picker-sections">
         <!-- 进行中：限时活动与常驻条目统一用卡片；常驻用橙黄描边区分。 -->
         <section v-if="currentTab === 'active'" class="picker-section" aria-label="进行中活动">
           <div class="picker-list">
@@ -437,7 +441,7 @@ useReconnectRefresh(() => load(true))
               <span class="activity-entry__topline">
                 <span class="activity-entry__ident">
                   <span class="activity-entry__icon"><PetMascot v-if="activity.gameplayKey === 'pet'" stage="puppy" class="activity-entry__pet" /><img v-else-if="activityIconSrc(activity)" :src="activityIconSrc(activity)" alt="" width="36" height="36" style="object-fit: contain"><span v-else class="i-carbon-calendar" /></span>
-                  <strong class="activity-entry__name">{{ activityDisplayName(activity) }}</strong>
+                  <span class="activity-entry__name">{{ activityDisplayName(activity) }}</span>
                 </span>
                 <span class="activity-entry__status">{{ isStandingActivity(activity) ? '常驻' : activityStatusLabel(activity) }}</span>
               </span>
@@ -448,6 +452,24 @@ useReconnectRefresh(() => load(true))
                   <span v-else-if="activityStatus(activity) === 'upcoming'">活动未开始 <span class="i-carbon-locked" /></span>
                   <span v-else>暂未支持详情 <span class="i-carbon-locked" /></span>
                 </span>
+              </span>
+            </button>
+            <button
+              v-if="showGiftCode"
+              type="button"
+              class="activity-entry activity-entry--active activity-entry--supported activity-entry--standing"
+              @click="giftCodeOpen = true"
+            >
+              <span class="activity-entry__topline">
+                <span class="activity-entry__ident">
+                  <span class="activity-entry__icon"><span class="i-carbon-gift" /></span>
+                  <span class="activity-entry__name">口令码兑换</span>
+                </span>
+                <span class="activity-entry__status">常驻</span>
+              </span>
+              <span class="activity-entry__period">
+                <span class="activity-entry__period-text">长期开放</span>
+                <span class="activity-entry__hint">查看详情 <span class="i-carbon-arrow-right" /></span>
               </span>
             </button>
           </div>
@@ -475,6 +497,15 @@ useReconnectRefresh(() => load(true))
       </div>
       </div>
     </div>
+    <NModal
+      v-model:show="giftCodeOpen"
+      preset="card"
+      title="口令码兑换"
+      class="max-h-[90vh] max-w-[calc(100vw-2rem)] w-2xl overflow-auto"
+      :mask-closable="false"
+    >
+      <GiftCodeRedeemCard embedded />
+    </NModal>
   </section>
 </template>
 
@@ -509,14 +540,14 @@ useReconnectRefresh(() => load(true))
   display: flex;
   width: 100%;
   flex-direction: column;
-  gap: 16px;
-  padding-block: 16px;
+  gap: 12px;
+  padding-block: 12px;
 }
 
-/* 往期列表自己不留顶部空白：首行不再比其余行多出 16px 上边距，
+/* 往期列表自己不留顶部空白：首行不再比其余行多出 12px 上边距，
    与后续行一样只靠行间细线分隔；底部留白仍由这里给。 */
 .picker-sections:has(.past-list) {
-  padding-block: 0 16px;
+  padding-block: 0 12px;
 }
 
 .picker-section {
@@ -537,7 +568,7 @@ useReconnectRefresh(() => load(true))
   overflow: hidden;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-large-15);
-  font-weight: var(--fw-650);
+  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -555,7 +586,7 @@ useReconnectRefresh(() => load(true))
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px 14px;
-  padding: 6px 16px;
+  padding: 6px var(--ui-main-card-inset) 6px var(--ui-main-card-inset);
 }
 
 .past-row + .past-row {
@@ -597,7 +628,7 @@ useReconnectRefresh(() => load(true))
   overflow: hidden;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-small-13);
-  font-weight: var(--fw-650);
+  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -650,7 +681,7 @@ useReconnectRefresh(() => load(true))
   gap: 12px;
   margin: 0;
   /* 卡片自身无内边距，网格靠这里与卡片边缘留白 */
-  padding-inline: 16px;
+  padding-inline: var(--ui-main-card-inset) var(--ui-main-card-inset);
 }
 
 .picker-state {
@@ -663,7 +694,7 @@ useReconnectRefresh(() => load(true))
   gap: 8px;
   margin: 0 auto;
   /* 卡片自身无内边距，状态区自己带水平留白 */
-  padding: 30px 16px;
+  padding: 30px var(--ui-main-card-inset) 30px var(--ui-main-card-inset);
   color: var(--ui-muted);
   text-align: center;
 }
@@ -691,7 +722,7 @@ useReconnectRefresh(() => load(true))
   border-radius: 6px;
   color: var(--ui-primary);
   background: var(--ui-surface);
-  font-weight: var(--fw-700);
+  font-weight: 400;
   cursor: pointer;
 }
 
@@ -704,187 +735,5 @@ useReconnectRefresh(() => load(true))
   width: 42px;
   height: 42px;
   font-size: 0;
-}
-
-.activity-entry {
-  position: relative;
-  min-height: 92px;
-  display: flex;
-  overflow: hidden;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 0;
-  padding: 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  color: var(--ui-ink);
-  text-align: left;
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-sm);
-  cursor: pointer;
-  appearance: none;
-}
-
-.activity-entry--supported:hover {
-  border-color: rgba(67, 141, 99, 0.3);
-  box-shadow: var(--ui-shadow-md);
-  transform: translateY(-1px);
-}
-
-.activity-entry--upcoming {
-  border-color: rgba(186, 125, 27, 0.3);
-}
-
-.activity-entry--ended {
-  border-color: rgba(89, 102, 97, 0.18);
-  background: color-mix(in srgb, var(--ui-surface-soft) 70%, transparent);
-}
-
-/* 常驻条目与限时活动共用同一套卡片，只把边框和标记换成橙黄以示区分。
-   这条要放在 upcoming/ended 之后，才能覆盖它们对边框色的设置。 */
-.activity-entry--standing {
-  border: 1.5px solid var(--ui-warning);
-  background: color-mix(in srgb, var(--ui-warning-soft) 40%, var(--ui-surface));
-}
-
-.activity-entry--standing.activity-entry--supported:hover {
-  border-color: color-mix(in srgb, var(--ui-warning) 82%, #000);
-}
-
-.activity-entry--standing .activity-entry__icon,
-.activity-entry--standing .activity-entry__status {
-  border-color: color-mix(in srgb, var(--ui-warning) 26%, transparent);
-  color: var(--ui-warning);
-  background: var(--ui-warning-soft);
-}
-
-.activity-entry:disabled {
-  cursor: default;
-  opacity: 1;
-}
-
-.activity-entry__topline {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-/* 图标与活动名同处左侧一组：名称紧贴图标右侧，右端留给状态标签。 */
-.activity-entry__ident {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.activity-entry__topline {
-  margin-bottom: 10px;
-}
-
-.activity-entry__icon {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: 7px;
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-}
-
-.activity-entry__icon > span {
-  font-size: var(--ui-font-size-large-15);
-}
-
-/* 图标图片限制在图标框内，避免溢出后贴到右侧活动名。 */
-.activity-entry__icon img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-}
-
-.activity-entry__status {
-  flex: none;
-  padding: 3px 8px;
-  border: 1px solid rgba(67, 141, 99, 0.18);
-  border-radius: 999px;
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: var(--fw-700);
-}
-
-.activity-entry--upcoming .activity-entry__icon,
-.activity-entry--upcoming .activity-entry__status {
-  color: var(--ui-warning);
-  background: var(--ui-warning-soft);
-}
-
-.activity-entry--ended .activity-entry__icon,
-.activity-entry--ended .activity-entry__status {
-  color: var(--ui-muted);
-  background: var(--ui-bg-soft);
-}
-
-.activity-entry__name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 日期与状态提示同一行：日期在左，提示在右。 */
-.activity-entry__period {
-  width: 100%;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 4px;
-  color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
-}
-
-.activity-entry__period-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 状态提示：与日期同行，靠右。 */
-.activity-entry__hint {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.activity-entry__hint > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: var(--fw-700);
-}
-
-.activity-entry--supported .activity-entry__hint > span {
-  color: var(--ui-primary);
-}
-
-.activity-entry__hint .i-carbon-arrow-right,
-.activity-entry__hint .i-carbon-locked {
-  font-size: var(--ui-font-size-small-13);
-}
-
-.activity-entry__icon .activity-entry__pet {
-  width: 26px;
-  height: 26px;
 }
 </style>

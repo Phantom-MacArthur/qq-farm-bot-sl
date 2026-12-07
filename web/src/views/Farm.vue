@@ -25,7 +25,7 @@ watch(currentTab, (tab) => {
 </script>
 
 <template>
-  <div class="page-stack flex flex-col">
+  <div class="page-stack flex flex-col" :class="{ 'farm-page--lands': currentTab === 'farm' }">
     <PageTabs v-model:value="currentTab" animated>
       <NTab name="farm">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-grid" />我的农场</span>
@@ -40,11 +40,15 @@ watch(currentTab, (tab) => {
 
     <div class="min-w-0 panel-fill">
       <div v-for="tab in visitedTabs" v-show="tab === currentTab" :key="tab" class="panel-fill">
-        <component :is="tabPanels[tab]" />
+        <component :is="tabPanels[tab]" :active="tab === currentTab" />
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.farm-page--lands {
+  min-height: 0;
+  overflow: clip;
+}
 </style>

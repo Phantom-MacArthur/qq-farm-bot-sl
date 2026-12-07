@@ -23,13 +23,13 @@ import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { interactionItemTargetReason } from '@/utils/interaction-item-rules'
 
+const { active = true } = defineProps<{ active?: boolean }>()
 const bagStore = useBagStore()
 const farmStore = useFarmStore()
 const landActionSummary = computed(() => [
   { label: '可收获', kind: 'harvest', icon: 'i-carbon-wheat', count: lands.value.filter(isHarvestCandidate).length },
   { label: '可施普肥', kind: 'normal', icon: 'i-carbon-chemistry', count: lands.value.filter(isNormalFertilizeCandidate).length },
   { label: '可施机肥', kind: 'organic', icon: 'i-carbon-sprout', count: lands.value.filter(isFertilizeCandidate).length },
-  { label: '可务农', kind: 'farming', icon: 'i-carbon-clean', count: lands.value.filter(isLandFarmingCandidate).length },
 ])
 const fertilizerStocks = computed(() => [1011, 1012].map(id => {
   const item = bagStore.dashboardItems.find((row: any) => Number(row.id) === id)
@@ -146,10 +146,6 @@ const selectionOptions = computed<Array<{ value: BatchAction, label: string, ico
 const cleanableFarmSocialEvents = computed(() => (
   (Array.isArray(socialEvents.value) ? socialEvents.value : []).filter((event: any) => event?.cleanable)
 ))
-const cleanableFarmSocialEventNames = computed(() => cleanableFarmSocialEvents.value
-  .map((event: any) => String(event?.itemName || event?.itemId || '').trim())
-  .filter(Boolean)
-  .join('、'))
 
 function isValidFarmingLand(land: any) {
   return !!land?.unlocked
@@ -183,18 +179,24 @@ function isRemoveCandidate(land: any) {
     )
 }
 
-const socialCleanupLandId = computed(() => {
-  if (cleanableFarmSocialEvents.value.length === 0)
-    return 0
-  return Number(lands.value.find(isValidFarmingLand)?.id) || 0
+const socialCleanupLandIds = computed(() => {
+  const count = cleanableFarmSocialEvents.value.length
+  if (count === 0)
+    return new Set<number>()
+  const available = lands.value
+    .filter(land => land.unlocked && !land.occupiedByMaster && Number(land.id) > 0)
+    .sort((left, right) => Number(left.id) - Number(right.id))
+  const crops = available.filter(isValidFarmingLand)
+  const candidates = crops.length ? crops : available
+  return new Set(candidates.slice(0, count).map(land => Number(land.id)))
 })
 
 function isLandFarmingCandidate(land: any) {
-  if (!isValidFarmingLand(land))
-    return false
-  return (land?.canTend ?? Boolean(land?.needWater || land?.needWeed || land?.needBug))
+  return isValidFarmingLand(land) && (
+    (land?.canTend ?? Boolean(land?.needWater || land?.needWeed || land?.needBug))
     || !!land?.needInteractionCleanup
-    || Number(land?.id) === socialCleanupLandId.value
+    || socialCleanupLandIds.value.has(Number(land.id))
+  )
 }
 
 /**
@@ -353,14 +355,14 @@ function canSelectLand(land: any) {
     return isUpgradeCandidate(root)
   if (batchAction.value === 'remove')
     return isRemoveCandidate(root)
+  if (batchAction.value === 'farming')
+    return isLandFarmingCandidate(root) || socialCleanupLandIds.value.has(Number(root.id))
   if (!isValidFarmingLand(root))
     return false
   if (batchAction.value === 'normal')
     return isNormalFertilizeCandidate(root)
   if (batchAction.value === 'organic')
     return isFertilizeCandidate(root)
-  if (batchAction.value === 'farming')
-    return isLandFarmingCandidate(root)
   const item = selectedInteractionItem.value
   return !!item && item.count > 0 && !interactionItemTargetReason(item.itemId, root)
     && !hasConfirmedInteractionEffect(root, item.itemId) && !usedInteractionIdSet(item.itemId).has(String(root.id))
@@ -478,6 +480,8 @@ const activeTargets = computed(() => ({
   remove: removeTargets.value,
   item: itemTargets.value,
 })[batchAction.value])
+const canApplySelection = computed(() => activeTargets.value.length > 0
+  || (batchAction.value === 'item' && selectedInteractionItem.value?.targetKind === 'farm' && selectedInteractionItem.value.count > 0))
 const applyLabel = computed(() => ({
   normal: '施肥',
   organic: '施肥',
@@ -497,7 +501,15 @@ watch([lands, batchAction, selectedInteractionItem, selectionBusy, showManualFer
 }, { deep: true })
 
 async function applySelection() {
-  if (selectionBusy.value || !currentAccountConnected.value || !activeTargets.value.length)
+  if (selectionBusy.value || !currentAccountConnected.value)
+    return
+  // 农场级放置道具（烟花桶 / 小兔子 / 发疯大葱）只指定农场，不需要选地块，
+  // 抓包里这类 UseRequest 只有 item + target.host_gid。
+  if (batchAction.value === 'item' && selectedInteractionItem.value?.targetKind === 'farm') {
+    requestPlacementItem()
+    return
+  }
+  if (!activeTargets.value.length)
     return
   if (batchAction.value === 'normal' || batchAction.value === 'organic')
     await fertilizeSelected(batchAction.value)
@@ -529,6 +541,40 @@ async function executeRemoveSelected() {
   removeConfirmVisible.value = false
   pendingRemoveLandIds.value = []
   await operateSelected('remove', landIds.map(id => ({ id })))
+}
+
+// ---- 农场级道具放置（无需选地） ----
+const placementConfirmVisible = ref(false)
+const placementConfirmMessage = ref('')
+
+function requestPlacementItem() {
+  const item = selectedInteractionItem.value
+  if (!currentAccountId.value || !item)
+    return
+  const saleConditionWarning = item.saleConditionSatisfiedCount > 0
+    ? `该道具库存中有 ${item.saleConditionSatisfiedCount} 个可能已过活动或有效期。`
+    : ''
+  placementConfirmMessage.value = `${saleConditionWarning}将在自己农场放置 1 个“${item.name}”。是否继续？`
+  placementConfirmVisible.value = true
+}
+
+async function executePlacePlacementItem() {
+  const accountId = currentAccountId.value
+  const item = selectedInteractionItem.value
+  placementConfirmVisible.value = false
+  if (!accountId || !item)
+    return
+  const result = await farmStore.useFarmPlacementItem(accountId, item.itemId)
+  if (!result) {
+    toast.error(interactionUseError.value || `${item.name}放置失败`)
+    return
+  }
+  // 服务端业务拒绝时 HTTP 仍是 200，必须看 successCount，否则会把失败提示当成成功。
+  if (Number(result.successCount) <= 0) {
+    toast.error(result.message || `${item.name}放置失败`)
+    return
+  }
+  toast.success(result.message || `已在自己农场放置 ${item.name}`)
 }
 
 function selectedInteractionIds() {
@@ -769,7 +815,7 @@ async function executeUseInteractionItem() {
 
 async function refreshFarmData(readLands = true) {
   const accountId = currentAccountId.value
-  if (!accountId || !currentAccountConnected.value || farmStore.farmOperationPending)
+  if (!active || !accountId || !currentAccountConnected.value || farmStore.farmOperationPending)
     return
   await Promise.all([
     readLands ? farmStore.fetchLands(accountId) : undefined,
@@ -828,7 +874,7 @@ watch(interactionItems, (items) => {
 })
 
 // 首次确认在线、切到在线账号或重连后，都重读土地；不依赖旧请求是否留有错误。
-watch([currentAccountId, presence], ([, next]) => {
+watch([currentAccountId, presence, () => active], ([, next]) => {
   if (next === 'offline') {
     detailLandId.value = null
     fertilizerConfirmVisible.value = false
@@ -866,7 +912,7 @@ onUnmounted(() => {
 
 <template>
   <div class="panel-fill">
-    <div class="min-w-0 flex flex-col cartoon-card page-card-surface rounded-2xl bg-white shadow-lg dark:bg-gray-800 panel-scroll-layout margin-shell"><span class="!m-0 margin-content">
+    <div class="farm-card min-w-0 flex flex-col cartoon-card page-card-surface rounded-2xl bg-white shadow-lg dark:bg-gray-800 panel-scroll-layout margin-shell">
       <div class="farm-head panel-titlebar panel-titlebar--flush shrink-0 margin-shell"><span class="margin-content">
         <div class="farm-actions">
           <NButton
@@ -915,117 +961,113 @@ onUnmounted(() => {
         </div>
       </span></div>
 
-      <div class="panel-scroll-body">
-        <div v-if="currentAccountConnected && loaded && !error" class="farm-action-summary">
-          <div class="farm-action-summary__states">
-            <span v-for="item in landActionSummary" :key="item.label" class="farm-action-state" :class="`farm-action-state--${item.kind}`"><i :class="item.icon" aria-hidden="true" />{{ item.label }} <span>{{ item.count }}</span></span>
-          </div>
-          <div class="farm-action-summary__stock">
-            <span v-for="item in fertilizerStocks" :key="item.id" :title="item.title"><i :class="item.id === 1011 ? 'i-carbon-chemistry' : 'i-carbon-sprout'" aria-hidden="true" />{{ item.label }} <span>{{ item.hours === null ? '--' : item.hours.toFixed(1) }}{{ item.hours === null ? '' : 'h' }}</span></span>
-          </div>
+      <div v-if="currentAccountConnected && loaded && !error" class="farm-action-summary">
+        <div class="farm-action-summary__states">
+          <span v-for="item in landActionSummary" :key="item.label" class="farm-action-state" :class="`farm-action-state--${item.kind}`"><i :class="item.icon" aria-hidden="true" />{{ item.label }} <span>{{ item.count }}</span></span>
         </div>
+        <div class="farm-action-summary__stock">
+          <span v-for="item in fertilizerStocks" :key="item.id" :title="item.title"><i :class="item.id === 1011 ? 'i-carbon-chemistry' : 'i-carbon-sprout'" aria-hidden="true" />{{ item.label }} <span>{{ item.hours === null ? '--' : item.hours.toFixed(1) }}{{ item.hours === null ? '' : 'h' }}</span></span>
+        </div>
+      </div>
 
+      <div class="farm-land-scroll panel-scroll-body">
+        <!-- Grid -->
+        <div class="min-w-0 flex flex-col farm-content" :class="{ 'farm-content--inset-block': !isOffline && !error }">
+          <div v-if="loading || !currentAccountId || !currentAccountConnected || error || !loaded || !lands?.length" role="region" aria-label="土地状态" tabindex="0">
+            <EmptyState v-if="!currentAccountId" bare title="请先选择账号" description="添加并选择账号后查看土地" icon="i-carbon-user-avatar" />
 
-      <!-- Grid -->
-      <div class="min-w-0 flex flex-col px-4" :class="{ 'py-4': !isOffline && !error }">
-        <div v-if="loading || !currentAccountId || !currentAccountConnected || error || !loaded || !lands?.length" role="region" aria-label="土地状态" tabindex="0">
-          <EmptyState v-if="!currentAccountId" bare title="请先选择账号" description="添加并选择账号后查看土地" icon="i-carbon-user-avatar" />
+            <OfflineState v-else-if="isOffline" />
 
-          <OfflineState v-else-if="isOffline" />
+            <div v-else-if="loading || presence === 'unknown'" class="flex justify-center py-12">
+              <div class="i-svg-spinners-90-ring-with-bg text-4xl text-green-500" />
+            </div>
 
-          <div v-else-if="loading || presence === 'unknown'" class="flex justify-center py-12">
-            <div class="i-svg-spinners-90-ring-with-bg text-4xl text-green-500" />
+            <OfflineState v-else-if="error" :retry="() => farmStore.fetchLands(currentAccountId)" />
+
+            <EmptyState v-else-if="!loaded" bare title="尚未读取土地" icon="i-carbon-data-view-alt">
+              <NButton secondary @click="refreshFarm">
+                立即读取
+              </NButton>
+            </EmptyState>
+
+            <EmptyState v-else-if="!lands || lands.length === 0" bare title="没有可展示的土地" description="可重新读取确认" icon="i-carbon-sprout">
+              <NButton secondary @click="refreshFarm">
+                重新读取
+              </NButton>
+            </EmptyState>
           </div>
 
-          <OfflineState v-else-if="error" :retry="() => farmStore.fetchLands(currentAccountId)" />
-
-          <EmptyState v-else-if="!loaded" bare title="尚未读取土地" icon="i-carbon-data-view-alt">
-            <NButton secondary @click="refreshFarm">
-              立即读取
-            </NButton>
-          </EmptyState>
-
-          <EmptyState v-else-if="!lands || lands.length === 0" bare title="没有可展示的土地" description="可重新读取确认" icon="i-carbon-sprout">
-            <NButton secondary @click="refreshFarm">
-              重新读取
-            </NButton>
-          </EmptyState>
-        </div>
-
-        <div v-else class="min-w-0 flex flex-col">
-          <div v-if="selecting" class="farm-selection-setup">
-            <div class="farm-selection-row">
-              <div class="farm-mode-switch" role="group" aria-label="多选操作类型">
-                <button v-for="option in selectionOptions" :key="option.value" type="button" :aria-pressed="batchAction === option.value" :disabled="selectionBusy" @click="chooseBatchAction(option.value)">
-                  <span :class="option.icon" aria-hidden="true" />{{ option.label }}
-                </button>
-              </div>
-              <div class="farm-selectbar" role="toolbar" aria-label="所选土地操作">
-                <div class="farm-selectbar__info" aria-live="polite">
-                  <span>已选 <b>{{ selectedIds.length }}</b> 株<span v-if="selectedPlotCount > selectedIds.length" class="farm-selectbar__coverage"> · {{ selectedPlotCount }} 块地</span></span>
-                  <span class="farm-selectbar__links">
-                    <button type="button" @click="selectAllLands">全选</button>
-                    <button type="button" @click="clearSelectedLands">清空</button>
-                  </span>
+          <div v-else class="min-w-0 flex flex-col">
+            <div v-if="selecting" class="farm-selection-setup">
+              <div class="farm-selection-row">
+                <div class="farm-mode-switch" role="group" aria-label="多选操作类型">
+                  <button v-for="option in selectionOptions" :key="option.value" type="button" :aria-pressed="batchAction === option.value" :disabled="selectionBusy" @click="chooseBatchAction(option.value)">
+                    <span :class="option.icon" aria-hidden="true" />{{ option.label }}
+                  </button>
                 </div>
-                <NButton type="primary" :disabled="selectionBusy || !currentAccountConnected || !activeTargets.length" :loading="selectionBusy" @click="applySelection">
-                  {{ applyLabel }}
-                </NButton>
+                <div class="farm-selectbar" role="toolbar" aria-label="所选土地操作">
+                  <div class="farm-selectbar__info" aria-live="polite">
+                    <span>已选 <b>{{ selectedIds.length }}</b> 株<span v-if="selectedPlotCount > selectedIds.length" class="farm-selectbar__coverage"> · {{ selectedPlotCount }} 块地</span></span>
+                    <span class="farm-selectbar__links">
+                      <button type="button" @click="selectAllLands">全选</button>
+                      <button type="button" @click="clearSelectedLands">清空</button>
+                    </span>
+                  </div>
+                  <NButton type="primary" :disabled="selectionBusy || !currentAccountConnected || !canApplySelection" :loading="selectionBusy" @click="applySelection">
+                    {{ applyLabel }}
+                  </NButton>
+                </div>
+              </div>
+              <div v-if="batchAction === 'item'" class="farm-item-picker">
+                <BaseSelect
+                  v-model="selectedInteractionItemId"
+                  :options="interactionItems.map(item => ({ label: `${item.name}（库存 ${item.count}）`, value: String(item.itemId) }))"
+                  :disabled="selectionBusy || interactionItemsLoading || !interactionItems.length"
+                  :placeholder="interactionItemPlaceholder"
+                  aria-label="选择道具"
+                />
+                <span v-if="interactionItemsError" class="farm-item-error">{{ interactionItemsError }}<button type="button" @click="currentAccountId && farmStore.fetchInteractionItems(currentAccountId)">重试</button></span>
+                <p v-else-if="selectedInteractionItem?.description">
+                  {{ selectedInteractionItem.description }}
+                </p>
+                <p v-if="selectedInteractionItem?.targetKind === 'farm'" class="farm-item-hint">
+                  该道具直接放置在农场，不需要选地块，点击下方操作按钮即可放置 1 个。
+                </p>
+                <p v-if="selectedInteractionItem && selectedInteractionItem.saleConditionSatisfiedCount > 0" class="farm-item-error">
+                  部分道具可能已过活动或有效期，使用时可能失败。
+                </p>
+                <details v-if="interactionFailures().length" class="farm-item-error">
+                  <summary>{{ interactionFailures().length }} 块土地未成功使用</summary>
+                  <p v-for="result in interactionFailures()" :key="result.landId">
+                    #{{ result.landId }}：{{ result.message }}
+                  </p>
+                </details>
               </div>
             </div>
-            <div v-if="batchAction === 'item'" class="farm-item-picker">
-              <BaseSelect
-                v-model="selectedInteractionItemId"
-                :options="interactionItems.map(item => ({ label: `${item.name}（库存 ${item.count}）`, value: String(item.itemId) }))"
-                :disabled="selectionBusy || interactionItemsLoading || !interactionItems.length"
-                :placeholder="interactionItemPlaceholder"
-                aria-label="选择道具"
-              />
-              <span v-if="interactionItemsError" class="farm-item-error">{{ interactionItemsError }}<button type="button" @click="currentAccountId && farmStore.fetchInteractionItems(currentAccountId)">重试</button></span>
-              <p v-else-if="selectedInteractionItem?.description">
-                {{ selectedInteractionItem.description }}
-              </p>
-              <p v-if="selectedInteractionItem && selectedInteractionItem.saleConditionSatisfiedCount > 0" class="farm-item-error">
-                部分道具可能已过活动或有效期，使用时可能失败。
-              </p>
-              <details v-if="interactionFailures().length" class="farm-item-error">
-                <summary>{{ interactionFailures().length }} 块土地未成功使用</summary>
-                <p v-for="result in interactionFailures()" :key="result.landId">
-                  #{{ result.landId }}：{{ result.message }}
-                </p>
-              </details>
-            </div>
-          </div>
 
-          <div role="region" aria-label="土地列表" tabindex="0">
-            <div v-if="cleanableFarmSocialEvents.length > 0" class="mb-4 flex flex-wrap items-center justify-between gap-2 border border-emerald-200 rounded-xl bg-emerald-50/85 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100">
-              <span class="flex items-center gap-2">
-                <span class="i-carbon-pedestrian-child" />
-                好友放置了 {{ cleanableFarmSocialEventNames }}，可一键务农，或选择土地后务农清理。
-              </span>
-            </div>
-            <div ref="gridEl" class="farm-grid" :class="{ 'is-selecting': selecting }" :style="{ gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))` }">
-              <LandCard
-                v-for="land in lands"
-                :key="land.id"
-                :land="land"
-                openable
-                :selectable="selecting"
-                :selected="isLandSelected(land)"
-                :selection-disabled="!canSelectLand(land)"
-                :selection-label="selectReason(land)"
-                :farm-disabled="selectionBusy || !currentAccountConnected"
-                @open="detailLandId = $event.id"
-                @select="toggleLand(land)"
-                @farm="handleOperate('clear')"
-                @fertilize="fertilizeFromCard"
-              />
+            <div role="region" aria-label="土地列表" tabindex="0">
+              <div ref="gridEl" class="farm-grid" :class="{ 'is-selecting': selecting }" :style="{ gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))` }">
+                <LandCard
+                  v-for="land in lands"
+                  :key="land.id"
+                  :land="land"
+                  openable
+                  :selectable="selecting"
+                  :selected="isLandSelected(land)"
+                  :selection-disabled="!canSelectLand(land)"
+                  :selection-label="selectReason(land)"
+                  :farm-disabled="selectionBusy || !currentAccountConnected"
+                  @open="detailLandId = $event.id"
+                  @select="toggleLand(land)"
+                  @farm="handleOperate('clear')"
+                  @fertilize="fertilizeFromCard"
+                />
+              </div>
             </div>
           </div>
         </div>
       </div>
-      </div>
-    </span></div>
+    </div>
 
     <LandDetailModal
       :land="detailLand"
@@ -1070,11 +1112,28 @@ onUnmounted(() => {
       @confirm="executeUseInteractionItem"
       @cancel="interactionConfirmVisible = false"
     />
+
+    <ConfirmModal
+      :show="placementConfirmVisible"
+      title="确认放置道具"
+      :message="placementConfirmMessage"
+      :loading="interactionUsePending"
+      confirm-text="放置"
+      @confirm="executePlacePlacementItem"
+      @cancel="placementConfirmVisible = false"
+    />
   </div>
 </template>
 
 <style scoped>
-.farm-card { --inset-top: 0; --inset-right: 0; --inset-bottom: 0; --inset-left: 0; }
+.farm-card {
+  overflow: hidden;
+}
+
+.farm-land-scroll {
+  overscroll-behavior-y: contain;
+}
+
 .farm-action-summary, .farm-action-summary * { font-weight: 400; }
 .farm-action-summary__stock > span {
   display: inline-flex;
@@ -1084,10 +1143,11 @@ onUnmounted(() => {
 
 .farm-action-summary {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
-  padding: 12px 16px;
+  gap: 8px 12px;
+  padding: 12px var(--ui-main-card-inset) 12px var(--ui-main-card-inset);
   border-bottom: 1px solid var(--ui-border);
   color: var(--ui-muted);
   font-size: var(--ui-content-item-font-height-tiny-12);
@@ -1096,7 +1156,7 @@ onUnmounted(() => {
 .farm-action-summary__stock {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px 12px;
 }
 .farm-action-summary__states {
   gap: 6px;
@@ -1123,6 +1183,14 @@ onUnmounted(() => {
 .farm-action-state--normal { --state-color: #649cdb; }
 .farm-action-state--organic { --state-color: var(--ui-primary); }
 .farm-action-state--farming { --state-color: #a080cc; }
+
+.farm-content {
+  padding-inline: var(--ui-main-card-inset);
+}
+
+.farm-content--inset-block {
+  padding-block: var(--ui-main-card-inset);
+}
 
 .farm-grid {
   display: grid;
@@ -1161,6 +1229,12 @@ onUnmounted(() => {
   color: var(--ui-warning);
 }
 
+.farm-item-hint {
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .farm-item-error button {
   margin-left: 8px;
   color: var(--ui-primary);
@@ -1169,6 +1243,8 @@ onUnmounted(() => {
 /* 标题栏格式（底色/分隔线/圆角/留白）全部走全局 .panel-titlebar + --flush；
    这里只留农场工具栏自己的多行排布。 */
 .farm-head {
+  position: relative;
+  top: auto;
   flex-direction: column;
   align-items: stretch;
   gap: 12px;

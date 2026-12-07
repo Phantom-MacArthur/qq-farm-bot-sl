@@ -454,7 +454,8 @@ async function runFarmOperation(
 
     const state = getUserState();
     const status = analyzeLands(lands, isFirstFarmCheck, state.gid);
-    const socialEventItemIds: number[] = getCleanableFarmSocialEventItemIds(landsReply);
+    const skipAutoSocialCleanup = !!automatic && opType === 'all' && isAutomationOn('skip_auto_social_cleanup');
+    const socialEventItemIds: number[] = skipAutoSocialCleanup ? [] : getCleanableFarmSocialEventItemIds(landsReply);
     const hasTargetLandId = !batchTargets && targetLandIdInput !== null
         && targetLandIdInput !== undefined
         && String(targetLandIdInput).trim() !== '';
@@ -558,12 +559,14 @@ async function runFarmOperation(
             const targetNeedsFarming = farmingLandIds.includes(targetLandId);
             farmingLandIds = targetNeedsFarming || socialEventItemIds.length > 0 ? [targetLandId] : [];
         } else if (socialEventItemIds.length > 0 && farmingLandIds.length === 0) {
-            // 青蛙属于农场级事件，但 Farming 仍需携带一块有效作物地；官方单点抓包也是该结构。
+            // 烟花、小兔子、大葱等属于农场级事件，但 Farming 仍需携带一块有效作物地；官方单点抓包也是该结构。
             const fallbackLandId = [...validSingleLandIds].find(id => !batchTargets || batchTargets.has(id)) || 0;
             if (fallbackLandId > 0) farmingLandIds = [fallbackLandId];
         }
 
-        if (!skipOwnWeedBug && farmingLandIds.length > 0) {
+        // 跳过自家除草/除虫时仍要清理别人放的社交道具，否则道具会一直堆在农场里。
+        const shouldRunFarming = (!skipOwnWeedBug || socialEventItemIds.length > 0) && farmingLandIds.length > 0;
+        if (shouldRunFarming) {
             fertilizerSnapshot = undefined;
             try {
                 const reply = await farming(farmingLandIds, socialEventItemIds);
@@ -588,7 +591,7 @@ async function runFarmOperation(
                 if (bugs) parts.push(`虫${bugs}`);
                 if (water) parts.push(`水${water}`);
                 if (items) parts.push(`道具${items}`);
-                if (cleanedCount) parts.push(`青蛙${cleanedCount}`);
+                if (cleanedCount) parts.push(`清理${cleanedCount}`);
                 if (confirmed.length && hasTargetLandId) {
                     actions.push(`单点务农#${targetLandId}${parts.length ? `(${parts.join('/')})` : ''}`);
                 } else if (confirmed.length) {
@@ -629,6 +632,7 @@ async function runFarmOperation(
                 const plantResult = await autoPlantEmptyLands(allDeadLands, allEmptyLands, {
                     propagateErrors, knownLands: lands,
                     targetLandIds,
+                    useTaskSeedFallback: Boolean(automatic),
                     pacing: automatic ? automatic.pacing : { lastPlantAt: null, delaySeconds: 0 },
                 });
                 const plantedCount = Array.isArray(plantResult?.plantedLands) ? plantResult.plantedLands.length : 0;

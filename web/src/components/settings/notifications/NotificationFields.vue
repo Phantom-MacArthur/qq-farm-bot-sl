@@ -36,6 +36,7 @@ const activityCheckboxTheme = { borderRadius: '3px', fontSizeSmall: 'var(--ui-fo
         @update:model-value="messages = { ...messages, [row.key]: String($event ?? '') }"
       />
     </div>
+    <BaseSwitch v-model="types.rareShopPurchase" label="稀有商店购买" :disabled="disabled" />
     <div class="farm-activity-row grid grid-cols-[8.5rem_minmax(0,1fr)] items-center gap-3">
       <BaseSwitch v-model="types.farmActivity" label="农牧场动态" aria-label="农牧场动态" :disabled="disabled" />
       <NCheckboxGroup

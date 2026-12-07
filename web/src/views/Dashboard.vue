@@ -214,7 +214,7 @@ useIntervalFn(() => {
           <hr v-if="row.key === 'ranch'" class="ov-exp__divider">
           <div class="ov-exp" :class="{ 'ov-exp--ranch': row.key === 'ranch' }">
             <div class="ov-exp__labels">
-              <span><span class="ui-area-badge" :class="{ 'ui-area-badge--ranch': row.key === 'ranch' }">{{ row.label }}</span> <span class="ov-data">Lv.{{ row.level }}</span></span>
+              <span><span class="ui-area-badge" :class="{ 'ui-area-badge--ranch': row.key === 'ranch' }">{{ row.label }}</span> <span class="ov-data">{{ row.key === 'ranch' ? `(Lv.${row.level})` : `Lv.${row.level}` }}</span></span>
               <span v-if="row.key === 'farm'">种植 <span class="ov-data">{{ status?.levelForecast?.plantedLandCount ?? '--' }}/{{ status?.levelForecast?.unlockedLandCount ?? '--' }}</span></span>
               <span v-else>饲养 <span class="ov-data">{{ ranchOccupancy }}</span></span>
             </div>
@@ -239,7 +239,7 @@ useIntervalFn(() => {
               {{ experienceHint(row) }}
             </NTooltip>
             <div v-if="row.key === 'ranch'" class="ov-account__summary">
-              <span v-for="facility in facilitySummaries" :key="facility.type">{{ facility.label }} <span class="ov-data">Lv.{{ facility.level }} {{ facility.count }}/{{ facility.capacity }}</span></span>
+              <span v-for="facility in facilitySummaries" :key="facility.type">{{ facility.label }} <span class="ov-data">(Lv.{{ facility.level }}) {{ facility.count }}/{{ facility.capacity }}</span></span>
             </div>
           </div>
         </template>
@@ -271,7 +271,7 @@ useIntervalFn(() => {
   min-height: 0;
   gap: 12px;
   /* 外层默认留白不足 12px 时补足日志底部间距。 */
-  padding-bottom: max(0px, calc(12px - var(--page-pad-bottom, var(--page-pad, 16px))));
+  padding-bottom: max(0px, calc(12px - var(--page-pad-bottom, var(--page-pad, 12px))));
 }
 
 .dashboard-log-card {

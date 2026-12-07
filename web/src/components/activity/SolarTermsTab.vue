@@ -95,7 +95,7 @@ function claim() {
   display: grid;
   grid-template-columns: minmax(240px, 0.8fr) minmax(360px, 1.2fr);
   align-content: start;
-  gap: 16px;
+  gap: 12px;
   padding: 24px;
   color: #203a32;
   background: transparent;
@@ -193,7 +193,7 @@ function claim() {
 }
 
 .solar-reward__empty {
-  padding: 16px;
+  padding: 12px;
   color: #719b95;
   font-size: var(--ui-content-item-font-height-tiny-12);
 }

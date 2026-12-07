@@ -32,8 +32,10 @@ const { createSolarCalendarAutomation, isSolarCalendarAutomationEnabled, SOLAR_C
 const { startYishuTimer, stopYishuWatchdog, YISHU_AUTOMATION_KEYS } = require('../services/yishuhuanfu-auto');
 const { resetSessionGains, initStatsWithPersistence, saveStats, recordOperation } = require('../services/stats');
 const { initStatusBar, setStatusPlatform, statusData, updateStatusGold } = require('../services/status');
+const { isRareShopAutomationEnabled } = require('../services/rare-shop-auto');
+const { startCloseFriendTimer } = require('../services/close-friend-auto');
 const { setRecordGoldExpHook } = require('../services/status');
-const { cleanupTaskSystem, checkAndClaimTasks, getTaskClaimDailyState, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp } = require('../services/task');
+const { cleanupTaskSystem, checkAndClaimTasks, checkAndClaimGrowthTasks, getTaskInfo, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp } = require('../services/task');
 const {
     sellAllFruits,
     getBag,
@@ -59,6 +61,8 @@ const workerConfig = CONFIG as WorkerRuntimeConfig;
 
 // 节令日历与其他活动错峰，避免在同一秒触发大量请求。
 const SOLAR_CALENDAR_CHECK_PHASE_MS = 19 * 60 * 1000;
+// 稀有商店 30 分钟一轮，相位取 7 分钟，避开节令(19)/神秘商人(37)。
+const RARE_SHOP_CHECK_PHASE_MS = 7 * 60 * 1000;
 
 if (parentPort && workerData && workerData.accountId && !process.env.FARM_ACCOUNT_ID) {
     process.env.FARM_ACCOUNT_ID = String(workerData.accountId);
@@ -430,6 +434,7 @@ async function runFarmTick(auto: any): Promise<void> {
         return;
     }
     farmTaskRunning = true;
+    const generation = runtimeGeneration;
     const farmMs = randomIntervalMs(
         CONFIG.farmCheckIntervalMin || CONFIG.farmCheckInterval || 2000,
         CONFIG.farmCheckIntervalMax || CONFIG.farmCheckInterval || 2000
@@ -437,7 +442,9 @@ async function runFarmTick(auto: any): Promise<void> {
     try {
         // 自己农场的定时任务统一挂在 farm 班次：优先级高于好友任务，低于用户前台操作。
         await runWithRequestClass('farm', async () => {
-            if (auto.farm) await checkFarm();
+            const canContinue = () => loginReady && generation === runtimeGeneration;
+            if (auto.farm && canContinue()) await checkFarm();
+            if (auto.task && canContinue()) await checkAndClaimGrowthTasks(canContinue);
         });
     } catch {
         // ignore
@@ -596,6 +603,37 @@ async function runStartupSequence(canContinue: () => boolean): Promise<void> {
 const COUPON_GIFT_SWITCHES = ['mall_coupon_gift_buy', 'ranch_coupon_gift_buy'] as const;
 type CouponGiftSwitch = typeof COUPON_GIFT_SWITCHES[number];
 
+function stopRareShopTimer(): void {
+    workerScheduler.clear('rare_shop_interval');
+    workerScheduler.clear('rare_shop_after_save');
+}
+
+function runRareShopTick(): Promise<void> {
+    if (!loginReady) return Promise.resolve();
+    const {
+        isRareShopAutomationEnabled,
+        checkRareShopTick,
+    } = require('../services/rare-shop-auto');
+    if (!isRareShopAutomationEnabled(getAutomation())) return Promise.resolve();
+    return checkRareShopTick().then((result: any) => {
+        if (result.notifications?.length) {
+            sendToMaster({ type: 'push_notify', candidates: result.notifications });
+        }
+    });
+}
+
+function startRareShopTimer(): void {
+    const {
+        isRareShopAutomationEnabled,
+        RARE_SHOP_CHECK_INTERVAL_MS,
+    } = require('../services/rare-shop-auto');
+    stopRareShopTimer();
+    if (!loginReady || !isRareShopAutomationEnabled(getAutomation())) return;
+    workerScheduler.setIntervalTask('rare_shop_interval', RARE_SHOP_CHECK_INTERVAL_MS, () => {
+        runExclusiveAutomationTask('rare_shop', runRareShopTick).catch(() => null);
+    }, { phaseMs: RARE_SHOP_CHECK_PHASE_MS });
+}
+
 function startBusinessLoops(): void {
     startFarmCheckLoop({ externalScheduler: true });
     startFriendCheckLoop({ externalScheduler: true });
@@ -604,8 +642,10 @@ function startBusinessLoops(): void {
     scheduleFarmAutoSell();
     for (const key of COUPON_GIFT_SWITCHES) startCouponGiftTimer(key);
     startMugeRewardTimer();
+    startRareShopTimer();
     startSolarCalendarTimer();
     startYishuTimer(workerScheduler, isActivityAutomationReady);
+    startCloseFriendTimer(workerScheduler, isActivityAutomationReady);
 }
 
 function isActivityAutomationReady(): boolean {
@@ -783,6 +823,14 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             if (YISHU_AUTOMATION_KEYS.some((key: string) => nextAuto[key] !== prevAuto[key])) startYishuTimer(workerScheduler, isActivityAutomationReady);
             if (FARM_REWARD_CHECKS.some(([key]) => prevAuto[key] !== nextAuto[key])) scheduleFarmRewardChecks();
             if (prevAuto.sell !== nextAuto.sell) scheduleFarmAutoSell();
+            startRareShopTimer();
+            if (require('../services/rare-shop-auto').rareShopConfigChanged(prevAuto, nextAuto)) {
+                workerScheduler.setTimeoutTask('rare_shop_after_save', 800, () => {
+                    if (!loginReady || !isRareShopAutomationEnabled(getAutomation())) return;
+                    runExclusiveAutomationTask('rare_shop', runRareShopTick).catch(() => null);
+                });
+            }
+            startCloseFriendTimer(workerScheduler, isActivityAutomationReady);
         }
         scheduleUnifiedNextTick();
     }
@@ -806,6 +854,12 @@ onMasterMessage(async (msg: any) => {
             require('../services/activity-center').setYishuOnlineShopAccounts(msg.accounts);
         } else if (msg.type === 'reload_config') {
             if (typeof loadConfigs === 'function') loadConfigs();
+            // 藏品表由 collections 模块单独缓存，不跟着 loadConfigs 走（热同步会更新它们）。
+            try {
+                require('../services/collections').reloadCollectionsConfigs();
+            } catch {
+                // 藏品模块不可用时只重载主配置
+            }
         }
     } catch (e: any) {
         sendToMaster({
@@ -1181,6 +1235,12 @@ async function handleApiCall(msg: any): Promise<void> {
                 case 'clearIllustratedNew':
                     result = await require('../services/illustrated').clearIllustratedNew(args[0]);
                     break;
+                case 'useSelfFarmPlacementItem':
+                    result = await require('../services/friend-interaction-items').useSelfFarmPlacementItem(args[0], args[1] === true, args[2] || {});
+                    break;
+                case 'cleanOwnFarmPlacementItems':
+                    result = await require('../services/friend-interaction-items').cleanOwnFarmPlacementItems(args[0]);
+                    break;
                 case 'getCurrentYishuHuanfuActivity':
                     result = await require('../services/activity-center').getCurrentYishuHuanfuActivity();
                     break;
@@ -1220,11 +1280,51 @@ async function handleApiCall(msg: any): Promise<void> {
                 case 'forgetYishuHuanfuShareKey':
                     result = await require('../services/activity-center').forgetYishuHuanfuShareKey(args[0]);
                     break;
+                case 'redeemGiftCode':
+                    result = await require('../services/giftcode').redeemGiftCode(args[0]);
+                    break;
                 case 'getMugeActivity':
                     result = await require('../services/muge-activity').getMugeActivity(args[0]);
                     break;
                 case 'operateMugeActivity':
                     result = await require('../services/muge-activity').operateMugeActivity(args[0], args[1], args[2]);
+                    break;
+                case 'getRareShop':
+                    result = await require('../services/commerce').getRareShop();
+                    break;
+                case 'refreshRareShop':
+                    await require('../services/commerce').refreshRareShop();
+                    result = { ok: true };
+                    break;
+                case 'purchaseRareShop':
+                    result = await require('../services/commerce').purchaseRareShop(args[0], args[1], args[2]);
+                    break;
+                case 'getCloseFriendOverview':
+                    result = await require('../services/close-friend').getCloseFriendOverview({ force: args[0] === true });
+                    break;
+                case 'applyCloseFriend':
+                    result = await require('../services/close-friend').applyCloseFriend(args[0], args[1]);
+                    break;
+                case 'acceptCloseFriend':
+                    result = await require('../services/close-friend').acceptCloseFriend(args[0]);
+                    break;
+                case 'rejectCloseFriend':
+                    result = await require('../services/close-friend').rejectCloseFriend(args[0]);
+                    break;
+                case 'dissolveCloseFriend':
+                    result = await require('../services/close-friend').dissolveCloseFriend(args[0]);
+                    break;
+                case 'setCloseFriendRemark':
+                    result = await require('../services/close-friend').setCloseFriendRemark(args[0], args[1]);
+                    break;
+                case 'claimCloseFriendReward':
+                    result = await require('../services/close-friend').claimCloseFriendReward(args[0], args[1]);
+                    break;
+                case 'markCloseFriendInteractionsViewed':
+                    result = await require('../services/close-friend').markInteractionsViewed(args[0]);
+                    break;
+                case 'markCloseFriendApplicationsViewed':
+                    result = await require('../services/close-friend').markApplicationsViewed(args[0]);
                     break;
                 case 'getSchedulers':
                     result = getSchedulerRegistrySnapshot();
@@ -1574,12 +1674,11 @@ async function handleApiCall(msg: any): Promise<void> {
 
 async function getDailyGiftOverview(propagateErrors: boolean = false): Promise<any> {
     const auto = getAutomation() || {};
-    const task = getTaskDailyStateLikeApp
-        ? await getTaskDailyStateLikeApp(propagateErrors)
-        : (getTaskClaimDailyState ? getTaskClaimDailyState() : { doneToday: false, lastClaimAt: 0 });
-    const growthTask = getGrowthTaskStateLikeApp
-        ? await getGrowthTaskStateLikeApp(propagateErrors)
-        : { doneToday: false, completedCount: 0, totalCount: 0, tasks: [] };
+    const taskInfo = getTaskInfo();
+    const [task, growthTask] = await Promise.all([
+        getTaskDailyStateLikeApp(propagateErrors, taskInfo),
+        getGrowthTaskStateLikeApp(propagateErrors, taskInfo),
+    ]);
     const email = getEmailDailyState ? getEmailDailyState() : { doneToday: false, lastCheckAt: 0 };
     const free = getFreeGiftDailyState ? getFreeGiftDailyState() : { doneToday: false, lastClaimAt: 0 };
     const share = getShareDailyState ? getShareDailyState() : { doneToday: false, lastClaimAt: 0 };

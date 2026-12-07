@@ -10,7 +10,7 @@ const path = require('node:path');
 const express = require('express');
 
 const { CONFIG } = require('../../config/config');
-const { getResourcePath } = require('../../config/runtime-paths');
+const { getResourcePath, getGameConfigOverlayDir } = require('../../config/runtime-paths');
 const { createModuleLogger } = require('../../services/logger');
 
 const { createAdminContext } = require('./context');
@@ -18,9 +18,12 @@ const { mountSystemRoutes } = require('./system-routes');
 const { mountAccountRoutes } = require('./account-routes');
 const { mountFarmRoutes } = require('./farm-routes');
 const { mountFriendRoutes } = require('./friend-routes');
+const { mountCloseFriendRoutes } = require('./close-friend-routes');
 const { mountActivityCenterRoutes } = require('./activity-center-routes');
 const { mountCommerceRoutes } = require('./commerce-routes');
 const { mountSystemUpdateRoutes } = require('./system-update-routes');
+const { mountGiftCodeRoutes } = require('./giftcode-routes');
+const { mountGameResourceSyncRoutes } = require('./game-resource-sync-routes');
 const { readWebBuildInfo } = require('./web-version');
 const { mountWxLoginRoutes } = require('./wx-login-routes');
 const { mountQqLoginRoutes } = require('./qq-login-routes');
@@ -131,7 +134,45 @@ function startAdminServer(dataProvider: any): void {
         adminLogger.warn('web build not found', { webDist });
         app.get('/', (_req: any, res: any) => sendDynamicIndex(res, 200));
     }
+    // 官方资源热同步的覆盖层优先：新版本配置/图标落在 data/game-config-sync，
+    // 命中就返回覆盖层文件，没命中再回落到内置目录。
+    const overlayStaticCache = new Map<string, any>();
+    app.use('/game-config', (req: any, res: any, next: any) => {
+        const overlayDir = getGameConfigOverlayDir();
+        if (!overlayDir || !fs.existsSync(overlayDir)) return next();
+        let mw = overlayStaticCache.get(overlayDir);
+        if (!mw) {
+            mw = express.static(overlayDir, { maxAge: 0, dotfiles: 'ignore' });
+            overlayStaticCache.set(overlayDir, mw);
+        }
+        return mw(req, res, next);
+    });
     app.use('/game-config', express.static(getResourcePath('gameConfig')));
+    // 网页产物里也带一份阶段贴图（web/dist/game-config/plant_images，由
+    // web/scripts/copy-plant-images.mjs 在构建后同步）。只部署网页端、或发布包里
+    // 恰好缺图时在这里兜底命中，前端引用的 URL 完全不变。
+    const webConfigStaticCache = new Map<string, any>();
+    app.use('/game-config', (req: any, res: any, next: any) => {
+        const dirs = resolveActiveWebDirs()
+            .map((dir: string) => path.join(dir, 'game-config'))
+            .filter((dir: string) => fs.existsSync(dir));
+        for (const cached of webConfigStaticCache.keys()) {
+            if (!dirs.includes(cached)) webConfigStaticCache.delete(cached);
+        }
+        let idx = 0;
+        const step = (err?: any) => {
+            if (err) return next(err);
+            if (idx >= dirs.length) return next();
+            const dir = dirs[idx++];
+            let mw = webConfigStaticCache.get(dir);
+            if (!mw) {
+                mw = express.static(dir, { maxAge: 0, dotfiles: 'ignore' });
+                webConfigStaticCache.set(dir, mw);
+            }
+            mw(req, res, step);
+        };
+        step();
+    });
 
     // Mount route modules
     mountSystemRoutes(app, ctx);
@@ -139,12 +180,15 @@ function startAdminServer(dataProvider: any): void {
     mountQqLoginRoutes(app, ctx);
     mountFarmRoutes(app, ctx);
     mountFriendRoutes(app, ctx);
+    mountCloseFriendRoutes(app, ctx);
     mountAccountRoutes(app, ctx);
     mountActivityCenterRoutes(app, ctx);
     mountCommerceRoutes(app, ctx);
     mountCaptureRoutes(app, ctx);
     mountActivityUpdateRoutes(app, ctx);
     mountSystemUpdateRoutes(app);
+    mountGiftCodeRoutes(app, ctx);
+    mountGameResourceSyncRoutes(app, ctx);
 
     // SPA fallback
     app.get('*', (req: any, res: any) => {

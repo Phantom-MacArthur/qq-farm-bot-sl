@@ -19,6 +19,7 @@ const VERBOSE_OUTPUT = process.argv.includes('--verbose')
     || process.argv.includes('-v')
     || process.env.FARM_DEPLOY_VERBOSE === '1';
 
+const BACKEND_RELEASE_HISTORY_LIMIT = 4; // Active release plus three backups.
 const RELEASE_HISTORY_LIMIT = Math.max(3, Number.parseInt(process.env.FARM_MAX_RELEASES, 10) || 10);
 const PREVIOUS_WEB_ASSETS = '.previous-web';
 const UPDATE_JOB_FILE = process.env.FARM_UPDATE_JOB_FILE ? path.resolve(process.env.FARM_UPDATE_JOB_FILE) : '';
@@ -63,12 +64,15 @@ if (!fs.existsSync(contractEntry)) {
         if (fs.existsSync(installed)) contractEntry = installed;
     }
 }
-if (['start', 'update'].includes(process.argv[2]) && !fs.existsSync(contractEntry)) {
+if (['start', 'update', 'rollback'].includes(process.argv[2]) && !fs.existsSync(contractEntry)) {
     try {
         await buildComponents(['contract'], '准备基础组件');
     } catch (err) {
         exitWithError(err);
     }
+}
+if (!fs.existsSync(contractEntry)) {
+    exitWithError(new Error('找不到已构建的会话组件。首次部署请运行 start.sh，或用 pnpm build:contract 构建会话组件。'));
 }
 const contract = require(contractEntry);
 const {
@@ -232,11 +236,11 @@ function readActiveReleases(cfg) {
     };
 }
 
-function nextReleaseSlot(slot, releaseId, keepBackups = true, discardedId = null, restoring = false) {
+function nextReleaseSlot(slot, releaseId, keepBackups = true, discardedId = null, restoring = false, historyLimit = RELEASE_HISTORY_LIMIT) {
     const history = [releaseId, ...(slot.history || []).filter(id => id !== releaseId && id !== discardedId)];
     const previous = keepBackups && slot.active && slot.active !== releaseId ? slot.active : history[1] || null;
     return {
-        active: releaseId, previous, history: keepBackups ? history.slice(0, RELEASE_HISTORY_LIMIT) : history,
+        active: releaseId, previous, history: keepBackups ? history.slice(0, historyLimit) : history,
         restoredBackup: !keepBackups && (releaseId === slot.active ? slot.restoredBackup : restoring) || undefined,
         updatedAt: Date.now(),
     };
@@ -244,7 +248,7 @@ function nextReleaseSlot(slot, releaseId, keepBackups = true, discardedId = null
 
 function recordActiveRelease(cfg, kind, releaseId) {
     const { rollback, ...state } = readActiveReleases(cfg);
-    state[kind] = nextReleaseSlot(state[kind], releaseId);
+    state[kind] = nextReleaseSlot(state[kind], releaseId, true, null, false, kind === 'backend' ? BACKEND_RELEASE_HISTORY_LIMIT : RELEASE_HISTORY_LIMIT);
     writeJsonAtomic(cfg.activeReleasesPath, state);
     return { ...state, rollback };
 }
@@ -840,7 +844,7 @@ function activateReleases(cfg, { backend, web, previousBackend, keepBackups = tr
     const savedBackend = previous.backend.restoredBackup && previous.backend.active;
     const discardedBackend = previousBackend && !keepBackups && previousBackend.releaseId !== savedBackend && previousBackend.releaseId !== backend.releaseId
         ? previousBackend : null;
-    if (backend) next.backend = nextReleaseSlot(previous.backend, backend.releaseId, keepBackups, discardedBackend?.releaseId, restoring);
+    if (backend) next.backend = nextReleaseSlot(previous.backend, backend.releaseId, keepBackups, discardedBackend?.releaseId, restoring, BACKEND_RELEASE_HISTORY_LIMIT);
 
     let discardedWeb = null;
     let pair = null;
@@ -1424,7 +1428,7 @@ async function deployCurrentPanel(cfg, flags, { explicitUpdate = false } = {}) {
         }
         if (keepBackups) {
             const recorded = readActiveReleases(cfg);
-            if (staged.backend) pruneOldReleases(cfg.backendReleasesDir, recorded.backend);
+            if (staged.backend) pruneOldReleases(cfg.backendReleasesDir, recorded.backend, BACKEND_RELEASE_HISTORY_LIMIT);
             if (staged.web) pruneWebReleases(cfg);
         }
         return 0;
@@ -1641,7 +1645,7 @@ async function cmdUpdate(cfg, positional, flags) {
             throw err;
         }
         if (keepBackups) {
-            if (backend) pruneOldReleases(cfg.backendReleasesDir, readActiveReleases(cfg).backend);
+            if (backend) pruneOldReleases(cfg.backendReleasesDir, readActiveReleases(cfg).backend, BACKEND_RELEASE_HISTORY_LIMIT);
             if (web) pruneWebReleases(cfg);
         }
         if (backend) logUpdate('服务端已切换至新版，游戏连接保持在线。');
@@ -1712,24 +1716,24 @@ async function withGitRollbackWorkspace(cfg, commit, prepare) {
     const parent = fs.realpathSync(cfg.releasesDir);
     const workspace = fs.mkdtempSync(path.join(parent, '.git-rollback-'));
     let registered = false;
-    let failed = false;
     try {
         await withProgress('检出目标 Git 提交', progress =>
             runCommand('git', ['-c', 'core.longpaths=true', 'worktree', 'add', '--detach', workspace, commit], { onProgress: progress.updateDetail }));
         registered = true;
         return await prepare(workspace);
-    } catch (err) {
-        failed = true;
-        throw err;
     } finally {
-        try {
-            if (registered || fs.existsSync(path.join(workspace, '.git'))) {
+        if (registered || fs.existsSync(path.join(workspace, '.git'))) {
+            try {
                 await runCommand('git', ['-c', 'core.longpaths=true', 'worktree', 'remove', '--force', workspace]);
-            } else if (path.dirname(path.resolve(workspace)) === parent) {
-                fs.rmSync(workspace, { recursive: true, force: true });
+            } catch (err) {
+                logUpdate(`Git 清理临时工作树失败，将尝试删除残留目录：${err.message}`);
+            }
+        }
+        try {
+            if (fs.existsSync(workspace) && path.dirname(fs.realpathSync(workspace)) === parent) {
+                fs.rmSync(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
             }
         } catch (err) {
-            if (!failed) throw err;
             logUpdate(`清理临时 Git 工作目录失败：${err.message}`);
         }
     }

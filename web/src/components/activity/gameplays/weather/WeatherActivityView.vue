@@ -436,10 +436,10 @@ watch(friendList, (friends) => {
 .weather-grid {
   display: grid;
   grid-template-columns: 1.4fr 0.6fr;
-  gap: 16px;
+  gap: 12px;
 }
 .item-panel {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 .weather-items {
   display: grid;
@@ -518,7 +518,7 @@ watch(friendList, (friends) => {
   grid-template-columns: 46px minmax(0, 1fr) minmax(150px, auto) auto;
   gap: 14px;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   padding: 15px 18px;
   border: 1px solid rgba(49, 82, 70, 0.12);
   border-radius: 14px;
@@ -573,7 +573,7 @@ watch(friendList, (friends) => {
   background: rgba(245, 222, 157, 0.72);
 }
 .panel {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   padding: 20px;
   border: 1px solid rgba(49, 82, 70, 0.12);
   border-radius: 14px;
@@ -614,7 +614,7 @@ watch(friendList, (friends) => {
 }
 .task-progress {
   margin-top: 18px;
-  padding-top: 16px;
+  padding-top: 12px;
   border-top: 1px solid rgba(48, 79, 68, 0.1);
 }
 .task-progress__title {
@@ -701,7 +701,7 @@ watch(friendList, (friends) => {
   flex: 0 0 auto;
 }
 .task-empty {
-  padding: 16px 0 6px;
+  padding: 12px 0 6px;
   color: #6c7d76;
   font-size: var(--ui-content-item-font-height-tiny-12);
   text-align: center;

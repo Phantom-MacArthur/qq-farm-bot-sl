@@ -486,7 +486,7 @@ h3 {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 0 16px;
+  padding: 0 12px;
   border: 1px solid transparent;
   border-radius: 999px;
   font: inherit;
@@ -642,7 +642,7 @@ summary:focus-visible {
 }
 .hero__stats > div {
   min-width: 110px;
-  padding: 12px 16px;
+  padding: 12px 12px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.72);
@@ -667,7 +667,7 @@ summary:focus-visible {
 
 /* 面板 */
 .panel {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   padding: 22px 24px 24px;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -680,7 +680,7 @@ summary:focus-visible {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   margin-bottom: 18px;
 }
 .panel__head > div {
@@ -1007,7 +1007,7 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 14px 12px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: #fff;
@@ -1059,7 +1059,7 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 16px 24px;
+  padding: 12px 24px;
   font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-700);
   cursor: pointer;
@@ -1102,7 +1102,7 @@ summary:focus-visible {
   background: rgba(120, 110, 95, 0.1);
 }
 .segmented button {
-  padding: 6px 16px;
+  padding: 6px 12px;
   border: 0;
   border-radius: 999px;
   color: var(--muted);
@@ -1156,7 +1156,7 @@ summary:focus-visible {
   margin-top: 14px;
 }
 .rules .rules__title {
-  margin-top: 16px;
+  margin-top: 12px;
   color: var(--accent);
   font-weight: var(--fw-700);
 }

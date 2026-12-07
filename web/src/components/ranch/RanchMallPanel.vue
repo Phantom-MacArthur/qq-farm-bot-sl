@@ -119,7 +119,7 @@ function unavailableReason(good: RanchGood) {
   if (good.remaining === 0)
     return '已售罄'
   if (good.requiredLevel && Number(state.value?.level) < Number(good.requiredLevel))
-    return `需牧场 ${good.requiredLevel} 级`
+    return ` (Lv.${good.requiredLevel})`
   if (props.tab === 'market' && !state.value?.market?.present)
     return '未到访'
   return '暂不可购买'
@@ -180,9 +180,9 @@ function submit(count: number) {
 </script>
 
 <template>
-  <div class="panel-fill">
-    <section class="mall-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
-      <div class="panel-titlebar shrink-0 margin-shell"><span class="margin-content">
+  <div class="panel-fill mall-typography">
+    <section class="mall-card page-card-surface rounded-2xl panel-scroll-layout">
+      <div class="mall-heading panel-titlebar panel-titlebar--flush shrink-0">
         <CommerceShopBar
           class="mall-shopbar"
           :currencies="currencies"
@@ -196,66 +196,69 @@ function submit(count: number) {
             <BaseSelect v-model="category" :options="categoryOptions" fit-width aria-label="商品分类" />
           </template>
         </CommerceShopBar>
-      </span></div>
+      </div>
       <div class="mall-body panel-scroll-body">
-        <RanchGate @retry="refresh">
-          <EmptyState v-if="marketAbsent" title="仓鼠驿站当前未到访" icon="i-carbon-store" />
-          <EmptyState v-else-if="!goods.length && !loading" bare title="没有匹配的商品" description="换个分类或关键词试试" icon="i-carbon-search-locate" />
+        <div class="mall-content">
+          <RanchGate @retry="refresh">
+            <EmptyState v-if="marketAbsent" title="仓鼠驿站当前未到访" icon="i-carbon-store" />
+            <EmptyState
+              v-else-if="!goods.length && !loading"
+              :class="{ 'mall-empty--compact': tab === 'cans' }"
+              bare
+              title="没有匹配的商品"
+              description="换个分类或关键词试试"
+              icon="i-carbon-search-locate"
+            />
 
-          <section v-else class="goods-grid" aria-live="polite">
-            <article v-for="good in goods" :key="goodKey(good)" class="goods-card margin-shell" :class="{ 'is-unavailable': !good.available }"><span class="margin-content">
-              <div class="goods-card__visual">
-                <CommerceItemImage :src="good.reward.image" :alt="good.reward.name" size="md" />
-              </div>
-              <div class="goods-card__main">
-                <div class="goods-card__title">
+            <section v-else class="goods-grid" :class="{ 'goods-grid--animals': tab === 'shop', 'goods-grid--compact': tab === 'market' }" aria-live="polite">
+              <article
+                v-for="good in goods"
+                :key="goodKey(good)"
+                class="goods-card"
+                :class="{ 'is-unavailable': !good.available }"
+              >
+                <div class="goods-card__content">
                   <h3 class="goods-card__name" :title="good.name || good.reward.name">
                     {{ good.name || good.reward.name }}
                   </h3>
-                  <span v-if="good.animal?.husbandry_type" class="goods-card__housing">
-                    {{ good.animal.husbandry_type }}
-                  </span>
-                </div>
-                <div v-if="good.rewards && good.rewards.length > 1" class="goods-card__rewards">
-                  <span class="reward-total">{{ good.rewards.length }}件</span>
-                  <div class="goods-card__reward-track">
-                    <span v-for="reward in good.rewards" :key="reward.id" class="reward-chip" :title="reward.name">
-                      <CommerceItemImage :src="reward.image" :alt="reward.name" size="sm" /><b>×{{ formatCount(reward.count) }}</b>
+                  <div class="goods-card__rewards">
+                    <span
+                      v-for="reward in good.rewards?.length ? good.rewards : [good.reward]"
+                      :key="reward.id"
+                      class="reward-chip"
+                      :title="`${reward.name} ×${formatCount(reward.count)}`"
+                    >
+                      <CommerceItemImage :src="reward.image" :alt="reward.name" size="md" />
+                      <b>×{{ formatCount(reward.count) }}</b>
                     </span>
                   </div>
+                  <div class="goods-card__meta">
+                    <span v-if="good.animal?.husbandry_type">{{ good.animal.husbandry_type }}</span>
+                    <span v-if="good.remaining != null">剩余 {{ good.remaining }}</span>
+                    <span v-if="!good.available" class="is-warn">{{ unavailableReason(good) }}</span>
+                    <span v-else-if="good.requiredLevel && Number(good.requiredLevel) > 1">(Lv.{{ good.requiredLevel }})</span>
+                  </div>
+                  <NButton
+                    type="primary"
+                    class="goods-card__purchase"
+                    :disabled="disabled || !good.available || maxCount(good) < 1"
+                    :title="unavailableReason(good) || (good.free ? '领取' : VERB[tab])"
+                    :aria-label="good.free ? `领取${good.name || good.reward.name}` : `${VERB[tab]}${good.name || good.reward.name}，${formatCount(good.price.count)} ${good.price.name}`"
+                    @click="buy(good)"
+                  >
+                    <template v-if="good.free">领取</template>
+                    <template v-else>
+                      <CommerceItemImage :src="good.price.image" :alt="good.price.name" size="sm" />
+                      <span>{{ formatCount(good.price.count) }}</span>
+                    </template>
+                  </NButton>
                 </div>
-                <div v-else class="goods-card__single">
-                  {{ good.reward.name }} <b>×{{ formatCount(good.reward.count) }}</b>
-                </div>
-                <div class="goods-card__meta">
-                  <span v-if="good.remaining !== null && good.remaining !== undefined">剩余 {{ good.remaining }}</span>
-                  <span v-if="!good.available" class="is-warn">{{ unavailableReason(good) }}</span>
-                  <span v-else-if="good.requiredLevel && Number(good.requiredLevel) > 1">牧场 {{ good.requiredLevel }} 级</span>
-                </div>
-              </div>
-              <div class="goods-card__buy">
-                <div class="goods-price">
-                  <strong v-if="good.free" class="goods-price__free">免费</strong>
-                  <template v-else>
-                    <CommerceItemImage :src="good.price.image" :alt="good.price.name" size="sm" />
-                    <strong :title="good.price.name">{{ formatCount(good.price.count) }}</strong>
-                  </template>
-                </div>
-                <NButton
-                  size="small"
-                  :type="maxCount(good) > 0 ? 'primary' : 'default'"
-                  :secondary="!good.free"
-                  :disabled="disabled || !good.available || maxCount(good) < 1"
-                  @click="buy(good)"
-                >
-                  {{ good.free ? '领取' : VERB[tab] }}
-                </NButton>
-              </div>
-            </span></article>
-          </section>
-        </RanchGate>
+              </article>
+            </section>
+          </RanchGate>
+        </div>
       </div>
-    </span></section>
+    </section>
 
     <PurchaseDialog
       mall-typography
@@ -273,27 +276,68 @@ function submit(count: number) {
 <style scoped src="../commerce/mall-goods.css"></style>
 
 <style scoped>
-.mall-card,
-.mall-body {
+.mall-card {
+  --ranch-mall-inset: 12px;
+  padding: 0;
+}
+
+.mall-heading,
+.mall-body,
+.goods-grid > .goods-card {
+  display: grid;
+  grid-template-columns: var(--ranch-mall-inset) minmax(0, 1fr) var(--ranch-mall-inset);
+  grid-template-rows: var(--ranch-mall-inset) auto var(--ranch-mall-inset);
+  align-content: start;
+  gap: 0;
+  padding: 0;
+}
+
+.mall-shopbar,
+.mall-content,
+.goods-card__content {
+  grid-area: 2 / 2;
+  min-width: 0;
+}
+
+.mall-content {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 
-.mall-shopbar {
-  flex: 1;
+.empty-state.mall-empty--compact {
+  padding-block: 0;
+}
+
+.goods-card__content {
+  display: grid;
+  grid-template-rows: auto 44px 1fr auto;
+  gap: 8px;
+}
+
+.goods-card__content > * {
+  margin: 0;
   min-width: 0;
 }
 
-.goods-card {
-  --inset-top: 14px;
-  --inset-right: 16px;
-  --inset-bottom: 14px;
-  --inset-left: 16px;
+.goods-grid.goods-grid--compact {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr));
 }
 
-.goods-card__housing {
-  color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+.goods-grid.goods-grid--animals {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
 }
+
+.goods-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 8px;
+  color: var(--ui-muted);
+}
+
+.goods-card__meta .is-warn {
+  color: var(--ui-warning);
+}
+
 </style>

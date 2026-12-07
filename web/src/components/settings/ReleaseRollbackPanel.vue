@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { NCheckbox } from 'naive-ui/es/checkbox'
+import { NButton } from 'naive-ui/es/button'
 import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
-import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useToastStore } from '@/stores/toast'
 
 export interface ReleaseCompatInfo {
@@ -46,17 +45,14 @@ const props = withDefaults(defineProps<{
   applySupported: boolean
   applyUnsupportedReason: string
   deployBusy: boolean
-  keepBackups?: boolean
   disabled?: boolean
   manageBackups?: boolean
 }>(), {
-  keepBackups: true,
   manageBackups: true,
 })
 
 const emit = defineEmits<{
   statusUpdated: [status: any]
-  backupChanged: [keepBackups: boolean]
 }>()
 
 const toast = useToastStore()
@@ -64,8 +60,8 @@ const requestConfig = { skipErrorToast: true, timeout: 90_000 }
 
 const selectedIds = ref<string[]>([])
 const actionBusy = ref(false)
-const backupBusy = ref(false)
 const actionError = ref('')
+const deleteError = ref('')
 
 const confirmRollbackOpen = ref(false)
 const rollbackTarget = ref<RollbackReleaseItem | null>(null)
@@ -74,34 +70,23 @@ const confirmDeleteOpen = ref(false)
 const deleteMode = ref<'single' | 'batch' | 'orphans'>('single')
 const deleteTargets = ref<RollbackReleaseItem[]>([])
 
-const isBusy = computed(() => Boolean(props.disabled || props.deployBusy || actionBusy.value || backupBusy.value))
-const backupEnabled = computed(() => props.keepBackups !== false)
-const showBackupSwitch = computed(() => props.manageBackups && props.mode !== 'docker' && props.mode !== 'binary')
+const isBusy = computed(() => Boolean(props.disabled || props.deployBusy || actionBusy.value))
 
-watch(() => props.releases, (list) => {
+const backups = computed(() => props.releases.filter(item => !item.isActive).slice(0, 3))
+const backupBytes = computed(() => backups.value.reduce((sum, item) => sum + item.sizeBytes, 0))
+
+watch(backups, (list) => {
   const allowedIds = new Set(list.filter(item => !item.isActive && item.canDelete).map(item => item.releaseId))
   selectedIds.value = selectedIds.value.filter(id => allowedIds.has(id))
 }, { deep: true })
 
+const selecting = ref(false)
+const canSelect = computed(() => backups.value.some(item => item.canDelete))
 const selectedSet = computed(() => new Set(selectedIds.value))
-/**
- * 列表至少露出三行，更高时随左侧面板一起拉伸，多出的版本在列表内滚动。
- * 超过三个时多露出半行，提示列表可以滚动。
- */
-const visibleRows = computed(() => props.releases.length > 3 ? 3.5 : Math.max(1, props.releases.length))
 const hasOrphans = computed(() => props.summary.orphanHostCount + props.summary.orphanWebCount > 0)
 
-const outdatedDeletableItems = computed(() =>
-  props.releases.filter(item => !item.isActive && item.canDelete && item.compat.outdated),
-)
-
-const allOutdatedSelected = computed(() => {
-  const outdated = outdatedDeletableItems.value
-  return outdated.length > 0 && outdated.every(item => selectedSet.value.has(item.releaseId))
-})
-
 const selectedItems = computed(() =>
-  props.releases.filter(item => selectedSet.value.has(item.releaseId)),
+  backups.value.filter(item => selectedSet.value.has(item.releaseId)),
 )
 
 const selectedBytes = computed(() =>
@@ -110,15 +95,13 @@ const selectedBytes = computed(() =>
 
 /** 只在有可执行的批量操作时显示，避免常驻一排禁用按钮。 */
 const showToolbar = computed(() =>
-  props.manageBackups && (selectedIds.value.length > 0 || outdatedDeletableItems.value.length > 0 || hasOrphans.value),
+  props.manageBackups && (selecting.value || canSelect.value),
 )
 
-function releaseStatus(item: RollbackReleaseItem): { label: string, tone: 'active' | 'warn' } | null {
-  if (item.isActive)
-    return { label: '当前运行', tone: 'active' }
+function releaseStatus(item: RollbackReleaseItem): { label: string, tone: 'warn' } | null {
   if (item.compat.compatible)
-    return null
-  return { label: item.compat.outdated ? '已过时' : '无法校验', tone: 'warn' }
+    return item.compat.outdated ? { label: '客户端版本不同', tone: 'warn' } : null
+  return { label: item.compat.outdated ? '不兼容' : '无法校验', tone: 'warn' }
 }
 
 function formatBytes(bytes: number): string {
@@ -149,20 +132,9 @@ function toggleItemSelected(releaseId: string, checked: boolean): void {
   selectedIds.value = [...next]
 }
 
-function toggleSelectOutdated(): void {
-  const outdated = outdatedDeletableItems.value
-  if (outdated.length === 0)
-    return
-  if (allOutdatedSelected.value) {
-    const outdatedSet = new Set(outdated.map(item => item.releaseId))
-    selectedIds.value = selectedIds.value.filter(id => !outdatedSet.has(id))
-  }
-  else {
-    const next = new Set(selectedIds.value)
-    for (const item of outdated)
-      next.add(item.releaseId)
-    selectedIds.value = [...next]
-  }
+function toggleSelecting(): void {
+  selecting.value = !selecting.value
+  if (!selecting.value) clearSelection()
 }
 
 function clearSelection(): void {
@@ -190,7 +162,7 @@ function requestRollback(item: RollbackReleaseItem): void {
 function requestDeleteSingle(item: RollbackReleaseItem): void {
   if (isBusy.value || !item.canDelete)
     return
-  actionError.value = ''
+  deleteError.value = ''
   deleteMode.value = 'single'
   deleteTargets.value = [item]
   confirmDeleteOpen.value = true
@@ -199,7 +171,7 @@ function requestDeleteSingle(item: RollbackReleaseItem): void {
 function requestBatchDelete(): void {
   if (isBusy.value || selectedItems.value.length === 0)
     return
-  actionError.value = ''
+  deleteError.value = ''
   deleteMode.value = 'batch'
   deleteTargets.value = [...selectedItems.value]
   confirmDeleteOpen.value = true
@@ -208,7 +180,7 @@ function requestBatchDelete(): void {
 function requestCleanOrphans(): void {
   if (isBusy.value || !hasOrphans.value)
     return
-  actionError.value = ''
+  deleteError.value = ''
   deleteMode.value = 'orphans'
   deleteTargets.value = []
   confirmDeleteOpen.value = true
@@ -274,7 +246,7 @@ async function confirmDelete(): Promise<void> {
   if (!props.manageBackups || isBusy.value)
     return
   actionBusy.value = true
-  actionError.value = ''
+  deleteError.value = ''
   try {
     const payload = deleteMode.value === 'orphans'
       ? { releaseIds: [], cleanOrphans: true }
@@ -293,156 +265,94 @@ async function confirmDelete(): Promise<void> {
     toast.success(`已清理备份文件，释放 ${formatBytes(freed)} 磁盘空间`)
   }
   catch (e) {
-    actionError.value = getApiErrorMessage(e, '删除历史版本失败')
-    confirmDeleteOpen.value = false
+    deleteError.value = getApiErrorMessage(e, '删除历史版本失败')
   }
   finally {
     actionBusy.value = false
   }
 }
 
-async function handleToggleBackup(nextValue: boolean | undefined): Promise<void> {
-  if (!props.manageBackups || nextValue === undefined || isBusy.value || nextValue === backupEnabled.value)
-    return
-  backupBusy.value = true
-  actionError.value = ''
-  try {
-    const { data } = await api.put('/api/system/update/backup-setting', { keepBackups: nextValue }, requestConfig)
-    if (!data?.ok)
-      throw new Error(getApiErrorMessage(data, '更新备份设置失败'))
-    const saved: boolean = data.data.keepBackups
-    emit('backupChanged', saved)
-    toast.success(saved ? '已开启备份，下次更新会保留上一版' : '已关闭备份，下次更新生效')
-  }
-  catch (e) {
-    actionError.value = getApiErrorMessage(e, '更新备份设置失败')
-  }
-  finally {
-    backupBusy.value = false
-  }
-}
-
 defineExpose({
-  backupEnabled,
-  backupBusy,
   selectedIds,
-  outdatedDeletableItems,
   toggleItemSelected,
-  toggleSelectOutdated,
   clearSelection,
-  handleToggleBackup,
   requestRollback,
   requestDeleteSingle,
   requestBatchDelete,
   requestCleanOrphans,
+  isBusy,
   confirmRollback,
   confirmDelete,
 })
 </script>
 
 <template>
-  <section class="rollback-panel" aria-labelledby="rollback-panel-title">
+  <section class="rollback-panel" aria-labelledby="rollback-panel-title"><div class="rollback-panel__content">
     <header class="rollback-panel__head">
       <div class="rollback-panel__heading">
         <h5 id="rollback-panel-title" class="rollback-panel__title">
-          历史版本与回滚
+          本地版本备份
         </h5>
-        <span v-if="summary.totalCount > 0" class="rollback-panel__summary">
-          {{ summary.totalCount }} 个 · {{ formatBytes(summary.totalSizeBytes) }}
+        <span v-if="backups.length > 0" class="rollback-panel__summary">
+          {{ backups.length }} 个 · {{ formatBytes(backupBytes) }}
         </span>
       </div>
 
-      <div v-if="showToolbar || showBackupSwitch" class="rollback-panel__actions">
-        <template v-if="showToolbar">
-          <template v-if="selectedIds.length > 0">
-            <span class="rollback-panel__selection" aria-live="polite">
-              已选 {{ selectedIds.length }} 项 · {{ formatBytes(selectedBytes) }}
-            </span>
-            <BaseButton variant="text" size="sm" :disabled="isBusy" @click="clearSelection">
-              取消选择
-            </BaseButton>
-            <BaseButton variant="secondary" size="sm" class="rollback-panel__danger" :disabled="isBusy" @click="requestBatchDelete">
-              批量删除
-            </BaseButton>
-          </template>
-          <template v-else>
-            <BaseButton
-              v-if="outdatedDeletableItems.length > 0"
-              variant="secondary"
-              size="sm"
-              :disabled="isBusy"
-              @click="toggleSelectOutdated"
-            >
-              选中过时版本 ({{ outdatedDeletableItems.length }})
-            </BaseButton>
-            <BaseButton v-if="hasOrphans" variant="secondary" size="sm" :disabled="isBusy" @click="requestCleanOrphans">
-              清理冗余 ({{ formatBytes(summary.orphanSizeBytes) }})
-            </BaseButton>
-          </template>
+      <div v-if="showToolbar" class="rollback-panel__actions">
+        <template v-if="selecting">
+          <span class="rollback-panel__selection" aria-live="polite">
+            已选 {{ selectedIds.length }} 项 · {{ formatBytes(selectedBytes) }}
+          </span>
+          <NButton size="medium" type="primary" secondary class="panel-multiselect-action toolbar-control" :disabled="isBusy || selectedIds.length === 0" @click="requestBatchDelete">
+            <span class="i-carbon-trash-can" aria-hidden="true" />
+            <span>清理</span>
+          </NButton>
         </template>
-
-        <div
-          v-if="showBackupSwitch"
-          class="rollback-panel__backup"
-          :class="{ 'rollback-panel__backup--divided': showToolbar }"
+        <NButton
+          v-if="canSelect || selecting"
+          class="panel-multiselect-toggle toolbar-control"
+          size="medium"
+          :type="selecting ? 'default' : 'primary'"
+          :secondary="!selecting"
+          :disabled="isBusy"
+          :aria-pressed="selecting"
+          :aria-label="selecting ? '取消多选' : '多选'"
+          @click="toggleSelecting"
         >
-          <BaseSwitch
-            :model-value="backupEnabled"
-            label="备份"
-            :disabled="isBusy"
-            @update:model-value="handleToggleBackup"
-          />
-        </div>
+          <span class="i-carbon-checkbox-checked" aria-hidden="true" />
+          <span class="panel-multiselect-toggle__label">{{ selecting ? '取消' : '多选' }}</span>
+        </NButton>
       </div>
     </header>
+    <hr class="m-0 border-0 border-t border-[var(--ui-border)]">
 
-    <p class="rollback-panel__desc">
-      <template v-if="!showBackupSwitch || backupEnabled">
-        QQ、微信客户端版本一致，且兼容当前游戏连接服务的历史版本可以回滚。
-      </template>
-      <template v-else>
-        从下次更新起只保留正在使用的版本。已有备份仍可回滚或手动删除。
-      </template>
-    </p>
-
-    <div v-if="mode === 'docker' || mode === 'binary'" class="rollback-empty">
-      {{ mode === 'docker' ? 'Docker 容器部署请通过镜像标签回退或清理宿主机旧镜像。' : '独立可执行文件模式不使用 releases 目录备份。' }}
-    </div>
-
-    <div v-else-if="releases.length === 0" class="rollback-empty">
-      {{ backupEnabled
-        ? '暂无历史版本备份，通过 start.sh 启动或执行在线更新后会在这里显示可回滚版本。'
-        : '暂无历史版本备份，当前已关闭备份，后续更新不会保留旧版备份。' }}
-    </div>
+    <div v-if="backups.length === 0" class="rollback-empty">无</div>
 
     <div
       v-else
       class="release-list"
       role="list"
       aria-label="历史版本"
-      :style="{ '--release-visible-rows': visibleRows }"
     >
       <div
-        v-for="item in releases"
+        v-for="item in backups"
         :key="item.releaseId"
         class="release-item"
         :class="{
-          'release-item--active': item.isActive,
           'release-item--selected': selectedSet.has(item.releaseId),
-          'release-item--outdated': !item.isActive && item.compat.outdated,
+          'release-item--outdated': item.compat.outdated,
         }"
         role="listitem"
       >
-        <div class="release-item__check">
-          <NCheckbox
-            v-if="manageBackups && !item.isActive"
-            :checked="selectedSet.has(item.releaseId)"
-            :disabled="isBusy || !item.canDelete"
-            :aria-label="`选择版本 ${item.shortCommit || item.releaseId}`"
-            @update:checked="toggleItemSelected(item.releaseId, $event)"
-          />
-          <span v-else-if="item.isActive" class="release-item__active-dot" title="当前运行中" />
-        </div>
+        <button
+          v-if="selecting && item.canDelete"
+          type="button"
+          class="release-item__select"
+          :disabled="isBusy"
+          :aria-label="`选择版本 ${item.shortCommit || item.releaseId}`"
+          :aria-pressed="selectedSet.has(item.releaseId)"
+          @click="toggleItemSelected(item.releaseId, !selectedSet.has(item.releaseId))"
+        />
 
         <div class="release-item__body">
           <div class="release-item__subject" :title="item.commitSubject || item.releaseId">
@@ -461,12 +371,12 @@ defineExpose({
               {{ releaseStatus(item)!.label }}
             </span>
           </div>
-          <div v-if="!item.isActive && item.compat.reasons.length" class="release-item__reason">
+          <div v-if="item.compat.reasons.length" class="release-item__reason">
             {{ item.compat.reasons.join(' · ') }}
           </div>
         </div>
 
-        <div v-if="!item.isActive" class="release-item__actions">
+        <div class="release-item__actions" :class="{ invisible: selecting }">
           <BaseButton
             variant="secondary"
             size="sm"
@@ -500,8 +410,9 @@ defineExpose({
       :show="confirmRollbackOpen"
       :loading="actionBusy"
       title="确认版本回滚"
+      compact
       :message="rollbackConfirmMessage"
-      confirm-text="开始回滚"
+      confirm-text="确认"
       type="primary"
       @close="!actionBusy && (confirmRollbackOpen = false)"
       @cancel="!actionBusy && (confirmRollbackOpen = false)"
@@ -518,11 +429,25 @@ defineExpose({
       @close="!actionBusy && (confirmDeleteOpen = false)"
       @cancel="!actionBusy && (confirmDeleteOpen = false)"
       @confirm="confirmDelete"
-    />
-  </section>
+    >
+      <p v-if="deleteError" role="alert" class="rollback-panel__error">
+        {{ deleteError }}
+      </p>
+    </ConfirmModal>
+  </div></section>
 </template>
 
 <style scoped>
+.rollback-panel__content {
+  display: grid;
+  gap: 12px;
+  margin-block: var(--ui-settings-space);
+}
+
+.rollback-panel__content > :is(header, .rollback-empty, .release-list, .rollback-panel__error) {
+  margin-inline: var(--ui-settings-space);
+}
+
 .rollback-panel {
   display: flex;
   min-width: 0;
@@ -575,32 +500,10 @@ defineExpose({
   gap: 8px;
 }
 
-.rollback-panel__backup {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-}
-
-.rollback-panel__backup--divided {
-  padding-left: 8px;
-  border-left: 1px solid var(--ui-border);
-}
-
 .rollback-panel__selection {
   color: var(--ui-muted);
   font-size: 12px;
   white-space: nowrap;
-}
-
-.rollback-panel__danger {
-  color: var(--ui-danger);
-}
-
-.rollback-panel__desc {
-  margin-top: -4px;
-  color: var(--ui-muted);
-  font-size: 12px;
-  line-height: 1.5;
 }
 
 .rollback-panel__error {
@@ -609,43 +512,20 @@ defineExpose({
 }
 
 .rollback-empty {
-  display: grid;
-  flex: 1 1 auto;
-  min-height: 96px;
-  place-items: center;
-  padding: 16px 14px;
-  border: 1px dashed var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-soft);
   color: var(--ui-muted);
   font-size: 12px;
-  line-height: 1.55;
-  text-align: center;
 }
 
-/*
- * 列表不参与撑高：size 包含让它的自身高度只取最少露出的行数，
- * 双栏时随左侧面板拉伸到同一底边，单栏时固定露出三行，其余在列表内滚动。
- */
 .release-list {
-  --release-row: 60px;
-  --release-gap: 8px;
   display: flex;
-  flex: 1 1 auto;
-  min-height: calc(
-    var(--release-row) * var(--release-visible-rows, 3) + var(--release-gap) * (var(--release-visible-rows, 3) - 1)
-  );
   flex-direction: column;
-  gap: var(--release-gap);
-  contain: size;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  gap: 12px;
 }
 
 .release-item {
   display: flex;
-  min-height: var(--release-row);
+  position: relative;
+  min-height: 60px;
   flex-shrink: 0;
   align-items: center;
   gap: 10px;
@@ -662,33 +542,26 @@ defineExpose({
   border-color: var(--ui-border-strong);
 }
 
-.release-item--active {
-  border-color: color-mix(in srgb, var(--ui-primary) 38%, var(--ui-border));
-  background: color-mix(in srgb, var(--ui-primary-soft) 60%, var(--ui-surface-soft));
-}
-
-.release-item--selected {
-  border-color: color-mix(in srgb, var(--ui-danger) 30%, var(--ui-border));
+.release-item--selected,
+.release-item--selected:hover {
+  border-color: var(--ui-primary);
 }
 
 .release-item--outdated .release-item__subject {
   color: var(--ui-muted);
 }
 
-.release-item__check {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
+.release-item__select {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  cursor: pointer;
 }
 
-.release-item__active-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--ui-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-primary) 18%, transparent);
+.release-item__select:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -3px;
 }
 
 .release-item__body {
@@ -732,11 +605,6 @@ defineExpose({
   font-size: 10px;
   font-weight: var(--fw-600);
   line-height: 16px;
-}
-
-.release-badge--active {
-  background: color-mix(in srgb, var(--ui-primary) 14%, transparent);
-  color: var(--ui-primary);
 }
 
 .release-badge--warn {

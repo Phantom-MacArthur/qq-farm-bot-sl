@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import { useAccountStore } from '@/stores/account'
 
 export const useBagStore = defineStore('bag', () => {
+  const accountStore = useAccountStore()
   const allItems = ref<any[]>([])
   const originalItems = ref<any[]>([])
   const systemItems = ref<any[]>([])
@@ -26,6 +27,8 @@ export const useBagStore = defineStore('bag', () => {
     systemItems.value = []
   }
 
+  watch(() => accountStore.currentAccountId, clearBag, { flush: 'sync' })
+
   const items = computed(() => allItems.value)
 
   const dashboardItems = computed(() => {
@@ -44,8 +47,7 @@ export const useBagStore = defineStore('bag', () => {
 
     const requestRevision = ++revision
     function isCurrent() {
-      const acc = useAccountStore()
-      const curId = String((acc.currentAccountId as { value?: string })?.value ?? acc.currentAccountId ?? '')
+      const curId = String((accountStore.currentAccountId as { value?: string })?.value ?? accountStore.currentAccountId ?? '')
       return requestRevision === revision && curId === requestedId
     }
     fetchError.value = ''

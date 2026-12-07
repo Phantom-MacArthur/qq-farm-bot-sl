@@ -93,11 +93,11 @@ onBeforeUnmount(() => {
             <span v-else class="text-xl text-amber-700 dark:text-amber-300 font-bold">{{ name.slice(0, 1) }}</span>
           </div>
           <div class="min-w-0 flex-1">
-            <h2 :id="`${modalId}-title`" class="truncate text-base text-[var(--ui-ink)] leading-5 font-bold">
+            <h2 :id="`${modalId}-title`" class="truncate text-base text-[var(--ui-ink)] leading-5 font-normal">
               {{ name }}
             </h2>
             <div class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs font-normal">
-              <span class="text-[var(--ui-primary)] font-bold">Lv.{{ level }}</span>
+              <span class="text-[var(--ui-primary)] font-bold">{{ isRanchCareer ? `(Lv.${level})` : `Lv.${level}` }}</span>
               <span class="text-blue-400 font-bold" :title="`经验: ${formatNumber(exp)}`">经验 {{ formatCompactAmount(exp) }}</span>
             </div>
             <p v-if="gid" class="mt-1.5 truncate text-xs text-[var(--ui-muted)] font-bold">
@@ -130,7 +130,7 @@ onBeforeUnmount(() => {
             <p class="text-sm text-[var(--ui-muted)]">
               {{ error }}
             </p>
-            <button class="rounded-lg bg-amber-500 px-4 py-2 text-sm text-white hover:bg-amber-600" @click="emit('refresh')">
+            <button class="rounded-lg bg-amber-500 px-3 py-2 text-sm text-white hover:bg-amber-600" @click="emit('refresh')">
               重新加载
             </button>
           </div>

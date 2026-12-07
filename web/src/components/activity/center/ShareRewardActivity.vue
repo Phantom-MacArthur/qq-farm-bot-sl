@@ -363,9 +363,9 @@ onUnmounted(() => sequence++)
 .share-content {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   margin: 0 auto;
-  padding: 16px 0 32px;
+  padding: 12px 0 32px;
   container: share-content / inline-size;
 }
 
@@ -491,7 +491,7 @@ onUnmounted(() => sequence++)
   display: grid;
   grid-template-columns: 80px minmax(0, 1fr) 80px;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   padding: 14px 24px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
@@ -616,7 +616,7 @@ onUnmounted(() => sequence++)
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px 24px;
+  padding: 12px 24px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface);

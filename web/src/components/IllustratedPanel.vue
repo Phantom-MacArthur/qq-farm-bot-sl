@@ -1,7 +1,7 @@
 <script setup lang="ts">
+import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
 import { NButton } from 'naive-ui/es/button'
 import { NCard } from 'naive-ui/es/card'
-import { NInputNumber } from 'naive-ui/es/input-number'
 import { NModal } from 'naive-ui/es/modal'
 import { NPopover } from 'naive-ui/es/popover'
 import { storeToRefs } from 'pinia'
@@ -41,9 +41,7 @@ const clearing = ref(false)
 const rewardList = ref<HTMLElement | null>(null)
 let claimRevision = 0
 const toast = useToastStore()
-const purchaseDialogOpen = ref(false)
 const selectedSeedItem = ref<any>(null)
-const purchaseCount = ref(1)
 const purchasingSeedId = ref<number | null>(null)
 const filter = ref('all')
 const group = ref('all')
@@ -131,17 +129,24 @@ const purchaseMax = computed(() => purchaseMaxCount({
   limitRemaining: selectedSeedItem.value?.shopSeed?.remainingPurchaseCount ?? null,
   costs: [{ count: selectedSeedItem.value?.shopSeed?.price ?? 0, balance: status.value?.status?.gold }],
 }))
-const purchaseValid = computed(() => isConnected.value && Number.isSafeInteger(purchaseCount.value) && purchaseCount.value >= 1 && purchaseCount.value <= purchaseMax.value)
-watch(items, (entries) => {
-  if (selectedSeedItem.value) {
-    selectedSeedItem.value = entries.find(item => item.seedId === selectedSeedItem.value.seedId) ?? null
-    if (!selectedSeedItem.value)
-      purchaseDialogOpen.value = false
+const seedPurchaseGoods = computed(() => {
+  const item = selectedSeedItem.value
+  const seed = item?.shopSeed
+  if (!seed)
+    return null
+  return {
+    id: seed.goodsId,
+    name: `${item.name}种子`,
+    isFree: false,
+    purchasable: canPurchaseSeed(item),
+    rewards: [{ id: item.seedId, name: `${item.name}种子`, image: seed.image || item.image || '', count: seed.itemCount || 1 }],
+    price: { id: 1001, name: '金币', image: '/game-config/resource-icons/gold.png', count: seed.price, balance: status.value?.status?.gold ?? null },
+    limit: seed.remainingPurchaseCount == null ? null : { remaining: seed.remainingPurchaseCount },
   }
 })
-watch(purchaseMax, (maximum) => {
-  if (purchaseCount.value > maximum)
-    purchaseCount.value = Math.max(1, maximum)
+watch(items, (entries) => {
+  if (selectedSeedItem.value)
+    selectedSeedItem.value = entries.find(item => item.seedId === selectedSeedItem.value.seedId) ?? null
 })
 function canPurchaseSeed(item: any) {
   const seed = item?.shopSeed
@@ -156,16 +161,14 @@ function openSeedPurchase(item: any) {
     selectedSeedItem.value = null
     return
   }
-  purchaseCount.value = 1
-  purchaseDialogOpen.value = true
 }
 
-async function purchaseSeed() {
+async function purchaseSeed(count: number) {
   const item = selectedSeedItem.value
   const seed = item?.shopSeed
-  if (!currentAccountId.value || !canPurchaseSeed(item) || !purchaseValid.value || purchasingSeedId.value !== null)
+  if (!currentAccountId.value || !canPurchaseSeed(item) || purchasingSeedId.value !== null
+    || !Number.isSafeInteger(count) || count < 1 || count > purchaseMax.value)
     return
-  const count = purchaseCount.value
   const accountId = String(currentAccountId.value)
   const revision = ++purchaseRevision
   purchasingSeedId.value = item.seedId
@@ -179,7 +182,6 @@ async function purchaseSeed() {
     if (!response.data?.ok)
       throw new Error(getApiErrorMessage(response.data, '种子购买失败'))
     toast.success(`种子购买成功：${item.name}`)
-    purchaseDialogOpen.value = false
     selectedSeedItem.value = null
     await refresh()
   }
@@ -284,7 +286,6 @@ watch([currentAccountId, isConnected], () => {
   claimRevision++
   claiming.value = false
   purchaseRevision++
-  purchaseDialogOpen.value = false
   selectedSeedItem.value = null
   purchasingSeedId.value = null
   detailsOpen.value = false
@@ -303,6 +304,7 @@ watch([currentAccountId, isConnected], () => {
         <template #overview>
           <BookOverview
             embedded
+            hide-title
             :title="bookName"
             :icon="isMutant ? 'i-carbon-gem' : 'i-carbon-sprout'"
             :badge-value="isOffline ? 0 : book?.level || 0"
@@ -386,37 +388,17 @@ watch([currentAccountId, isConnected], () => {
         </template>
       </BookToolbar>
 
-      <NModal v-if="!isOffline && book" v-model:show="purchaseDialogOpen" :mask-closable="purchasingSeedId === null" :close-on-esc="purchasingSeedId === null">
-        <NCard class="max-w-sm w-[calc(100vw-32px)]" :title="`购买${selectedSeedItem?.name || ''}种子`" :closable="purchasingSeedId === null" @close="purchaseDialogOpen = false">
-          <div class="seed-purchase">
-            <div class="seed-purchase__item">
-              <span class="seed-purchase__well"><img v-if="selectedSeedItem?.image" :src="selectedSeedItem.image" alt=""></span>
-              <div>
-                <strong>{{ selectedSeedItem?.name }}</strong>
-                <small>每批 {{ selectedSeedItem?.shopSeed?.itemCount || 1 }} 颗 · {{ (selectedSeedItem?.shopSeed?.price || 0).toLocaleString() }} 金币</small>
-              </div>
-            </div>
-            <label class="seed-purchase__row">
-              <span>购买批次</span>
-              <NInputNumber v-model:value="purchaseCount" :min="1" :max="purchaseMax || 1" :precision="0" class="w-36" :disabled="purchasingSeedId !== null || purchaseMax < 1" />
-            </label>
-            <div class="seed-purchase__row seed-purchase__total">
-              <span>合计</span>
-              <strong>{{ ((selectedSeedItem?.shopSeed?.price || 0) * (purchaseCount || 0)).toLocaleString() }} 金币</strong>
-            </div>
-          </div>
-          <template #footer>
-            <div class="flex justify-end gap-2">
-              <NButton secondary :disabled="purchasingSeedId !== null" @click="purchaseDialogOpen = false">
-                取消
-              </NButton>
-              <NButton type="primary" :loading="purchasingSeedId !== null" :disabled="!purchaseValid" @click="purchaseSeed">
-                确认购买
-              </NButton>
-            </div>
-          </template>
-        </NCard>
-      </NModal>
+      <PurchaseDialog
+        mall-typography
+        :open="!isOffline && !!seedPurchaseGoods"
+        :goods="seedPurchaseGoods"
+        :pending="purchasingSeedId !== null"
+        quantity-label="购买批次"
+        confirm-label="确认购买"
+        show-currency-name
+        @close="selectedSeedItem = null"
+        @confirm="purchaseSeed"
+      />
 
       <NModal v-if="!isOffline && book" v-model:show="detailsOpen" @after-enter="scrollToNextReward">
         <NCard :title="isMutant ? '超变图鉴属性加成' : '作物图鉴收藏奖励'" closable class="book-rewards-modal max-w-2xl w-[calc(100vw-24px)]" @close="detailsOpen = false">
@@ -469,11 +451,11 @@ watch([currentAccountId, isConnected], () => {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .book-page:not(:has(> .offline-state)) {
-  padding-bottom: 16px;
+  padding-bottom: 12px;
 }
 
 .book-loading {
@@ -504,68 +486,6 @@ watch([currentAccountId, isConnected], () => {
   font-size: var(--ui-content-item-font-height-tiny-12);
   line-height: 18px;
   cursor: default;
-}
-
-.seed-purchase {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.seed-purchase__item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.seed-purchase__item > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.seed-purchase__item strong {
-  font-size: var(--ui-font-size-medium-14);
-  font-weight: var(--fw-650);
-}
-
-.seed-purchase__item small {
-  color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
-}
-
-.seed-purchase__well {
-  display: grid;
-  width: 52px;
-  height: 52px;
-  flex: none;
-  place-items: center;
-  border-radius: 12px;
-}
-
-.seed-purchase__well img {
-  width: 72%;
-  height: 72%;
-  object-fit: contain;
-}
-
-.seed-purchase__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: var(--ui-font-size-small-13);
-}
-
-.seed-purchase__total {
-  padding-top: 12px;
-  border-top: 1px solid var(--ui-border);
-}
-
-.seed-purchase__total strong {
-  font-size: var(--ui-font-size-large-15);
-  font-variant-numeric: tabular-nums;
 }
 
 .book-rewards-modal {

@@ -4,7 +4,7 @@ import { normalizeYishuMinPrice, normalizeYishuSellAfterTime } from '../../confi
 import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, CaptureSettings, FertilizerLandType, FertilizerMode, FriendBlacklistProfile, GlobalConfig, IntervalConfig, LoginSettings, OfflineReminder, PlantingStrategy, QuietHoursConfig, RankedSeedFallbackStrategy } from '../../types/config';
 export {};
 
-const { DEFAULT_TIME_ZONE, normalizeTimeZone, resolveClientVersion } = require('../../config/config');
+const { DEFAULT_TIME_ZONE, normalizeTimeZone, resolveClientVersion, normalizeAutoCodeRefresh } = require('../../config/config');
 const { getDataFile, ensureDataDir } = require('../../config/runtime-paths');
 const { createConfigStorage } = require('./config-storage');
 const { storageError } = require('../../services/json-db');
@@ -111,6 +111,14 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         mystery_shop_arrival_notify: false,
         mystery_shop_purchase_notify: false,
         mall_coupon_gift_buy: false,
+        // 稀有商店：每天自动看一次广告换架，默认只花金币，钻石位需要单独开启。
+        rare_shop_auto_refresh: false,
+        rare_shop_allow_gold: true,
+        rare_shop_allow_diamond: false,
+        rare_shop_purchase_notify: false,
+        rare_shop_execute_time: '',
+        rare_shop_stagger_minutes: 0,
+        rare_shop_only_missing_illustrated: false,
         sell: true,
         fertilizer: 'none',
         fertilizer_multi_season: true,
@@ -118,8 +126,16 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         fertilizer_land_strategies: {},
         fertilizer_smart_seconds: 300,
         skip_own_weed_bug: true,
+        // 默认跟随一键务农清理别人放置的道具（点燃烟花还能拿经验）；
+        // 想留着自己点掉或录屏时再打开这个跳过开关。
+        skip_auto_social_cleanup: false,
         show_manual_fertilizer: true,
         ...ACTIVITY_AUTOMATION_DEFAULTS,
+        close_friend_auto_enabled: false,
+        close_friend_auto_interval_minutes: 30,
+        close_friend_auto_gids: [],
+        close_friend_auto_place_item: true,
+        close_friend_auto_claim_reward: true,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -399,6 +415,24 @@ function normalizeFertilizerMode(value: unknown, fallback: FertilizerMode): Fert
 }
 
 /**
+ * 自动化里的时间项 "HH:MM"（卖薯开始时间、稀有商店执行时段）。
+ * 空串 / 非法值一律当「不限时段」，避免把界面输错的东西变成「永远不做」；
+ * 历史存档中被 `!!value` 折成 false 的值也必须还原成空串，否则下拉框会显示 "false"。
+ */
+function normalizeAutomationTime(value: unknown): string {
+    const raw = String(value ?? '').trim();
+    if (!raw) return '';
+    const match = /^(\d{1,2})\s*[:：]\s*(\d{1,2})$/.exec(raw);
+    if (!match) return '';
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (!Number.isFinite(hour) || !Number.isFinite(minute)) return '';
+    const clampedHour = Math.max(0, Math.min(23, hour));
+    const clampedMinute = Math.max(0, Math.min(59, minute));
+    return `${String(clampedHour).padStart(2, '0')}:${String(clampedMinute).padStart(2, '0')}`;
+}
+
+/**
  * 单个 automation 键的归一。两处写入路径（`normalizeAccountConfig` 读账号存档、
  * `applyConfigSnapshot` 保存设置页）必须共用这一份，否则选法配置会被另一处 `!!v` 布尔化：
  * 2026-10-19 的 bug 就是雇佣班次/特长在保存时被折成 true，再读回来落回默认档。
@@ -436,6 +470,22 @@ function normalizeAutomationValue(key: string, value: unknown, current: any): an
     // "HH:MM" 是字符串项，不夹取就会被折成 true，卖薯闸门直接失效。
     if (key === 'yishu_sell_after_time') {
         return normalizeYishuSellAfterTime(value);
+    }
+    if (key === 'rare_shop_execute_time') {
+        return normalizeAutomationTime(value);
+    }
+    // 稀有商店错峰是数字项，0 不能折成 false；false 读回来会在输入框里显示异常。
+    if (key === 'rare_shop_stagger_minutes') {
+        return Math.max(0, Math.min(59, Math.floor(Number(value) || 0)));
+    }
+    // 密友自动化的间隔与多选 GID 同理：不显式归一会被下面的 `!!value` 折成 true。
+    if (key === 'close_friend_auto_interval_minutes') {
+        return Math.max(5, Math.min(1440, Number.parseInt(String(value), 10) || 30));
+    }
+    if (key === 'close_friend_auto_gids') {
+        return Array.isArray(value)
+            ? [...new Set(value.map(gid => String(gid).trim()).filter(gid => /^[1-9]\d*$/.test(gid)))]
+            : [];
     }
     if (key === 'yishu_sell_mode') {
         if (value === 'confirm') return 'scan';
@@ -684,6 +734,7 @@ function loadGlobalConfig(): void {
                 const maxRetries = Number(data.autoCodeRefresh.maxRetries);
                 globalConfig.autoCodeRefresh = {
                     enabled: data.autoCodeRefresh.enabled !== false,
+                    offlineDelaySeconds: normalizeAutoCodeRefresh(data.autoCodeRefresh).offlineDelaySeconds,
                     intervalMinutes: Math.max(1, Math.min(1440, Number.isFinite(intervalMinutes)
                         ? Math.round(intervalMinutes)
                         : DEFAULT_AUTO_CODE_REFRESH.intervalMinutes)),

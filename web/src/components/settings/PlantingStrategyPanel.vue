@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import BaseInput from '@/components/ui/BaseInput.vue'
 import { NCheckbox } from 'naive-ui/es/checkbox'
-import { NInputNumber } from 'naive-ui/es/input-number'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import api from '@/api'
@@ -303,13 +303,12 @@ watch([currentAccountId, currentAccountConnected], loadShopSeedIds)
       </h3>
       <div class="strategy-bar__actions">
         <span class="strategy-bar__level">参考等级:</span>
-        <NInputNumber
-          v-model:value="strategyLevel"
+        <BaseInput type="number"
+          :model-value="strategyLevel" @update:model-value="strategyLevel = Number($event) || 1"
           class="strategy-bar__level-input"
           :min="1"
           :max="200"
-          :show-button="false"
-          size="small"
+          aria-label="参考等级"
         />
         <span class="strategy-bar__exclude" :title="excludeUnsellableHint">
           <NCheckbox
@@ -385,7 +384,7 @@ watch([currentAccountId, currentAccountConnected], loadShopSeedIds)
   display: flex;
   overflow: hidden;
   flex-direction: column;
-  --inset-top: 16px; --inset-right: 16px; --inset-bottom: 16px; --inset-left: 16px;
+  --inset-top: var(--ui-main-card-inset); --inset-right: var(--ui-main-card-inset); --inset-bottom: var(--ui-main-card-inset); --inset-left: var(--ui-main-card-inset);
 }
 
 .strategy-bar {
@@ -395,7 +394,7 @@ watch([currentAccountId, currentAccountConnected], loadShopSeedIds)
   justify-content: space-between;
   gap: 8px 12px;
   min-height: var(--strategy-row-height);
-  margin: -16px -16px 0;
+  margin: calc(-1 * var(--ui-main-card-inset)) calc(-1 * var(--ui-main-card-inset)) 0;
   padding: var(--strategy-row-pad-y) var(--strategy-row-pad-x);
   border-bottom: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card) var(--ui-radius-card) 0 0;
@@ -445,7 +444,7 @@ watch([currentAccountId, currentAccountConnected], loadShopSeedIds)
 
 /* 列表向左、右、下出血到面板边缘，由 page-card-surface 的圆角裁切 */
 .strategy-list {
-  margin: 0 -16px -16px;
+  margin: 0 calc(-1 * var(--ui-main-card-inset)) calc(-1 * var(--ui-main-card-inset));
   padding: 0;
   list-style: none;
 }

@@ -111,13 +111,10 @@ watch([() => props.accountId, () => props.connected, () => props.kind, show], as
     <span class="settings-note">{{ strategyHelp }}</span>
   </NPopover>
   <NModal v-model:show="show" :auto-focus="false" :mask-closable="true" :close-on-esc="true">
-  <section class="settings-dialog settings-dialog--padded illustrated-target-dialog" role="dialog" aria-modal="true" aria-labelledby="illustrated-target-title">
+  <section class="settings-dialog illustrated-target-dialog" role="dialog" aria-modal="true" aria-labelledby="illustrated-target-title">
     <div class="illustrated-target-header">
       <h5 id="illustrated-target-title" class="settings-dialog__title min-w-0 truncate">普通图鉴补齐目标</h5>
-      <div class="flex gap-2">
-        <BaseSelect v-model="completionFilter" :options="completionOptions" class="w-24" aria-label="图鉴点亮状态" />
-        <BaseButton variant="secondary" size="sm" @click="show = false">关闭</BaseButton>
-      </div>
+      <BaseSelect v-model="completionFilter" :options="completionOptions" class="w-24" aria-label="图鉴点亮状态" />
     </div>
     <p v-if="!connected" class="settings-note">账号未在线，暂时无法读取图鉴。</p>
     <p v-else-if="loading" class="settings-note" role="status">正在读取图鉴与当前种养状态…</p>
@@ -126,7 +123,7 @@ watch([() => props.accountId, () => props.connected, () => props.kind, show], as
       <p class="illustrated-target-summary settings-note">待点亮 {{ missing.length }} 种 · 进行中 {{ activeCount }} 种 · 已点亮 {{ targets.length - missing.length }} 种</p>
       <div class="illustrated-target-grid">
         <article v-for="item in visible" :key="item.id" class="illustrated-target-card border-gray-200 dark:border-gray-700" :class="{ 'illustrated-target-card--locked': !item.unlocked }" :title="`${item.name}${item.unlocked ? ' · 已点亮' : ''}`">
-          <div class="whitespace-nowrap text-[11px] text-gray-500">{{ item.housing }} {{ item.level == null ? '等级未知' : `Lv.${item.level}` }}<span v-if="item.limited"> (限定)</span></div>
+          <div class="whitespace-nowrap text-[11px] text-gray-500">{{ item.housing }} {{ item.level == null ? '等级未知' : `(Lv.${item.level})` }}<span v-if="item.limited"> (限定)</span></div>
           <CommerceItemImage :src="item.image" :alt="item.name" size="sm" class="illustrated-target-image" />
           <div class="w-full truncate text-center text-[13px]" :title="item.name">{{ item.name }}</div>
         </article>
@@ -153,20 +150,29 @@ watch([() => props.accountId, () => props.connected, () => props.kind, show], as
 .illustrated-target-dialog {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
   width: 464px;
   height: 412px;
   max-width: calc(100vw - 24px);
   max-height: calc(100dvh - 48px);
-  overflow: auto;
+  overflow: hidden;
+}
+.illustrated-target-dialog > * {
+  inline-size: calc(100% - 2 * var(--ui-settings-space, 12px));
+}
+.illustrated-target-dialog > :first-child {
+  margin-block-start: var(--ui-settings-space, 12px);
 }
 .illustrated-target-grid {
   display: grid;
+  margin-block-end: var(--ui-settings-space, 12px);
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-auto-rows: 76px;
-  height: 322px;
-  flex-shrink: 0;
+  min-height: 0;
+  flex: 1 1 0;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   align-content: start;
   gap: 6px;
 }

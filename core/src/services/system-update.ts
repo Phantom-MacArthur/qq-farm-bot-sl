@@ -62,6 +62,7 @@ export interface SystemUpdateStatus {
     updateHint: string;
     hostMaintenance: string;
     upstream: string;
+    upstreamCommit: string;
     remote: string;
     remoteBranch: string;
     behindCount: number;
@@ -357,6 +358,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
             ]));
         }
 
+        const upstreamCommit = upstream ? (await execGit(repoRoot, ['rev-parse', '--short=7', '@{u}'])).trim() : '';
         let aheadCount = 0;
         let behindCount = 0;
         let incomingCommits: IncomingCommitInfo[] = [];
@@ -396,6 +398,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
             shortCommit,
             commitSubject,
             upstream,
+            upstreamCommit,
             remote,
             remoteBranch,
             aheadCount,
@@ -463,6 +466,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
                 updateHint: '',
                 hostMaintenance: '',
                 upstream: '',
+                upstreamCommit: '',
                 remote: '',
                 remoteBranch: '',
                 behindCount: 0,
@@ -547,6 +551,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
             updateHint,
             hostMaintenance,
             upstream: repo.upstream,
+            upstreamCommit: repo.upstreamCommit,
             remote: repo.remote,
             remoteBranch: repo.remoteBranch,
             behindCount: repo.behindCount,
@@ -568,7 +573,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
         };
     };
 
-    const runCheckUnlocked = async (): Promise<SystemUpdateStatus> => {
+    const runCheckUnlocked = async (completeHistory = false): Promise<SystemUpdateStatus> => {
         const envInfo = await detectEnv();
         if (!envInfo.gitSupported || !envInfo.repoRoot) {
             throw createUpdateError(envInfo.unsupportedReason || '当前运行方式不支持检查更新', 400, 'UNSUPPORTED_ENVIRONMENT');
@@ -578,7 +583,10 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
             throw createUpdateError('当前分支未关联远程跟踪分支，或处于游离 HEAD 状态', 400, 'NO_UPSTREAM');
         }
         try {
-            await execGit(envInfo.repoRoot, ['fetch', '--prune', repo.remote]);
+            const shallow = completeHistory
+                && (await execGit(envInfo.repoRoot, ['rev-parse', '--is-shallow-repository'])).trim() === 'true';
+            const args = shallow ? ['fetch', '--prune', '--unshallow'] : ['fetch', '--prune'];
+            await execGit(envInfo.repoRoot, [...args, '--', repo.remote]);
             lastCheckedAt = now();
             lastCheckError = '';
         } catch (err: any) {
@@ -733,7 +741,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
         };
     };
 
-    const checkForUpdates = () => withOpMutex(runCheckUnlocked);
+    const checkForUpdates = () => withOpMutex(() => runCheckUnlocked(true));
     const pullUpdates = () => withOpMutex(runPullUnlocked);
 
     const launchDetachedControlJob = async (params: {
@@ -958,8 +966,8 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
     });
 
     const setBackupEnabled = (enabled: unknown) => withOpMutex(async () => {
-        if (typeof enabled !== 'boolean') {
-            throw createUpdateError('keepBackups 参数必须是布尔值', 400, 'INVALID_BACKUP_SETTING');
+        if (enabled !== true) {
+            throw createUpdateError('历史版本备份已默认启用', 400, 'INVALID_BACKUP_SETTING');
         }
         const envInfo = await detectEnv();
         if (envInfo.mode === 'docker' || envInfo.mode === 'binary') {

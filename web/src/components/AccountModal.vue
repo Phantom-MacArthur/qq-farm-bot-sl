@@ -925,11 +925,11 @@ onBeforeUnmount(() => {
     >
       <div class="account-modal-content dialog-scroll overflow-y-auto">
         <!-- 错误信息 -->
-        <div v-if="errorMessage" class="mb-4 rounded-xl p-3 text-sm" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
+        <div v-if="errorMessage" class="mb-3 rounded-xl p-3 text-sm" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
           {{ errorMessage }}
         </div>
 
-        <NTabs v-if="loginSettingsLoaded" v-model:value="activeLoginTab" class="mb-4" type="line">
+        <NTabs v-if="loginSettingsLoaded" v-model:value="activeLoginTab" class="mb-3" type="line">
           <NTab name="code">
             输入 Code 登录
           </NTab>
@@ -944,7 +944,7 @@ onBeforeUnmount(() => {
           </NTab>
         </NTabs>
 
-        <div v-if="activeLoginTab === 'code'" class="space-y-4">
+        <div v-if="activeLoginTab === 'code'" class="space-y-3">
           <BaseInput
             v-if="!editData"
             v-model="form.name"
@@ -972,7 +972,7 @@ onBeforeUnmount(() => {
             </div>
           </NRadioGroup>
 
-          <div class="flex justify-end gap-2 pt-4">
+          <div class="flex justify-end gap-2 pt-3">
             <BaseButton variant="primary" :loading="loading" @click="submitManual">
               {{ editData ? '保存' : '添加' }}
             </BaseButton>
@@ -981,7 +981,7 @@ onBeforeUnmount(() => {
             </BaseButton>
           </div>
         </div>
-        <div v-else-if="activeLoginTab === 'wx_qr'" class="space-y-4" role="tabpanel" aria-label="微信扫码登录">
+        <div v-else-if="activeLoginTab === 'wx_qr'" class="space-y-3" role="tabpanel" aria-label="微信扫码登录">
           <BaseInput
             v-model="form.name"
             label="账号备注（可留空）"
@@ -1011,7 +1011,7 @@ onBeforeUnmount(() => {
             </BaseButton>
           </div>
         </div>
-        <div v-else-if="activeLoginTab === 'qq_qr'" class="space-y-4" role="tabpanel" aria-label="QQ扫码登录">
+        <div v-else-if="activeLoginTab === 'qq_qr'" class="space-y-3" role="tabpanel" aria-label="QQ扫码登录">
           <BaseInput
             v-model="form.name"
             label="账号备注（可留空）"
@@ -1041,7 +1041,7 @@ onBeforeUnmount(() => {
             </BaseButton>
           </div>
         </div>
-        <div v-else-if="activeLoginTab === 'capture'" class="space-y-4" role="tabpanel" aria-label="抓包登录">
+        <div v-else-if="activeLoginTab === 'capture'" class="space-y-3" role="tabpanel" aria-label="抓包登录">
           <BaseInput
             v-model="captureAccountName"
             label="账号备注（可选）"
@@ -1072,7 +1072,7 @@ onBeforeUnmount(() => {
             {{ captureError }}
           </div>
 
-          <div v-if="!captureFlow" class="flex flex-col items-center gap-3 py-4">
+          <div v-if="!captureFlow" class="flex flex-col items-center gap-3 py-3">
             <div class="h-16 w-16 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800">
               <span class="i-carbon-data-connected text-3xl" :style="{ color: 'var(--theme-primary)' }" />
             </div>
@@ -1179,7 +1179,7 @@ onBeforeUnmount(() => {
       closable
       @close="showCaptureHelp = false"
     >
-      <div class="space-y-4">
+      <div class="space-y-3">
         <div class="grid grid-cols-2 gap-2">
           <BaseButton :variant="captureHelpMode === 'first' ? 'primary' : 'outline'" size="sm" @click="captureHelpMode = 'first'">
             首次使用
@@ -1199,7 +1199,7 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-if="captureHelpMode === 'first'">
-          <div class="border-t pt-4 dark:border-gray-700">
+          <div class="border-t pt-3 dark:border-gray-700">
             <div class="mb-3 text-sm font-semibold" :style="{ color: 'var(--theme-text)' }">
               证书安装帮助
             </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import RewardHistory from '@/components/RewardHistory.vue'
 import DailyOverview from '@/components/DailyOverview.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -10,9 +10,10 @@ import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
 
+const { active = true } = defineProps<{ active?: boolean }>()
 const statusStore = useStatusStore()
 const accountStore = useAccountStore()
-const { dailyGifts, dailyGiftsLoading, dailyGiftsError, status, loading: statusLoading, realtimeConnected } = storeToRefs(statusStore)
+const { dailyGifts, dailyGiftsLoading, dailyGiftsError, status, loading: statusLoading, error: statusError } = storeToRefs(statusStore)
 const { currentAccountId, currentAccount } = storeToRefs(accountStore)
 
 const presence = useAccountPanelPresence()
@@ -39,8 +40,11 @@ const displayedGifts = computed(() => {
 })
 
 async function refresh() {
-  if (isConnected.value)
-    await statusStore.fetchDailyGifts(currentAccountId.value)
+  const id = currentAccountId.value
+  if (id && presence.value === 'unknown')
+    await statusStore.fetchStatus(id)
+  if (id === currentAccountId.value && isConnected.value)
+    await statusStore.fetchDailyGifts(id)
 }
 
 /** 只有用户点击刷新才让图标转圈；挂载和账号切换引起的自动加载不碰按钮，避免刷新图标闪烁。 */
@@ -59,18 +63,8 @@ async function refreshTasksOnDemand() {
   }
 }
 
-function loadStatusIfNeeded() {
-  const id = currentAccountId.value
-  if (id && !realtimeConnected.value)
-    void statusStore.fetchStatus(id)
-}
-
-onMounted(loadStatusIfNeeded)
-watch(currentAccountId, loadStatusIfNeeded)
-watch([currentAccountId, presence], ([id, next], [prevId]) => {
-  if (id !== prevId)
-    dailyGifts.value = null
-  if (next === 'online')
+watch([currentAccountId, presence, () => active], ([id, next, visible]) => {
+  if (visible && id && (next === 'online' || (next === 'unknown' && !statusLoading.value)))
     void refresh()
 }, { immediate: true })
 </script>
@@ -92,10 +86,11 @@ watch([currentAccountId, presence], ([id, next], [prevId]) => {
       <div class="panel-scroll-body panel-scroll-body--bleed">
         <EmptyState v-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
         <OfflineState v-else-if="isOffline" />
-        <div v-else-if="dailyGiftsLoading || statusLoading || presence === 'unknown'" class="flex justify-center py-12">
+        <OfflineState v-else-if="presence === 'unknown' && statusError && !statusLoading" :title="statusError" :retry="refresh" />
+        <div v-else-if="(dailyGiftsLoading && !displayedGifts) || presence === 'unknown'" class="flex justify-center py-12">
           <span class="i-carbon-circle-dash animate-spin text-4xl" />
         </div>
-        <OfflineState v-else-if="dailyGiftsError && !displayedGifts" :retry="refresh" />
+        <OfflineState v-else-if="dailyGiftsError && !displayedGifts" :title="dailyGiftsError" :retry="refresh" />
         <template v-else>
           <div v-if="dailyGiftsError" class="task-error flex shrink-0 items-center justify-between gap-3 text-sm" role="alert">
             <span>{{ dailyGiftsError }}</span>
@@ -113,12 +108,12 @@ watch([currentAccountId, presence], ([id, next], [prevId]) => {
 
 <style scoped>
 .task-panel-card {
-  --panel-pad: 16px;
-  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: 0px; --inset-left: var(--panel-pad);
+  --panel-pad: var(--ui-main-card-inset);
+  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: 0px; --inset-left: var(--ui-main-card-inset);
 }
 
 .task-error {
-  padding: 12px var(--panel-pad);
+  padding: 12px var(--panel-pad) 12px var(--ui-main-card-inset);
   border-bottom: 1px solid var(--ui-border);
 }
 

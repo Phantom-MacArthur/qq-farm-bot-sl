@@ -512,7 +512,7 @@ watch(tab, () => {
   min-width: 0;
   flex-direction: column;
   gap: 14px;
-  padding: 16px;
+  padding: var(--ui-main-card-inset);
 }
 
 .muge-error,
@@ -553,7 +553,7 @@ watch(tab, () => {
 }
 
 .muge-bar.muge-card {
-  padding: 16px 20px;
+  padding: var(--ui-main-card-inset) 20px;
 }
 
 .muge-bar__value {
@@ -936,7 +936,7 @@ details:not([open]) > .muge-section__head > i {
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .muge-result__body h3 {
@@ -1027,7 +1027,7 @@ details:not([open]) > .muge-section__head > i {
 
 @media (max-width: 640px) {
   .muge-bar.muge-card {
-    padding: 14px 16px;
+    padding: 14px var(--ui-main-card-inset);
   }
 
   .muge-bar__actions,

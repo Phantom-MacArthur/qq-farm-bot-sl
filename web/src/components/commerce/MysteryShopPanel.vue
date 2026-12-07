@@ -18,7 +18,7 @@ const commerceStore = useCommerceStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
-const { mystery, mysteryLoading, mysteryPurchasing, mysteryHistory, error, notice } = storeToRefs(commerceStore)
+const { mystery, mysteryLoading, mysteryPurchasing, mysteryHistory, mysteryHistoryLoaded, error, notice } = storeToRefs(commerceStore)
 const clock = ref(Date.now())
 const purchaseDialogOpen = ref(false)
 let timer: number | undefined
@@ -113,6 +113,7 @@ async function confirmPurchase() {
 
 watch(currentAccountId, () => {
   purchaseDialogOpen.value = false
+  mysteryHistoryLoaded.value = false
   mysteryHistory.value = []
   load()
 })
@@ -123,6 +124,7 @@ watch(isOffline, (offline) => {
 // 重新上线时按一次刷新键
 useReconnectRefresh(load, presence)
 onMounted(() => {
+  mysteryHistoryLoaded.value = false
   mysteryHistory.value = []
   load()
   timer = window.setInterval(() => clock.value = Date.now(), 1000)
@@ -158,10 +160,7 @@ onUnmounted(() => {
 
         <EmptyState v-if="!currentAccountId" title="请先选择账号" description="神秘商人按当前账号读取" icon="i-carbon-user-avatar" />
         <OfflineState v-else-if="isOffline" />
-        <div v-else-if="mysteryLoading && !mystery" class="shop-loading">
-          <span class="i-svg-spinners-90-ring-with-bg" />
-        </div>
-        <OfflineState v-else-if="error && !mystery" :retry="load" />
+        <OfflineState v-else-if="!mysteryLoading && error && !mystery" :retry="load" />
 
         <!-- 商人未在访时不再放空态占位，正文位置交给购买历史；未到访状态由标题栏文案说明。 -->
         <article v-else-if="mystery?.active && mystery.npc" class="merchant-card" aria-label="神秘商人商品">
@@ -201,7 +200,7 @@ onUnmounted(() => {
         </article>
 
         <!-- 购买历史：商人未在访时占正文位置，在访时接在货品卡下方；超出高度在列表内部滚动。 -->
-        <template v-if="currentAccountId && presence === 'online' && (mystery || mysteryHistory.length)">
+        <template v-if="currentAccountId && presence === 'online' && (mysteryHistoryLoaded || mysteryHistory.length)">
           <p v-if="!mysteryHistory.length" class="history-empty">
             暂无购买记录，手动和自动购买都会记录在这里。
           </p>
@@ -234,30 +233,22 @@ onUnmounted(() => {
       <Transition name="merchant-dialog">
         <div v-if="!isOffline && purchaseDialogOpen && mystery?.npc" class="purchase-overlay" role="presentation" @click.self="!mysteryPurchasing && (purchaseDialogOpen = false)">
           <section class="purchase-dialog mall-typography" role="dialog" aria-modal="true" aria-labelledby="mystery-purchase-title">
-            <button class="dialog-close" type="button" aria-label="关闭" :disabled="mysteryPurchasing" @click="purchaseDialogOpen = false">
-              <div class="i-carbon-close" />
-            </button>
-            <span class="dialog-kicker">神秘商人交易确认</span>
-            <h2 id="mystery-purchase-title">
-              确认购买这批商品？
-            </h2>
-            <div class="dialog-goods">
-              <CommerceItemImage :src="mystery.npc.reward.image" :alt="mystery.npc.reward.name" size="lg" />
-              <div><strong>{{ mystery.npc.reward.name }}</strong><span>获得 x{{ mystery.npc.reward.count }}</span></div>
+            <p id="mystery-purchase-title" class="dialog-intro">购买“{{ mystery.npc.reward.name }}”将获得以下物品</p>
+            <div class="dialog-goods" :title="mystery.npc.reward.name">
+              <CommerceItemImage :src="mystery.npc.reward.image" :alt="mystery.npc.reward.name" size="sm" />
+              <span>×{{ mystery.npc.reward.count }}</span>
             </div>
             <dl class="dialog-summary">
-              <div><dt>需支付</dt><dd>{{ mystery.npc.price.count.toLocaleString() }} {{ mystery.npc.price.name }}</dd></div>
-              <div><dt>支付后余额</dt><dd>{{ mystery.npc.price.balance === null ? '--' : Math.max(0, mystery.npc.price.balance - mystery.npc.price.count).toLocaleString() }}</dd></div>
+              <div><dt>总价</dt><dd>{{ mystery.npc.price.count.toLocaleString() }} {{ mystery.npc.price.name }}</dd></div>
+              <div><dt>购买后余额</dt><dd>{{ mystery.npc.price.balance === null ? '--' : Math.max(0, mystery.npc.price.balance - mystery.npc.price.count).toLocaleString() }}</dd></div>
             </dl>
             <div class="dialog-actions">
-              <button type="button" :disabled="mysteryPurchasing" @click="purchaseDialogOpen = false">
-                取消
-              </button>
               <button type="button" class="dialog-confirm" :disabled="mysteryPurchasing || !canPurchase" @click="confirmPurchase">
                 <div v-if="mysteryPurchasing" class="i-carbon-circle-dash animate-spin" />
                 <div v-else class="i-carbon-shopping-cart-plus" />
-                {{ mysteryPurchasing ? '购买中' : '确认购买' }}
+                {{ mysteryPurchasing ? '购买中' : '购买' }}
               </button>
+              <button type="button" :disabled="mysteryPurchasing" @click="purchaseDialogOpen = false">取消</button>
             </div>
           </section>
         </div>
@@ -277,15 +268,8 @@ onUnmounted(() => {
 }
 
 .mystery-card {
-  gap: 14px;
-}
-
-.mystery-card:has(.history-list) {
-  --inset-bottom: 0px;
-}
-
-.mystery-card:has(.history-list:first-child) {
   gap: 0;
+  --inset-bottom: 0px;
 }
 
 .mystery-shopbar {
@@ -298,28 +282,12 @@ onUnmounted(() => {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-height: 0;
 }
 
 .mystery-body > :not(.history-list) {
-  margin-inline: var(--panel-pad, 16px);
-}
-
-.mystery-body:has(.history-list) {
-  gap: 0;
-}
-
-.mystery-body:has(.history-list) > :not(.history-list) + :not(.history-list) {
-  margin-block-start: 14px;
-}
-
-.shop-loading {
-  display: grid;
-  min-height: 240px;
-  place-items: center;
-  color: var(--ui-primary);
-  font-size: var(--ui-font-size-large-15);
+  margin-inline: var(--ui-main-card-inset) var(--panel-pad, var(--ui-main-card-inset));
 }
 
 .shop-message {
@@ -710,4 +678,13 @@ onUnmounted(() => {
 .merchant-dialog-leave-to .purchase-dialog {
   transform: translateY(8px) scale(0.98);
 }
+</style>
+
+<style scoped>
+.purchase-dialog { width: 300px; max-width: 100%; padding: 0; }
+.dialog-intro { margin: 12px; text-align: center; font-weight: 400; }
+.dialog-goods { margin: 12px; padding: 0; background: transparent; justify-content: center; }
+.dialog-summary { margin: 0; padding: 0; border-top: 1px solid var(--ui-border); }
+.dialog-summary > div { margin: 12px; }
+.dialog-actions { margin: 12px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; }
 </style>

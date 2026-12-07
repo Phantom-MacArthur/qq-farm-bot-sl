@@ -47,6 +47,36 @@ export interface MallCatalogDto {
   goods: MallGoodsDto[]
 }
 
+export interface RareShopSlotDto {
+  index: number
+  /** 每次购买固定 1 颗种子（reward.count 恒为 1） */
+  reward: CommerceItemDto
+  /** price.count 是单颗单价 */
+  price: CommerceItemDto & { balance: number | null }
+  /** 这一格剩余可买颗数（官方字段 item_count，买完为 0） */
+  remaining: number
+  /** 这一格限购总颗数（官方字段 bought_count） */
+  totalLimit: number
+  /** 已买颗数 = totalLimit - remaining */
+  boughtCount: number
+  discountText: string
+  isDiscounted: boolean
+  status: 'available' | 'insufficient' | 'soldout' | 'unavailable'
+  available: boolean
+  affordable: boolean | null
+}
+
+export interface RareShopDto {
+  shopId: number
+  serverTime: number
+  nextRefreshTime: number
+  adUnitId: number
+  adRemaining: number
+  currencies: Array<CommerceItemDto & { balanceKnown: boolean }>
+  refreshOptions: Array<{ id: number, count: number, costId: number, costCount: number }>
+  goods: RareShopSlotDto[]
+}
+
 export interface MysteryShopDto {
   active: boolean
   serverTime: number
@@ -84,9 +114,14 @@ export interface MysteryShopHistoryRecord {
 export const useCommerceStore = defineStore('commerce', () => {
   const mall = ref<MallCatalogDto | null>(null)
   const mystery = ref<MysteryShopDto | null>(null)
+  const mysteryHistoryLoaded = ref(false)
   const mysteryHistory = ref<MysteryShopHistoryRecord[]>([])
+  const rare = ref<RareShopDto | null>(null)
   const mallLoading = ref(false)
   const mysteryLoading = ref(false)
+  const rareLoading = ref(false)
+  const rareRefreshing = ref(false)
+  const rarePurchasingIndex = ref<number | null>(null)
   const mysteryPurchasing = ref(false)
   const purchasingGoodsId = ref<number | null>(null)
   const error = ref('')
@@ -94,6 +129,7 @@ export const useCommerceStore = defineStore('commerce', () => {
   let requestVersion = 0
   let mallAccountId = ''
   let mysteryAccountId = ''
+  let rareAccountId = ''
 
   function isCurrent(version: number, accountId: string) {
     return version === requestVersion && String(localStorage.getItem('current_account_id') || '') === accountId
@@ -108,11 +144,17 @@ export const useCommerceStore = defineStore('commerce', () => {
     requestVersion++
     mall.value = null
     mystery.value = null
+    mysteryHistoryLoaded.value = false
     mysteryHistory.value = []
+    rare.value = null
     mallAccountId = ''
     mysteryAccountId = ''
+    rareAccountId = ''
     mallLoading.value = false
     mysteryLoading.value = false
+    rareLoading.value = false
+    rareRefreshing.value = false
+    rarePurchasingIndex.value = null
     purchasingGoodsId.value = null
     mysteryPurchasing.value = false
     clearMessages()
@@ -270,6 +312,7 @@ export const useCommerceStore = defineStore('commerce', () => {
 
   async function fetchMysteryHistory(accountId: string) {
     const id = String(accountId || '').trim()
+    mysteryHistoryLoaded.value = false
     if (!id) {
       mysteryHistory.value = []
       return
@@ -282,7 +325,9 @@ export const useCommerceStore = defineStore('commerce', () => {
       // 切账号后到达的旧响应要丢掉，不能把上一个账号的购买记录写进当前账号。
       if (String(localStorage.getItem('current_account_id') || '') !== id)
         return
-      mysteryHistory.value = response.data?.ok && Array.isArray(response.data.data) ? response.data.data : []
+      const history = response.data?.ok ? response.data.data : null
+      mysteryHistoryLoaded.value = Array.isArray(history)
+      mysteryHistory.value = Array.isArray(history) ? history : []
     }
     catch {
       if (String(localStorage.getItem('current_account_id') || '') === id)
@@ -329,12 +374,128 @@ export const useCommerceStore = defineStore('commerce', () => {
     }
   }
 
+  async function fetchRare(accountId: string) {
+    const id = String(accountId || '').trim()
+    if (!id) {
+      reset()
+      return
+    }
+    const version = ++requestVersion
+    if (rareAccountId !== id)
+      rare.value = null
+    rareAccountId = id
+    rareLoading.value = true
+    mallLoading.value = false
+    mysteryLoading.value = false
+    clearMessages()
+    try {
+      const response = await api.get('/api/rare-shop', {
+        headers: { 'x-account-id': id },
+        skipErrorToast: true,
+      } as any)
+      if (!isCurrent(version, id))
+        return
+      if (!response.data?.ok)
+        throw new Error(getApiErrorMessage(response.data, '稀有商店加载失败'))
+      rare.value = response.data.data
+    }
+    catch (cause: any) {
+      if (!isCurrent(version, id))
+        return
+      error.value = getApiErrorMessage(cause, '稀有商店加载失败')
+    }
+    finally {
+      if (isCurrent(version, id))
+        rareLoading.value = false
+    }
+  }
+
+  async function refreshRare(accountId: string) {
+    const id = String(accountId || '').trim()
+    if (!id || rareRefreshing.value)
+      return false
+    const version = ++requestVersion
+    rareRefreshing.value = true
+    rareAccountId = id
+    clearMessages()
+    try {
+      const response = await api.post('/api/rare-shop/refresh', {}, {
+        headers: { 'x-account-id': id },
+        // 服务端会轮询 10 秒等换架 + 多次 RefreshShopInfo，默认 10 秒必然先超时，
+        // 用户只能看到 "timeout of 10000ms exceeded"，真实结论被吞掉。
+        timeout: 30000,
+        skipErrorToast: true,
+      } as any)
+      if (!isCurrent(version, id))
+        return false
+      if (!response.data?.ok)
+        throw new Error(getApiErrorMessage(response.data, '广告刷新失败'))
+      rare.value = response.data.data
+      notice.value = '已看完广告，稀有货架已刷新'
+      return true
+    }
+    catch (cause: any) {
+      if (isCurrent(version, id))
+        error.value = getApiErrorMessage(cause, '广告刷新失败')
+      return false
+    }
+    finally {
+      rareRefreshing.value = false
+    }
+  }
+
+  async function purchaseRare(accountId: string, slot: RareShopSlotDto, count: number) {
+    const id = String(accountId || '').trim()
+    if (!id || rarePurchasingIndex.value !== null)
+      return false
+    rarePurchasingIndex.value = slot.index
+    clearMessages()
+    try {
+      const response = await api.post('/api/rare-shop/purchase', {
+        index: slot.index,
+        count,
+        expected: { itemId: slot.reward.id, priceId: slot.price.id, price: slot.price.count },
+      }, {
+        headers: { 'x-account-id': id },
+        skipErrorToast: true,
+      } as any)
+      if (String(localStorage.getItem('current_account_id') || '') !== id)
+        return false
+      if (!response.data?.ok)
+        throw new Error(getApiErrorMessage(response.data, '购买失败'))
+      const data = response.data.data
+      const catalog = data.catalog as RareShopDto | null
+      if (catalog)
+        rare.value = catalog
+      else
+        await fetchRare(id)
+      const reward = data.purchase?.reward as CommerceItemDto | undefined
+      notice.value = reward
+        ? `购买成功：${reward.name} x${reward.count}`
+        : '购买成功'
+      return true
+    }
+    catch (cause: any) {
+      if (String(localStorage.getItem('current_account_id') || '') === id)
+        error.value = getApiErrorMessage(cause, '购买失败')
+      return false
+    }
+    finally {
+      rarePurchasingIndex.value = null
+    }
+  }
+
   return {
     mall,
     mystery,
     mysteryHistory,
+    mysteryHistoryLoaded,
+    rare,
     mallLoading,
     mysteryLoading,
+    rareLoading,
+    rareRefreshing,
+    rarePurchasingIndex,
     mysteryPurchasing,
     purchasingGoodsId,
     error,
@@ -346,5 +507,8 @@ export const useCommerceStore = defineStore('commerce', () => {
     fetchMystery,
     fetchMysteryHistory,
     purchaseMystery,
+    fetchRare,
+    refreshRare,
+    purchaseRare,
   }
 })

@@ -135,8 +135,8 @@ defineExpose({ open })
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5-7 7 7 7M3 12h18" /></svg>
         </button>
         <h2>{{ titles[view] }}</h2>
-        <button type="button" class="escort-icon-button" aria-label="关闭宝藏护送" @click="dialog?.close()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6" /></svg>
+        <button type="button" class="ui-close-button escort-icon-button" aria-label="关闭宝藏护送" @click="dialog?.close()">
+          <span class="i-carbon-close" aria-hidden="true" />
         </button>
       </header>
 
@@ -478,7 +478,7 @@ defineExpose({ open })
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px 18px 20px;
+  padding: 12px 18px 20px;
 }
 
 .escort-feedback {
@@ -825,7 +825,7 @@ defineExpose({ open })
   justify-content: center;
   gap: 6px;
   min-height: var(--ui-content-item-control-height-30);
-  padding: 0 16px;
+  padding: 0 12px;
   border: 1px solid var(--pet-line);
   border-radius: 10px;
   background: #fff;

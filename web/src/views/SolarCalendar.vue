@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import springIcon from '@/assets/season-tabs/spring.svg?raw'
+import summerIcon from '@/assets/season-tabs/summer.svg?raw'
+import autumnIcon from '@/assets/season-tabs/autumn.svg?raw'
+import winterIcon from '@/assets/season-tabs/winter.svg?raw'
 import { useIntervalFn } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { NCard } from 'naive-ui/es/card'
@@ -91,6 +95,21 @@ function phase(event: any) {
     return 'expired'
   return now.value < event.startTime ? 'upcoming' : 'open'
 }
+const seasonMarks = computed(() => {
+  const currentSeason = season.value
+  if (!currentSeason)
+    return []
+  const eventsById = new Map(events.value.map(event => [event.id, event]))
+  return Array.from({ length: currentSeason.totalCount }, (_, index) => {
+    const event = eventsById.get(currentSeason.eventIds[index])
+    const state = event ? phase(event) : 'unknown'
+    const text = state === 'done' ? '已领取' : state === 'upcoming' ? '未开始' : state === 'unknown' ? '状态未知' : '未领取'
+    return {
+      status: state === 'done' ? 'claimed' : state === 'open' || state === 'expired' ? 'unclaimed' : 'empty',
+      label: event ? `${event.name} · ${text}` : text,
+    }
+  })
+})
 function phaseText(event: any) {
   const current = phase(event)
   if (current === 'done')
@@ -223,7 +242,15 @@ onUnmounted(() => sequence++)
   <div class="solar">
     <PageTabs v-model:value="seasonId" class="solar-tabs">
       <NTab v-for="entry in seasonTabs" :key="entry.id" :name="entry.id" :disabled="busy">
-        {{ entry.name }}
+        <span class="inline-flex items-center gap-2">
+          <span
+            v-if="[springIcon, summerIcon, autumnIcon, winterIcon][entry.id - 1]"
+            class="season-tab-icon"
+            v-html="[springIcon, summerIcon, autumnIcon, winterIcon][entry.id - 1]"
+            aria-hidden="true"
+          />
+          {{ entry.name }}
+        </span>
       </NTab>
     </PageTabs>
 
@@ -246,14 +273,22 @@ onUnmounted(() => sequence++)
     <section v-if="currentAccountId && (showOffline || calendarData)" class="solar-panel page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
       <header v-if="showOffline || season" class="panel-titlebar panel-titlebar--flush margin-shell" aria-label="季度进度"><span class="margin-content">
         <div v-if="showOffline" class="season-bar__progress">
-          <strong>{{ seasonTabs.find(entry => entry.id === seasonId)?.name }}已点亮</strong>
+          <span>{{ seasonTabs.find(entry => entry.id === seasonId)?.name }}已点亮</span>
         </div>
         <div v-else-if="season" class="season-bar__progress">
-          <strong>{{ season.name }}已点亮</strong>
-          <span class="season-dots" aria-hidden="true">
-            <i v-for="index in season.totalCount" :key="index" :class="{ lit: index <= season.litCount }" />
+          <span>{{ season.name }}已点亮</span>
+          <span class="season-marks" role="group" aria-label="各节令领取状态">
+            <span
+              v-for="(mark, index) in seasonMarks"
+              :key="index"
+              class="season-mark"
+              :class="`season-mark--${mark.status}`"
+              role="img"
+              :aria-label="mark.label"
+              :title="mark.label"
+            />
           </span>
-          <b>{{ season.litCount }}/{{ season.totalCount }}</b>
+          <span class="season-bar__count">{{ season.litCount }}/{{ season.totalCount }}</span>
         </div>
         <RefreshButton
           class="solar-refresh"
@@ -409,26 +444,31 @@ onUnmounted(() => sequence++)
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: var(--ui-font-size-medium-14);
+  font-size: var(--ui-font-size-small-13);
+  font-weight: var(--fw-400);
 }
-.season-bar__progress b {
+.season-bar__count {
   color: var(--ui-primary);
   font-variant-numeric: tabular-nums;
 }
-.season-dots {
+.season-marks {
   display: flex;
   gap: 6px;
 }
-.season-dots i {
-  width: 12px;
-  height: 12px;
-  border: 1.5px solid var(--ui-border-strong);
+.season-mark {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  border: 1px solid var(--ui-border-strong);
   border-radius: 50%;
-  background: transparent;
 }
-.season-dots i.lit {
-  border-color: var(--seal);
-  background: var(--seal);
+.season-mark--claimed {
+  border-color: var(--ui-primary-fill);
+  background: var(--ui-primary-fill);
+}
+.season-mark--unclaimed {
+  border-color: var(--ui-danger-fill);
+  background: var(--ui-danger-fill);
 }
 .season-reward {
   display: flex;
@@ -691,7 +731,7 @@ onUnmounted(() => sequence++)
 .answer-options {
   display: grid;
   gap: 10px;
-  margin-top: 16px;
+  margin-top: 12px;
 }
 .answer-options label {
   display: flex;
@@ -782,5 +822,17 @@ onUnmounted(() => sequence++)
 }
 .dark .term--expired .date-leaf__day {
   color: var(--ui-subtle);
+}
+</style>
+<style scoped>
+.season-tab-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: inline-flex;
+}
+.season-tab-icon :deep(svg) {
+  width: 100%;
+  height: 100%;
 }
 </style>
