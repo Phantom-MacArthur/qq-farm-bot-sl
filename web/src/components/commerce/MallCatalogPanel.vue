@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { formatCompactAmount } from '@/utils/format-number'
 import type { MallGoodsDto } from '@/stores/commerce'
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
@@ -33,8 +34,6 @@ const { mall, mallLoading, purchasingGoodsId, error, notice } = storeToRefs(comm
 const selected = ref<MallGoodsDto | null>(null)
 const filter = ref<FilterKey>(route.query.category === 'pet-diary' ? 'activity' : 'all')
 const query = ref('')
-const clock = ref(Date.now())
-let timer: number | undefined
 
 const ACTIVITY_ITEM_IDS = new Set([1028, 1029, 1030, 80101, 80102, 80103, 90031, 90032, 90033, 90034, 90041, 29004, 29005, 101305, 101613, 101618, 101619, 6001, 6002, 26030, 90042])
 
@@ -77,17 +76,6 @@ const filteredGoods = computed(() => {
   }).map(goods => ({ ...goods, action: getMallPurchaseAction(goods, slotType === 4 ? mall.value?.membership : null) }))
 })
 
-function formatDuration(seconds: number) {
-  const days = Math.floor(seconds / 86400)
-  const hours = Math.floor((seconds % 86400) / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  if (days > 0)
-    return `${days}天${hours}小时`
-  if (hours > 0)
-    return `${hours}小时${minutes}分`
-  return `${Math.max(1, minutes)}分钟`
-}
-
 const currencies = computed(() => (mall.value?.currencies || []).map(currency => ({
   id: currency.id,
   name: currency.name,
@@ -102,19 +90,6 @@ function rewardSummary(goods: MallGoodsDto) {
 
 function limitLabel(goods: MallGoodsDto) {
   return propsShop ? '限购' : getMallLimitLabel(goods.limit?.type)
-}
-
-// 只有一种奖励且与商品同名时，名称已经说明内容，只补数量。
-function isSingleReward(goods: MallGoodsDto) {
-  return goods.rewards.length === 1
-}
-
-function discountRemaining(goods: MallGoodsDto) {
-  if (!goods.discountEndTime)
-    return ''
-  const end = goods.discountEndTime > 1e12 ? goods.discountEndTime : goods.discountEndTime * 1000
-  const seconds = Math.floor((end - clock.value) / 1000)
-  return seconds > 0 ? `剩 ${formatDuration(seconds)}` : ''
 }
 
 function load() {
@@ -134,7 +109,7 @@ async function purchase(count: number) {
   const goods = selected.value
   const succeeded = await commerceStore.purchaseMall(String(currentAccountId.value || ''), goods, count)
   if (succeeded) {
-    toast.success(`购买成功：${goods.name} x${count}`)
+    toast.success(`购买成功：${goods.name} ×${count}`)
     selected.value = null
   }
   else if (!isOffline.value && selected.value === goods) {
@@ -161,20 +136,13 @@ watch(mall, () => {
   if (selected.value)
     selected.value = mall.value?.goods.find(goods => goods.id === selected.value?.id) || null
 })
-onMounted(() => {
-  load()
-  timer = window.setInterval(() => clock.value = Date.now(), 1000)
-})
-onUnmounted(() => {
-  if (timer)
-    window.clearInterval(timer)
-})
+onMounted(load)
 </script>
 
 <template>
   <div class="mall-catalog panel-fill">
-    <section class="mall-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
-      <div class="mall-head panel-titlebar shrink-0 margin-shell"><span class="margin-content">
+    <section class="mall-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content !m-0">
+      <div class="mall-head panel-titlebar panel-titlebar--flush shrink-0 margin-shell"><span class="margin-content">
         <CommerceShopBar
           class="mall-shopbar"
           :currencies="currencies"
@@ -199,7 +167,7 @@ onUnmounted(() => {
         <div v-if="!isOffline && ((error && mall) || notice)" class="shop-message" :class="{ 'is-success': !!notice && !error }" role="status">
           <span>{{ error || notice }}</span>
           <RefreshButton v-if="error" label="重新读取" size="small" @click="load" />
-          <button type="button" title="关闭消息" aria-label="关闭消息" @click="commerceStore.clearMessages">
+          <button class="ui-close-button" type="button" title="关闭消息" aria-label="关闭消息" @click="commerceStore.clearMessages">
             <span class="i-carbon-close" />
           </button>
         </div>
@@ -219,55 +187,28 @@ onUnmounted(() => {
             class="goods-card"
             :class="{ 'is-unavailable': !goods.action.enabled }"
           >
-            <div class="goods-card__visual">
-              <CommerceItemImage :src="goods.rewards[0]?.image" :alt="goods.rewards[0]?.name || goods.name" size="md" />
+            <h3 class="goods-card__name" :title="goods.name">{{ goods.name }}</h3>
+            <div class="goods-card__rewards" :aria-label="rewardSummary(goods)">
+              <span v-for="reward in goods.rewards" :key="reward.id" class="reward-chip" :title="reward.name">
+                <CommerceItemImage :src="reward.image" :alt="reward.name" size="md" />
+                <b>×{{ reward.count.toLocaleString() }}</b>
+              </span>
             </div>
-
-            <div class="goods-card__main">
-              <div class="goods-card__title">
-                <h3 class="goods-card__name" :title="`${goods.name} #${goods.id}`">
-                  {{ goods.name }}
-                </h3>
-                <span v-if="!goods.isFree && goods.discountText" class="goods-tag">{{ goods.discountText }}</span>
-              </div>
-              <div v-if="isSingleReward(goods)" class="goods-card__single">
-                {{ goods.rewards[0]?.name }} <b>×{{ goods.rewards[0]?.count.toLocaleString() }}</b>
-              </div>
-              <div v-else class="goods-card__rewards" :title="rewardSummary(goods)" :aria-label="`礼包内容：${rewardSummary(goods).replace(/\n/g, '，')}`">
-                <span class="reward-total">{{ goods.rewards.length }}件</span>
-                <span class="goods-card__reward-track">
-                  <span v-for="reward in goods.rewards" :key="reward.id" class="reward-chip">
-                    <CommerceItemImage :src="reward.image" :alt="reward.name" size="sm" />
-                    <b>×{{ reward.count.toLocaleString() }}</b>
-                  </span>
-                </span>
-              </div>
-              <div v-if="goods.limit || discountRemaining(goods)" class="goods-card__meta">
-                <span v-if="goods.limit">{{ limitLabel(goods) }} {{ goods.limit.bought }}/{{ goods.limit.max }}</span>
-                <span v-if="discountRemaining(goods)" class="is-warn">{{ discountRemaining(goods) }}</span>
-              </div>
+            <div class="goods-card__meta">
+              <span v-if="goods.limit">{{ limitLabel(goods) }} {{ goods.limit.bought }}/{{ goods.limit.max }}</span>
             </div>
-
-            <div class="goods-card__buy">
-              <div class="goods-price">
-                <strong v-if="goods.isFree" class="goods-price__free">免费</strong>
-                <template v-else>
-                  <CommerceItemImage :src="goods.price.image" :alt="goods.price.name" size="sm" />
-                  <strong :title="goods.price.name">{{ goods.price.count.toLocaleString() }}</strong>
-                  <del v-if="goods.originalPrice">{{ goods.originalPrice.toLocaleString() }}</del>
-                </template>
-              </div>
-              <NButton
-                size="small"
-                :type="goods.action.enabled ? 'primary' : 'default'"
-                :secondary="!goods.action.enabled"
-                :title="goods.action.reason"
-                :disabled="!goods.action.enabled || purchasingGoodsId !== null"
-                @click="choose(goods)"
-              >
-                {{ goods.action.label }}
-              </NButton>
-            </div>
+            <NButton
+              type="primary" class="goods-card__purchase"
+              :disabled="!goods.action.enabled || purchasingGoodsId !== null"
+              :title="goods.action.reason || goods.action.label"
+              @click="choose(goods)"
+            >
+              <template v-if="!goods.isFree">
+                <CommerceItemImage :src="goods.price.image" :alt="goods.price.name" size="sm" />
+                <span>{{ formatCompactAmount(Number(goods.price.count)) }}</span>
+              </template>
+              <template v-else>{{ goods.action.label }}</template>
+            </NButton>
           </article>
         </section>
       </div>
@@ -296,7 +237,7 @@ onUnmounted(() => {
 .mall-card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 0;
 }
 
 .mall-shopbar {
@@ -319,7 +260,7 @@ onUnmounted(() => {
 }
 
 .goods-card {
-  padding: 14px 16px;
+  padding: 14px var(--ui-main-card-inset) 14px var(--ui-main-card-inset);
 }
 
 .shop-message {
@@ -347,3 +288,8 @@ onUnmounted(() => {
 </style>
 
 <style scoped src="./mall-goods.css"></style>
+
+<style scoped>
+.goods-card { padding: 0; }
+.mall-body .goods-grid { margin: 12px; }
+</style>

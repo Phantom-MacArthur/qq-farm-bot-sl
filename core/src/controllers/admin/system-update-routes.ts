@@ -63,6 +63,15 @@ function mountSystemUpdateRoutes(app: Application): void {
         }
     });
 
+    app.post('/api/system/update/releases/delete', requireJson, async (req: Request, res: Response) => {
+        try {
+            const data = await systemUpdate.deleteSystemReleases(req.body);
+            res.json({ ok: true, data });
+        } catch (err: any) {
+            sendUpdateError(res, err);
+        }
+    });
+
     app.post('/api/system/update/rollback', requireJson, async (req: Request, res: Response) => {
         try {
             const data = await systemUpdate.rollbackSystemRelease(req.body?.releaseId);

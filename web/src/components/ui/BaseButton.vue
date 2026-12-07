@@ -60,6 +60,8 @@ function handleRouterClick(event: MouseEvent, navigate: (event?: MouseEvent) => 
   <NButton
     v-if="!to"
     class="base-button"
+    :class="{ 'button-has-icon': $slots.icon }"
+    :aria-busy="loading"
     :tag="href ? 'a' : 'button'"
     :href="href"
     :attr-type="type || 'button'"
@@ -82,6 +84,8 @@ function handleRouterClick(event: MouseEvent, navigate: (event?: MouseEvent) => 
   <RouterLink v-else v-slot="{ href: routerHref, navigate }" :to="to" custom>
     <NButton
       class="base-button"
+      :class="{ 'button-has-icon': $slots.icon }"
+      :aria-busy="loading"
       tag="a"
       :href="routerHref"
       :type="buttonType"

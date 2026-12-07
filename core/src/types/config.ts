@@ -93,6 +93,13 @@ export interface AutomationConfig extends RanchAutomationConfig, Record<keyof ty
   yishu_sell_min_price: number;
   /** 最早出售时间（北京时间 HH:MM），缺省为 12:00。 */
   yishu_sell_after_time: string;
+  // 密友自动化：对选定密友放农场级互动道具、领取互动/等级奖励；间隔由用户自定。
+  close_friend_auto_enabled: boolean;
+  close_friend_auto_interval_minutes: number;
+  /** 选定密友 GID；留空表示只领奖、不对任何好友放道具。 */
+  close_friend_auto_gids: string[];
+  close_friend_auto_place_item: boolean;
+  close_friend_auto_claim_reward: boolean;
 }
 
 export interface IntervalConfig {
@@ -233,6 +240,7 @@ export interface SystemConfig {
  */
 export interface LegacyAutoCodeRefreshConfig {
   enabled: boolean;
+  offlineDelaySeconds?: number;
   intervalMinutes: number;
   maxRetries: number;
 }

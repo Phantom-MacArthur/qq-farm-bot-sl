@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { useIntervalFn } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
-import { NInputNumber } from 'naive-ui/es/input-number'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import BagItemCard from '@/components/ui/BagItemCard.vue'
@@ -21,6 +20,7 @@ import { useStatusStore } from '@/stores/status'
 import { useToastStore } from '@/stores/toast'
 import { formatNumber } from '@/utils/format-number'
 
+const { active = true } = defineProps<{ active?: boolean }>()
 const accountStore = useAccountStore()
 const bagStore = useBagStore()
 const petStore = usePetStore()
@@ -30,13 +30,13 @@ const toastStore = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const { items, loading: bagLoading, originalItems, loadedAccountId: bagLoadedAccountId, fetchError: bagError } = storeToRefs(bagStore)
 const { snapshot: petSnapshot, activeDog, error: petError } = storeToRefs(petStore)
-const { loading: statusLoading, error: statusError, realtimeConnected } = storeToRefs(statusStore)
+const { loading: statusLoading, error: statusError } = storeToRefs(statusStore)
 
 const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const isConnected = computed(() => presence.value === 'online')
 const firstReadFailed = computed(() => (
-  (!!bagError.value || (!!statusError.value && !statusLoading.value))
+  (!!bagError.value || (presence.value === 'unknown' && !!statusError.value && !statusLoading.value))
   && bagLoadedAccountId.value !== currentAccountId.value
 ))
 
@@ -95,7 +95,7 @@ function useSuccessMessage(item: any, count: number, result: any) {
   const rewards = result?.rewards || []
   return [11, 33].includes(Number(item.itemType)) && rewards.length
     ? `获得：${rewards.map((reward: any) => `${reward.name} ×${formatNumber(reward.count)}`).join('、')}`
-    : `已使用 ${item.name || `物品${item.id}`} x${count}`
+    : `已使用 ${item.name || `物品${item.id}`} ×${count}`
 }
 
 function getItemCategory(item: any): Exclude<CategoryValue, 'all'> {
@@ -531,7 +531,7 @@ async function handleConfirm() {
       if (isDogFood(item)) {
         const result = await petStore.useDogFood(currentAccountId.value, Number(item.id), count, Number(item.uid) || 0)
         if (result) {
-          toastStore.success(`已喂食 ${item.name || `狗粮${item.id}`} x${count}，看护时间已增加`)
+          toastStore.success(`已喂食 ${item.name || `狗粮${item.id}`} ×${count}，看护时间已增加`)
           await loadBag()
         }
         else {
@@ -760,7 +760,7 @@ async function loadBag() {
   const accountId = currentAccountId.value
   if (!accountId)
     return
-  if (!realtimeConnected.value)
+  if (presence.value === 'unknown')
     await statusStore.fetchStatus(accountId)
   if (accountId === currentAccountId.value && isConnected.value) {
     imageErrors.value = {}
@@ -784,27 +784,19 @@ async function refreshBagOnDemand() {
   }
 }
 
-function loadStatusIfNeeded() {
-  const id = currentAccountId.value
-  if (id && !realtimeConnected.value)
-    void statusStore.fetchStatus(id)
-}
-
-onMounted(loadStatusIfNeeded)
-
 watch(currentAccountId, () => {
-  bagStore.clearBag()
   multiSelectEnabled.value = false
   batchAction.value = null
   selectedForBatch.value.clear()
-  loadStatusIfNeeded()
 })
 
 // 首次确认在线或重连时直接读背包，不等轮询。
-watch([currentAccountId, presence], ([id, next]) => {
+watch([currentAccountId, presence, () => active], ([id, next, visible]) => {
   if (next === 'offline')
     confirmModal.value.show = false
-  if (next === 'online') {
+  if (visible && id && next === 'unknown' && !statusLoading.value)
+    void statusStore.fetchStatus(id)
+  if (visible && next === 'online') {
     imageErrors.value = {}
     void bagStore.fetchBag(id)
   }
@@ -818,7 +810,7 @@ watch([selectedCategory, searchKeyword], () => {
     selectAllEligible()
 })
 
-useIntervalFn(loadBag, 60000)
+useIntervalFn(() => active && void loadBag(), 60000)
 </script>
 
 <template>
@@ -857,10 +849,11 @@ useIntervalFn(loadBag, 60000)
         <OfflineState v-else-if="isOffline" />
         <OfflineState
           v-else-if="firstReadFailed"
+          :title="bagError || statusError || '背包读取失败'"
           :retry="refreshBagOnDemand"
         />
 
-      <div v-else-if="bagLoading || statusLoading || presence === 'unknown'" class="flex justify-center py-12">
+      <div v-else-if="(bagLoading && bagLoadedAccountId !== currentAccountId) || presence === 'unknown'" class="flex justify-center py-12">
         <span class="i-carbon-circle-dash animate-spin text-4xl" />
       </div>
 
@@ -971,12 +964,12 @@ useIntervalFn(loadBag, 60000)
       <div v-if="confirmModal.action === 'use' && confirmModal.item" class="use-quantity">
         <span>使用数量</span>
         <div class="use-stepper">
-          <NInputNumber
-            :value="confirmModal.useCount"
+          <BaseInput type="number"
+            :model-value="confirmModal.useCount" aria-label="使用数量"
             :min="1"
             :max="maxUseCount"
             :disabled="confirmModal.loading"
-            @update:value="value => setUseCount(value ?? 1)"
+            @update:model-value="value => setUseCount(Number(value) || 1)"
           />
           <NButton size="small" :disabled="confirmModal.loading || confirmModal.useCount >= maxUseCount" @click="setUseCount(maxUseCount)">
             全部
@@ -1018,7 +1011,7 @@ useIntervalFn(loadBag, 60000)
 }
 
 .bag-panel-card {
-  --bag-panel-pad: 16px;
+  --bag-panel-pad: 12px;
   --inset-top: var(--bag-panel-pad); --inset-right: var(--bag-panel-pad); --inset-bottom: var(--bag-panel-pad); --inset-left: var(--bag-panel-pad);
 }
 
@@ -1036,7 +1029,7 @@ useIntervalFn(loadBag, 60000)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
 }
 
 .farm-mode-switch {
@@ -1086,7 +1079,7 @@ useIntervalFn(loadBag, 60000)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 16px;
+  gap: 10px 12px;
   margin-left: auto;
 }
 
@@ -1147,7 +1140,7 @@ useIntervalFn(loadBag, 60000)
 
 /* 标题栏下方留白：原先由分类按钮行撑开，现在由紧邻的内容块自己补上。 */
 .bag-toolbar + * {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .bag-toolbar + .panel-scroll-body:has(> .offline-state) {
@@ -1211,7 +1204,8 @@ useIntervalFn(loadBag, 60000)
 
 .use-stepper {
   display: grid;
-  grid-template-columns: minmax(120px, 1fr) auto;
+  grid-template-columns: max-content auto;
+  justify-content: start;
   gap: 8px;
   align-items: center;
 }

@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { NButton } from 'naive-ui/es/button'
 import type { AutomationConfig, SettingsSavePayload } from '@/stores/setting'
 import type { BagPreferenceModule, FeatureModuleKey } from '@/utils/account-feature-modules'
 import { NModal } from 'naive-ui/es/modal'
 import { NTab } from 'naive-ui/es/tabs'
-import type { Account, CodeHealthItem } from '@/stores/account'
+import type { Account } from '@/stores/account'
 import { useNow } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -402,22 +403,22 @@ async function confirmClearStopped() {
 
 const codeHealthByAccount = computed(() => new Map(codeHealth.value.map(item => [item.accountId, item])))
 
-const codeStatusLabels: Record<CodeHealthItem['level'], string> = {
-  ok: 'Code 正常',
-  unknown: 'Code 状态未知',
-  expiring: '凭证即将过期',
-  expired: '凭证已过期',
-  refresh_failed: '续期失败',
-  offline: 'Code 待核对',
-}
-
 function codeStatusText(account: Account) {
-  if (account.runtimeState === 'relogin_waiting')
-    return cardRuntime(account).text
   const item = codeHealthByAccount.value.get(String(account.id))
-  if (!item)
-    return ''
-  return item.needsManual ? '需要补 Code' : codeStatusLabels[item.level]
+  if (item?.needsManual && (item.level === 'expired' || item.level === 'refresh_failed'))
+    return 'Code 失效'
+  if (account.runtimeState === 'relogin_waiting') {
+    const seconds = Math.ceil((Number(account.reloginAt) - serverNow.value) / 1000)
+    if (!Number.isFinite(seconds) || seconds <= 0)
+      return '即将重登'
+    const minutesText = String(Math.floor(seconds / 60)).padStart(2, '0')
+    const secondsText = String(seconds % 60).padStart(2, '0')
+    return `重登倒计时 ${minutesText}:${secondsText}`
+  }
+  const runtime = cardRuntime(account).text
+  if (runtime !== '运行中' && runtime !== '已停止')
+    return runtime
+  return item?.level === 'ok' ? 'Code 正常' : ''
 }
 
 function cardRuntime(account: Account) {
@@ -1494,6 +1495,8 @@ async function confirmDefaultPlanOperation() {
               </BaseButton>
               <BaseButton
                 variant="danger"
+                class="panel-multiselect-action"
+                size="md"
                 title="清理选中的账号（不管在线状态）"
                 @click="handleBatchCleanup"
               >
@@ -1516,27 +1519,30 @@ async function confirmDefaultPlanOperation() {
               </span>
             </template>
 
-            <BaseButton
+            <NButton
               class="account-selection-toggle panel-multiselect-toggle"
+              size="medium"
               :class="{ 'account-selection-toggle--inline': selectionMode }"
-              :variant="selectionMode ? 'primary' : 'secondary'"
+              :type="selectionMode ? 'default' : 'primary'"
+              :secondary="!selectionMode"
+              :aria-label="selectionMode ? '取消' : '多选'"
               :aria-pressed="selectionMode"
               @click="toggleSelectionMode"
             >
               <span class="i-carbon-checkbox-checked" />
               <span class="panel-multiselect-toggle__label">{{ selectionMode ? '取消' : '多选' }}</span>
-            </BaseButton>
+            </NButton>
           </template>
 
           <template #body>
-            <div v-if="accountsLoading && accounts.length === 0" class="py-8 text-center text-gray-500">
+            <div v-if="accountsLoading && accounts.length === 0" class="m-3 text-center text-gray-500">
               <span class="i-svg-spinners-90-ring-with-bg mb-2 inline-block text-2xl" />
               <div>加载中...</div>
             </div>
 
-            <div v-else-if="accounts.length === 0" class="rounded-lg bg-white py-12 text-center shadow dark:bg-gray-800">
-              <span class="i-carbon-user-avatar mb-4 inline-block text-4xl text-gray-400" />
-              <p class="mb-4 text-gray-500">
+            <div v-else-if="accounts.length === 0" class="m-3 text-center">
+              <span class="i-carbon-user-avatar mb-3 inline-block text-4xl text-gray-400" />
+              <p class="mb-3 text-gray-500">
                 暂无账号
               </p>
               <BaseButton
@@ -1548,7 +1554,7 @@ async function confirmDefaultPlanOperation() {
               </BaseButton>
             </div>
 
-            <div v-else class="account-grid">
+            <div v-else class="account-grid m-3">
               <!-- 序号 0 固定是一张与账号卡同尺寸的“添加账号”占位卡，多选态也保留在同一个位置 -->
               <button
                 type="button"
@@ -1562,7 +1568,7 @@ async function confirmDefaultPlanOperation() {
               <div
                 v-for="acc in accounts"
                 :key="acc.id"
-                class="selection-card relative cursor-pointer border cartoon-card rounded-2xl bg-white p-3 shadow-md transition-all duration-200 dark:bg-gray-800"
+                class="selection-card relative cursor-pointer border cartoon-card rounded-2xl bg-white shadow-md transition-all duration-200 dark:bg-gray-800"
                 :class="[
                   selectionMode && isAccountSelected(acc) ? 'selection-card--selected' : '',
                   !selectionMode && String(currentAccountId) === String(acc.id) ? 'selection-card--selected' : '',
@@ -1581,10 +1587,8 @@ async function confirmDefaultPlanOperation() {
                   <span v-if="isAccountSelected(acc)" class="i-carbon-checkmark" />
                 </span>
 
-                <!-- 头像行与动作行之间的分割线走全局 has-divider 模板（var(--ui-border)），
-                   横跨组件完整宽度，不单独定义局部样式 -->
-                <div class="has-divider">
-                  <div class="min-w-0 flex items-center gap-3 pr-7">
+                <div class="flow-root">
+                  <div class="min-w-0 mx-3 mt-3 flex items-center gap-3">
                     <div class="relative h-11 w-11 flex shrink-0 items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-700">
                       <img
                         v-if="canShowAccountAvatar(acc)"
@@ -1605,7 +1609,7 @@ async function confirmDefaultPlanOperation() {
                       </span>
                     </div>
                     <div class="min-w-0 flex-1">
-                      <h4 class="truncate text-base font-bold">
+                      <h4 class="truncate text-base font-normal" :class="{ 'mr-4': selectionMode }">
                         {{ acc.name || acc.nick || acc.id }}
                       </h4>
                       <div class="mt-1 min-w-0 flex items-center gap-1.5">
@@ -1617,24 +1621,22 @@ async function confirmDefaultPlanOperation() {
                           {{ getPlatformLabel(acc.platform) }}
                         </span>
                         <span
-                          v-if="acc.runtimeState === 'relogin_waiting' || codeHealthByAccount.has(String(acc.id))"
-                          class="min-w-0 text-xs text-gray-500 dark:text-gray-400"
-                          :class="{ truncate: acc.runtimeState !== 'relogin_waiting' }"
-                          :title="codeHealthByAccount.get(String(acc.id))?.reason"
+                          v-if="codeStatusText(acc)"
+                          class="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400"
+                          :title="codeStatusText(acc)"
                         >
                           {{ codeStatusText(acc) }}
                         </span>
                       </div>
-                      <p v-if="acc.runtimeState !== 'relogin_waiting' && cardRuntime(acc).text !== '运行中'" class="mt-1 truncate text-xs text-gray-500 dark:text-gray-400" aria-hidden="true">
-                        {{ cardRuntime(acc).text }}
-                      </p>
                     </div>
                   </div>
+
+                  <hr class="divider-top mx-0 my-3 border-0 border-t border-[var(--ui-border)]">
 
                   <!-- 三个动作等分整行宽度、内容居中；高亮态与“当前账号”只改描边颜色，
                      边框宽度恒为 1px，避免切换多选时卡片忽高忽低 -->
                   <div
-                    class="account-card__actions mt-3 flex items-stretch gap-3 pt-2"
+                    class="account-card__actions mx-3 mb-3 flex items-stretch gap-3"
                     :class="{ 'is-inert': selectionMode }"
                     :aria-hidden="selectionMode ? 'true' : undefined"
                   >
@@ -1739,12 +1741,12 @@ async function confirmDefaultPlanOperation() {
             </BaseButton>
 
             <template #body>
-              <div v-if="settingsLoading && loadedAccountId !== currentAccountId" class="py-4 text-center text-gray-500">
+              <div v-if="settingsLoading && loadedAccountId !== currentAccountId" class="m-3 text-center text-gray-500">
                 <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
                 <p>加载中...</p>
               </div>
 
-              <div v-else-if="!currentAccountId" class="py-8 text-center text-gray-500">
+              <div v-else-if="!currentAccountId" class="m-3 text-center text-gray-500">
                 <div class="i-carbon-settings mx-auto mb-2 text-3xl text-gray-400" />
                 <p>请先选择账号</p>
               </div>
@@ -1864,7 +1866,13 @@ async function confirmDefaultPlanOperation() {
                           </div>
                         </div>
                       </div>
-                      <p class="settings-note">两项策略处理后还有空地时，购买买得起的最低单价种子补种。</p>
+                      <div class="base-field">
+                        <span class="base-field__label">自动种植兜底策略</span>
+                        <div class="settings-preview">
+                          <span>任务种子 → 最高经验/时 → 最高净利润/时 → 白萝卜</span>
+                        </div>
+                      </div>
+                      <p class="settings-note">前两项策略处理后仍有空地时，依次尝试以上种子。成长奖励由农场巡查定时领取，空地照常种植。</p>
                     </div>
                   </div>
 
@@ -2009,7 +2017,7 @@ async function confirmDefaultPlanOperation() {
 .account-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 16px;
+  gap: 12px;
 }
 
 .account-card__status {

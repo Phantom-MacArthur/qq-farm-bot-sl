@@ -139,8 +139,8 @@ export function applyAllowedMysteryShopCurrency(a: Record<string, any>, value: s
 /** 卡片顺序即页面渲染顺序，不要依赖对象字面量的隐式次序。 */
 export const FEATURE_MODULES: FeatureModuleMeta[] = [
   { key: 'planting', title: '种植与收获', image: '/game-config/module_icons/planting.png' },
-  { key: 'ranchProduction', title: '养殖与收获', icon: 'i-carbon-pet-image-o' },
   { key: 'fertilizer', title: '土地与施肥', image: '/game-config/module_icons/fertilizer.png' },
+  { key: 'ranchProduction', title: '养殖与收获', icon: 'i-carbon-pet-image-o' },
   { key: 'ranchFacilities', title: '设施与喂养', icon: 'i-carbon-building' },
   { key: 'friends', title: '好友', image: '/game-config/module_icons/friends-friendship.png' },
   { key: 'activity', title: '日常与活动', image: '/game-config/module_icons/activity-task.png' },
@@ -196,6 +196,8 @@ const MODULE_AUTOMATION_KEYS: Record<FeatureModuleKey, string[]> = {
   friends: [
     ...Object.values(FRIEND_ACTION_FIELDS).flat(),
     'friend_help_exp_limit', 'friend_help_protect_dog_ignore_exp_limit', 'friend_auto_accept', 'ranch_stroke',
+    'close_friend_auto_enabled', 'close_friend_auto_interval_minutes', 'close_friend_auto_gids',
+    'close_friend_auto_place_item', 'close_friend_auto_claim_reward',
   ],
   activity: [
     'task', 'farm_illustrated', 'farm_email_rewards', 'farm_free_gifts', 'farm_daily_share', 'farm_vip_gift', 'farm_month_card_gift',

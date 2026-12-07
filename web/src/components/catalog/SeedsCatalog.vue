@@ -469,7 +469,7 @@ useReconnectRefresh(handleCalibrate)
                   >
                   <div v-else class="i-carbon-sprout text-xl text-gray-400" />
                 </div>
-                <span class="text-gray-900 font-bold dark:text-gray-100">{{ item.name }}</span>
+                <span class="text-gray-900 font-normal dark:text-gray-100">{{ item.name }}</span>
               </div>
             </td>
             <td class="px-3 py-2 text-gray-500 dark:text-gray-400">
@@ -532,7 +532,7 @@ useReconnectRefresh(handleCalibrate)
 
 <style scoped>
 .catalog-empty {
-  padding: 64px 16px;
+  padding: 64px var(--ui-main-card-inset);
   text-align: center;
   color: var(--ui-subtle);
 }

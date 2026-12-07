@@ -14,7 +14,6 @@ import {
 import CatalogSortButton from '@/components/catalog/CatalogSortButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
-import OverflowTooltip from '@/components/ui/OverflowTooltip.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { usePublicCatalog } from '@/composables/usePublicCatalog'
 import { useSortToggle } from '@/composables/useSortToggle'
@@ -97,22 +96,14 @@ const filtered = computed(() => {
 const paginated = computed(() => slice(filtered.value))
 const totalPages = computed(() => pageCount(filtered.value.length))
 
-// 列宽：与种子表同一套规则，先给每列容纳标题的最小宽度，剩余宽度按标题长度比例摊分
-const ITEM_COLUMNS = [
-  { label: '道具', min: 124 },
-  { label: '类型', min: 84 },
-  { label: '可使用', min: 72 },
-  { label: '稀有度', min: 84 },
-  { label: '描述', min: 160 },
-]
-const itemColumnWidths = computed(() => {
-  const totalMin = ITEM_COLUMNS.reduce((sum, col) => sum + col.min, 0)
-  const totalWeight = ITEM_COLUMNS.reduce((sum, col) => sum + col.label.length, 0)
-  return ITEM_COLUMNS.map((col) => {
-    const ratio = (col.label.length / totalWeight).toFixed(4)
-    return `max(${col.min}px, calc(${col.min}px + (100% - ${totalMin}px) * ${ratio}))`
-  })
-})
+const RARITY_COLORS: Record<number, string> = {
+  0: 'var(--ui-ink)',
+  1: 'var(--ui-primary)',
+  2: 'var(--ui-blue)',
+  3: 'var(--ui-violet)',
+  4: 'var(--ui-danger)',
+  5: 'var(--ui-warning)',
+}
 
 watch([searchKeyword, typeFilter, rarityFilter, sort, dir], () => {
   currentPage.value = 1
@@ -166,26 +157,22 @@ async function refreshItems() {
     <div v-if="filtered.length === 0" class="catalog-empty">
       {{ searchKeyword || typeFilter ? '没有匹配的道具' : '暂无道具数据' }}
     </div>
-    <div v-else class="catalog-table-scroll overflow-x-auto">
-      <table class="catalog-table item-table w-full table-fixed whitespace-nowrap text-center text-sm">
+    <div v-else class="catalog-table-scroll item-table-scroll">
+      <table class="catalog-table item-table w-full table-auto whitespace-nowrap text-center text-sm">
         <colgroup>
-          <col v-for="(width, i) in itemColumnWidths" :key="i" :style="{ width }">
+          <col class="item-table__name-column">
+          <col class="item-table__type-column">
+          <col>
         </colgroup>
         <thead class="border-b bg-gray-50 text-xs text-gray-500 uppercase dark:border-gray-700 dark:bg-gray-700/50 dark:text-gray-400">
           <tr>
             <th class="sticky left-0 z-2 px-3 py-3 font-medium">
               道具
             </th>
-            <th class="px-3 py-3 font-medium">
+            <th class="px-1 py-3 font-medium">
               类型
             </th>
-            <th class="px-3 py-3 font-medium">
-              可使用
-            </th>
-            <th class="px-3 py-3 font-medium">
-              稀有度
-            </th>
-            <th class="px-3 py-3 font-medium">
+            <th class="px-3 py-3 text-left font-medium">
               描述
             </th>
           </tr>
@@ -205,32 +192,18 @@ async function refreshItems() {
                   >
                   <div v-else class="i-carbon-box text-xl text-gray-400" />
                 </div>
-                <span class="text-gray-900 font-bold dark:text-gray-100">{{ item.name }}</span>
+                <span class="item-table__name" :style="{ color: RARITY_COLORS[item.rarity] || RARITY_COLORS[0] }" :title="`${item.name} · ${RARITY_LABELS[item.rarity] || RARITY_LABELS[0]}`">
+                  {{ item.name }}
+                </span>
               </div>
             </td>
-            <td class="px-3 py-2">
-              <span class="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-600 font-medium dark:bg-blue-900/30 dark:text-blue-400">
+            <td class="px-1 py-2">
+              <span class="inline-block whitespace-nowrap rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-600 font-medium dark:bg-blue-900/30 dark:text-blue-400">
                 {{ ITEM_TYPE_LABELS[item.type] || `类型${item.type}` }}
               </span>
             </td>
-            <td class="px-3 py-2">
-              <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="item.canUse ? 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400' : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'"
-              >
-                {{ item.canUse ? '是' : '否' }}
-              </span>
-            </td>
-            <td class="px-3 py-2">
-              <span
-                class="rounded-full px-2 py-0.5 text-xs font-medium"
-                :class="item.rarity >= 3 ? 'bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400' : item.rarity >= 1 ? 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400' : 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-400'"
-              >
-                {{ RARITY_LABELS[item.rarity] || '普通' }}
-              </span>
-            </td>
-            <td class="px-3 py-2 text-xs text-gray-400">
-              <OverflowTooltip :text="cleanDescription(item) || '-'" />
+            <td class="px-3 py-2 text-left text-xs text-gray-400">
+              <div class="item-table__description">{{ cleanDescription(item) || '-' }}</div>
             </td>
           </tr>
         </tbody>
@@ -240,8 +213,45 @@ async function refreshItems() {
 </template>
 
 <style scoped>
+.item-table {
+  min-width: 0;
+}
+
+.catalog-table-scroll.item-table-scroll {
+  overflow-x: hidden;
+}
+
+.item-table__name-column {
+  width: 1px;
+}
+
+.item-table__type-column {
+  width: 1px;
+}
+
+.item-table :is(th, td):nth-child(2) {
+  padding-inline: 12px;
+}
+
+.item-table :is(th, td):nth-child(3) {
+  padding-left: 20px;
+}
+
+.item-table__name {
+  white-space: nowrap;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-weight: 400;
+}
+
+.item-table__description {
+  width: 0;
+  min-width: 100%;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .catalog-empty {
-  padding: 64px 16px;
+  padding: 64px var(--ui-main-card-inset);
   text-align: center;
   color: var(--ui-subtle);
 }

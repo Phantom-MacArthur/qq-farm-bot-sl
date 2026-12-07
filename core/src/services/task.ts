@@ -1,17 +1,75 @@
 import { beginDailyCheck, isDailyComplete, recordDailyMark } from './daily-completion';
+import taskCatalog from '../gameConfig/ranch/MCTask.json';
 /**
  * 任务系统 - 自动领取任务奖励
  */
 
 const { isAutomationOn } = require('../models/store');
-const { sendMsgAsync } = require('../utils/network');
+const { sendMsgAsync, networkEvents } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { toLong, toNum, log, logWarn, sleep } = require('../utils/utils');
 const { describeRewardItems, mergeRewardItems } = require('../utils/reward-items');
 const { recordFarmReward } = require('./farm-reward-history');
 
+const growthPlantingTasks = new Map(taskCatalog
+    .filter(task => task.task_type === '成长任务' && task.condition === '种植N个X种子')
+    .map(task => [task.id, task.desc]));
+const GROWTH_CHECK_INTERVAL_MS = 60_000;
+let growthSnapshot: { tasks: any[]; at: number } | null = null;
+let nextGrowthClaimAt = 0;
+
+function invalidateGrowthTaskSnapshot(checkOnNextPatrol = false): void {
+    if (growthSnapshot) growthSnapshot.at = 0;
+    if (checkOnNextPatrol) nextGrowthClaimAt = 0;
+}
+
+async function getGrowthTasks(): Promise<any[]> {
+    if (!growthSnapshot || !growthSnapshot.at || Date.now() - growthSnapshot.at >= GROWTH_CHECK_INTERVAL_MS) {
+        const reply = await getTaskInfo();
+        if (!reply.task_info) throw new Error('成长任务状态未返回');
+        growthSnapshot = { tasks: normalizeTaskInfo(reply.task_info).growthTasks, at: Date.now() };
+    }
+    return growthSnapshot.tasks;
+}
+
+async function getGrowthPlantingTarget(): Promise<{ taskId: number; cropName: string; remaining: number } | null> {
+    const current = (await getGrowthTasks()).find(task => task.is_unlocked && !task.is_claimed);
+    if (!current) return null;
+    const taskId = toNum(current.id);
+    const description = growthPlantingTasks.get(taskId);
+    const match = /^种植\s*([1-9]\d*)\s*(?:个|株)\s*(.+)$/.exec(description || '');
+    if (!match || (current.desc && current.desc.replace(/\s+/g, '') !== description?.replace(/\s+/g, ''))) return null;
+    const total = toNum(current.total_progress);
+    const progress = toNum(current.progress);
+    if (!Number.isSafeInteger(progress) || progress < 0 || total !== Number(match[1]) || progress >= total) return null;
+    return { taskId, cropName: match[2], remaining: total - progress };
+}
+
 let checking: boolean = false;
 let taskClaimLastAt: number = 0;
+
+/** 复用农场巡查节拍检查成长奖励。 */
+async function checkAndClaimGrowthTasks(canContinue: () => boolean): Promise<void> {
+    if (!canContinue() || !isAutomationOn('task') || checking || Date.now() < nextGrowthClaimAt) return;
+    checking = true;
+    nextGrowthClaimAt = Date.now() + GROWTH_CHECK_INTERVAL_MS;
+    try {
+        const claimable = analyzeTaskList(await getGrowthTasks(), 'growth');
+        if (!claimable.length) {
+            nextGrowthClaimAt = 0;
+            return;
+        }
+        for (const task of claimable) {
+            if (!canContinue() || !isAutomationOn('task') || !await doClaim(task)) return;
+        }
+        if (!analyzeTaskList(await getGrowthTasks(), 'growth').length) nextGrowthClaimAt = 0;
+    } catch (error: any) {
+        nextGrowthClaimAt = Date.now() + GROWTH_CHECK_INTERVAL_MS;
+        logWarn('任务', `成长任务检查失败：${error.message}`);
+    } finally {
+        checking = false;
+    }
+}
 
 // ============ 任务 API ============
 
@@ -260,6 +318,7 @@ async function checkAndClaimTasks(): Promise<void> {
             const refreshed: any = await getTaskInfo();
             if (refreshed && refreshed.task_info) normalized = normalizeTaskInfo(refreshed.task_info);
         }
+        growthSnapshot = { tasks: normalized.growthTasks, at: Date.now() };
 
         const dailyClaimable: any[] = isDailyComplete('farm_task') ? [] : analyzeTaskList(normalized.dailyTasks, 'daily')
             .filter(task => !isDailyComplete('farm_task', `task:${task.id}`));
@@ -320,9 +379,11 @@ async function doClaim(task: any): Promise<boolean> {
         taskClaimLastAt = Date.now();
         await sleep(300);
         if (task.category === 'growth') {
-            // The server exposes one growth task at a time. Fetching again after a
-            // successful claim makes the next task visible immediately.
-            await getTaskInfo();
+            // 领奖已确认，后续快照失败也不能把这笔领奖判为失败。
+            if (claimReply.task_info)
+                growthSnapshot = { tasks: normalizeTaskInfo(claimReply.task_info).growthTasks, at: Date.now() };
+            else
+                invalidateGrowthTaskSnapshot();
         }
         return true;
     } catch {
@@ -333,22 +394,34 @@ async function doClaim(task: any): Promise<boolean> {
 
 function cleanupTaskSystem(): void {
     checking = false;
+    growthSnapshot = null;
+    nextGrowthClaimAt = 0;
 }
+
+networkEvents?.on('taskInfoNotify', (taskInfo: any, context: { globalSceneId: number }) => {
+    if (context.globalSceneId !== 1 || analyzeTaskList(growthSnapshot?.tasks || [], 'growth').length) return;
+    if (analyzeTaskList(normalizeTaskInfo(taskInfo).growthTasks, 'growth').length)
+        invalidateGrowthTaskSnapshot(true);
+});
 
 module.exports = {
     checkAndClaimTasks,
+    checkAndClaimGrowthTasks,
+    invalidateGrowthTaskSnapshot,
     cleanupTaskSystem,
     claimTaskReward,
     doClaim, // 供手动领取使用
     normalizeTaskInfo,
+    getTaskInfo,
+    getGrowthPlantingTarget,
     getTaskClaimDailyState: () => ({
         key: 'task_claim',
         doneToday: isDailyComplete('farm_task'),
         lastClaimAt: taskClaimLastAt,
     }),
-    getTaskDailyStateLikeApp: async (propagateErrors: boolean = false) => {
+    getTaskDailyStateLikeApp: async (propagateErrors: boolean = false, taskInfo = getTaskInfo()) => {
         try {
-            const reply: any = await getTaskInfo();
+            const reply: any = await taskInfo;
             const ti: any = reply && reply.task_info ? reply.task_info : {};
             const dailyAll: any[] = normalizeTaskInfo(ti).dailyTasks;
             const completedDaily: any[] = dailyAll.filter((t: any) => {
@@ -393,9 +466,9 @@ module.exports = {
             };
         }
     },
-    getGrowthTaskStateLikeApp: async (propagateErrors: boolean = false) => {
+    getGrowthTaskStateLikeApp: async (propagateErrors: boolean = false, taskInfo = getTaskInfo()) => {
         try {
-            const reply: any = await getTaskInfo();
+            const reply: any = await taskInfo;
             const ti: any = reply && reply.task_info ? reply.task_info : {};
             const growthList: any[] = normalizeTaskInfo(ti).growthTasks;
             const tasks: any[] = growthList.map((t: any) => {

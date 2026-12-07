@@ -1046,9 +1046,9 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
     <section v-else class="friends-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
       <header class="friends-head panel-titlebar shrink-0 margin-shell" aria-label="好友页面操作栏"><span class="margin-content">
         <span class="friends-head__summary text-sm text-gray-500">
-          <template v-if="activeTab === 'friends'">共 {{ filteredFriends.length }}/{{ friends.length }} 名好友</template>
+          <template v-if="activeTab === 'friends'">共 {{ filteredFriends.length }}<template v-if="filteredFriends.length !== friends.length">/{{ friends.length }}</template> 名好友</template>
           <template v-else-if="activeTab === 'blacklist'">共 {{ blacklist.length }} 人</template>
-          <template v-else>共 {{ filteredInteractRecords.length }}/{{ interactRecords.length }} 条记录</template>
+          <template v-else>共 {{ filteredInteractRecords.length }}<template v-if="filteredInteractRecords.length !== interactRecords.length">/{{ interactRecords.length }}</template> 条记录</template>
         </span>
         <div v-if="activeTab === 'friends'" class="page-toolbar__actions friends-toolbar">
           <BaseInput
@@ -1100,9 +1100,9 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
       <OfflineState v-else-if="firstReadRetry" :retry="firstReadRetry" />
 
       <template v-else>
-        <div v-if="activeTab === 'friends'" class="friends-tab space-y-4">
+        <div v-if="activeTab === 'friends'" class="friends-tab space-y-3">
           <p v-if="friendListNotice" role="status" class="text-sm text-amber-700 dark:text-amber-300">{{ friendListNotice }}</p>
-          <div v-if="currentAccountId && isQqAccount" class="mb-4 border page-card-surface border-amber-200 rounded-2xl bg-white shadow-md dark:border-amber-700/50 dark:bg-gray-800 margin-shell"><span class="margin-content !m-4">
+          <div v-if="currentAccountId && isQqAccount" class="mb-3 border page-card-surface border-amber-200 rounded-2xl bg-white shadow-md dark:border-amber-700/50 dark:bg-gray-800 margin-shell"><span class="margin-content !m-3">
             <div class="flex flex-row items-start justify-between gap-3">
               <div>
                 <div class="flex items-center gap-2">
@@ -1149,7 +1149,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
               </div>
             </div>
 
-            <div class="grid grid-cols-2 mt-4 gap-3">
+            <div class="grid grid-cols-2 mt-3 gap-3">
               <BaseInput
                 v-model.number="localKnownFriendGidSyncCooldownSec"
                 type="number"
@@ -1194,7 +1194,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 
                   <div class="friend-main">
                     <div class="friend-name-row">
-                      <strong class="friend-name" :title="friend.name">{{ friend.name }}</strong>
+                      <span class="friend-name" :title="friend.name">{{ friend.name }}</span>
                       <CareerHarvestSteal v-if="friendCareer[friend.gid]" :career="friendCareer[friend.gid]" />
                       <span v-if="blacklistGidSet.has(Number(friend.gid))" class="f-tag f-tag--blocked">已屏蔽</span>
                     </div>
@@ -1332,10 +1332,10 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                       </template>
                     </span></div>
 
-                    <div v-if="selectedInteractionItem?.targetKind === 'farm'" class="py-4 text-center text-gray-500">
+                    <div v-if="selectedInteractionItem?.targetKind === 'farm'" class="py-3 text-center text-gray-500">
                       当前道具作用于好友农场整体，无需选择地块
                     </div>
-                    <div v-else-if="!friendLands[friend.gid] || friendLands[friend.gid]?.length === 0" class="py-4 text-center text-gray-500">
+                    <div v-else-if="!friendLands[friend.gid] || friendLands[friend.gid]?.length === 0" class="py-3 text-center text-gray-500">
                       该好友当前没有可展示的土地
                     </div>
                     <div v-else class="grid grid-cols-4 gap-2">
@@ -1356,7 +1356,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
             </ul>
 
             <!-- 分页控件 -->
-            <div v-if="filteredFriends.length > pageSize" class="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <div v-if="filteredFriends.length > pageSize" class="mt-3 flex flex-wrap items-center justify-center gap-2">
               <NPagination v-model:page="currentPage" :page-count="totalPages" />
               <span class="text-sm text-gray-500 dark:text-gray-400">
                 共 {{ filteredFriends.length }} 位好友
@@ -1375,7 +1375,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
             <div
               v-for="item in blacklist"
               :key="item.gid"
-              class="flex items-center justify-between cartoon-card rounded-2xl bg-white p-4 shadow-md dark:bg-gray-800"
+              class="flex items-center justify-between cartoon-card rounded-2xl bg-white p-3 shadow-md dark:bg-gray-800"
             >
               <div class="flex items-center gap-3">
                 <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 ring-1 ring-gray-100 dark:bg-gray-600 dark:ring-gray-700">
@@ -1404,8 +1404,8 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
           </div>
         </div>
 
-        <div v-else-if="activeTab === 'visitors'" class="visitors-tab space-y-4">
-          <div v-if="!!interactError" class="rounded-lg bg-red-50 px-4 py-6 text-center text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300">
+        <div v-else-if="activeTab === 'visitors'" class="visitors-tab space-y-3">
+          <div v-if="!!interactError" class="rounded-lg bg-red-50 px-3 py-6 text-center text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300">
             {{ interactError }}
           </div>
 
@@ -1483,9 +1483,6 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
         />
         <template #footer>
           <div class="flex justify-end gap-2">
-            <BaseButton variant="secondary" @click="showBatchAddGidModal = false">
-              取消
-            </BaseButton>
             <BaseButton
               variant="primary"
               :loading="knownFriendSettingsSaving"
@@ -1493,6 +1490,9 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
               @click="handleBatchAddKnownFriendGids"
             >
               确认添加
+            </BaseButton>
+            <BaseButton variant="secondary" @click="showBatchAddGidModal = false">
+              取消
             </BaseButton>
           </div>
         </template>
@@ -1504,7 +1504,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
         <p class="mt-0 text-sm text-gray-500 dark:text-gray-400">
           共 {{ knownFriendGidCount }} 个，已同步 {{ syncedGidCount }} 个，未同步 {{ unsyncedGidCount }} 个。
         </p>
-        <div class="mb-4 flex gap-2">
+        <div class="mb-3 flex gap-2">
           <BaseInput v-model="gidSearchKeyword" placeholder="搜索好友昵称" clearable class="flex-1" />
           <BaseButton
             variant="danger"
@@ -1558,10 +1558,10 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 <style scoped>
 /* overflow: clip 只裁圆角、不形成滚动容器。 */
 .friends-card {
-  --panel-pad: 16px;
+  --panel-pad: var(--ui-main-card-inset);
   display: flex;
   flex-direction: column;
-  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: var(--panel-pad); --inset-left: var(--panel-pad);
+  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: var(--panel-pad); --inset-left: var(--ui-main-card-inset);
   overflow: clip;
 }
 
@@ -1570,7 +1570,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 .visitors-tab > :not(.panel-list),
 .blacklist-tab,
 .friends-empty {
-  margin-inline: var(--panel-pad);
+  margin-inline: var(--ui-main-card-inset) var(--panel-pad);
 }
 
 .friends-tab > :first-child:not(.panel-list),
@@ -1612,6 +1612,15 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   min-height: var(--ui-content-titlebar-control-height-34);
   align-items: center;
   white-space: nowrap;
+}
+
+.friends-card:has(.friends-tab) {
+  --inset-bottom: 0px;
+}
+
+.friends-tab {
+  display: flow-root;
+  margin-block-end: 12px;
 }
 
 .friend-list {
@@ -1670,7 +1679,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   overflow: hidden;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-large-15);
-  font-weight: var(--fw-650);
+  font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1792,7 +1801,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  --inset-top: 12px; --inset-right: var(--panel-pad); --inset-bottom: 12px; --inset-left: var(--panel-pad);
+  --inset-top: 12px; --inset-right: var(--panel-pad); --inset-bottom: 12px; --inset-left: var(--ui-main-card-inset);
   overflow-wrap: anywhere;
 }
 

@@ -114,6 +114,7 @@ export interface MysteryShopHistoryRecord {
 export const useCommerceStore = defineStore('commerce', () => {
   const mall = ref<MallCatalogDto | null>(null)
   const mystery = ref<MysteryShopDto | null>(null)
+  const mysteryHistoryLoaded = ref(false)
   const mysteryHistory = ref<MysteryShopHistoryRecord[]>([])
   const rare = ref<RareShopDto | null>(null)
   const mallLoading = ref(false)
@@ -143,6 +144,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     requestVersion++
     mall.value = null
     mystery.value = null
+    mysteryHistoryLoaded.value = false
     mysteryHistory.value = []
     rare.value = null
     mallAccountId = ''
@@ -310,6 +312,7 @@ export const useCommerceStore = defineStore('commerce', () => {
 
   async function fetchMysteryHistory(accountId: string) {
     const id = String(accountId || '').trim()
+    mysteryHistoryLoaded.value = false
     if (!id) {
       mysteryHistory.value = []
       return
@@ -322,7 +325,9 @@ export const useCommerceStore = defineStore('commerce', () => {
       // 切账号后到达的旧响应要丢掉，不能把上一个账号的购买记录写进当前账号。
       if (String(localStorage.getItem('current_account_id') || '') !== id)
         return
-      mysteryHistory.value = response.data?.ok && Array.isArray(response.data.data) ? response.data.data : []
+      const history = response.data?.ok ? response.data.data : null
+      mysteryHistoryLoaded.value = Array.isArray(history)
+      mysteryHistory.value = Array.isArray(history) ? history : []
     }
     catch {
       if (String(localStorage.getItem('current_account_id') || '') === id)
@@ -416,6 +421,9 @@ export const useCommerceStore = defineStore('commerce', () => {
     try {
       const response = await api.post('/api/rare-shop/refresh', {}, {
         headers: { 'x-account-id': id },
+        // 服务端会轮询 10 秒等换架 + 多次 RefreshShopInfo，默认 10 秒必然先超时，
+        // 用户只能看到 "timeout of 10000ms exceeded"，真实结论被吞掉。
+        timeout: 30000,
         skipErrorToast: true,
       } as any)
       if (!isCurrent(version, id))
@@ -481,6 +489,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     mall,
     mystery,
     mysteryHistory,
+    mysteryHistoryLoaded,
     rare,
     mallLoading,
     mysteryLoading,

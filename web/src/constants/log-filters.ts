@@ -61,6 +61,9 @@ export const PARENT_MODULE_QUERY: Record<string, string> = {
 
 export const LOG_EVENTS: LogFilterOption[] = [
   { label: '所有事件', value: '' },
+  { label: '反作弊数据校验', value: 'antidata_roundtrip' },
+  { label: '连接摘要', value: 'connection_summary' },
+  { label: '宿主能力限制', value: 'tsdk_host_limitation' },
   { label: '农场巡查', value: 'farm_cycle' },
   { label: '收获作物', value: 'harvest_crop' },
   { label: '清理枯株', value: 'remove_plant' },
@@ -167,7 +170,14 @@ function submoduleLabel(value: string): string {
 }
 
 export function getPublicLogMessage(log: { msg?: unknown, meta?: Record<string, unknown> }): string {
-  let message = String(log.msg || '').replace(
+  const rawMessage = String(log.msg || '')
+  const traffic = rawMessage.match(/^网关流量[:：]\s+rps=[\d.]+\s+peak=(\d+)\/s\s+out=(\d+)\s+in\(回包=(\d+),推送=(\d+)\).*?在途=(\d+),\s*排队=(\d+)/s)
+  if (traffic) {
+    const [, peak, sent, replies, pushes, pending, queued] = traffic
+    return `近 1 分钟网关流量：发送 ${sent}，回包 ${replies}，推送 ${pushes}，单秒峰值 ${peak}，在途 ${pending}，排队 ${queued}`
+  }
+
+  let message = rawMessage.replace(
     /(?:\b(?:friendGid|visitorGid|hostGid|targetGid|gid)\b|好友\s*(?:ID|编号)|访客\s*(?:ID|编号))["']?\s*[:：=]?\s*["']?\d+\b["']?/gi,
     '未命名好友',
   )

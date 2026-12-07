@@ -332,7 +332,7 @@ function openCareer() {
             <div
               v-for="acc in accounts"
               :key="acc.id || acc.uin"
-              class="w-full flex items-center gap-3 px-4 py-2 transition-colors hover:bg-[var(--ui-surface-soft)]"
+              class="w-full flex items-center gap-3 px-3 py-2 transition-colors hover:bg-[var(--ui-surface-soft)]"
               :style="{ backgroundColor: currentAccount?.id === acc.id ? 'color-mix(in srgb, var(--ui-primary) 10%, transparent)' : undefined }"
             >
               <button
@@ -382,14 +382,14 @@ function openCareer() {
               />
             </div>
           </template>
-          <div v-else class="px-4 py-3 text-center text-sm text-[var(--ui-muted)]">
+          <div v-else class="px-3 py-3 text-center text-sm text-[var(--ui-muted)]">
             暂无账号
           </div>
         </div>
         <button
           v-if="currentAccount"
           type="button"
-          class="w-full flex items-center gap-2 px-4 py-2 text-sm transition-colors hover:bg-[var(--ui-surface-soft)]"
+          class="w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors hover:bg-[var(--ui-surface-soft)]"
           @click="openCareer"
         >
           <span class="i-carbon-user-profile" aria-hidden="true" />
@@ -397,7 +397,7 @@ function openCareer() {
         </button>
         <div class="mt-1 border-t border-[var(--ui-border)] pt-1">
           <button
-            class="w-full flex items-center gap-2 px-4 py-2 text-sm transition-colors hover:bg-[var(--ui-surface-soft)]"
+            class="w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors hover:bg-[var(--ui-surface-soft)]"
             :style="{ color: 'var(--ui-primary)' }"
             @click="openAddAccount"
           >
@@ -406,7 +406,7 @@ function openCareer() {
           </button>
           <router-link
             :to="{ name: 'Settings', query: isRanchRoute(route) ? { space: 'ranch' } : {} }"
-            class="w-full flex items-center gap-2 px-4 py-2 text-sm transition-colors hover:bg-[var(--ui-surface-soft)]"
+            class="w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors hover:bg-[var(--ui-surface-soft)]"
             :style="{ color: 'var(--ui-primary)' }"
             @click="closeDropdown"
           >

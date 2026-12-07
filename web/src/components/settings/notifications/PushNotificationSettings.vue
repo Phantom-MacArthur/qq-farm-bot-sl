@@ -121,17 +121,18 @@ function applyDefault() {
 
     <template #body>
       <div v-if="draft" class="space-y-3">
-        <OfflineReminderCard v-model:config="draft" :disabled="!!pending" />
+        <OfflineReminderCard class="mx-3 mt-3" v-model:config="draft" :disabled="!!pending" />
         <NotificationFields
+          class="mx-3 mb-3"
           v-model:types="draft.notificationTypes"
           v-model:messages="messages"
           v-model:farm-activity-events="draft.farmActivityEvents"
           :disabled="!!pending"
         />
       </div>
-      <p v-else-if="!currentAccountId" class="text-sm text-gray-500" role="status">请先选择账号</p>
-      <p v-else-if="loading" class="text-sm text-gray-500" role="status">读取中…</p>
-      <BaseButton v-else variant="secondary" size="sm" @click="settingStore.fetchSettings(currentAccountId)">重新读取</BaseButton>
+      <p v-else-if="!currentAccountId" class="m-3 text-sm text-gray-500" role="status">请先选择账号</p>
+      <p v-else-if="loading" class="m-3 text-sm text-gray-500" role="status">读取中…</p>
+      <BaseButton v-else class="m-3" variant="secondary" size="sm" @click="settingStore.fetchSettings(currentAccountId)">重新读取</BaseButton>
     </template>
   </SettingsPanel>
 

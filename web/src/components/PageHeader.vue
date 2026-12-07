@@ -18,6 +18,8 @@ const route = useRoute()
       </h1>
     </div>
 
+    <span class="page-header__toast-anchor" aria-hidden="true" />
+
     <!-- 右侧：空间和账号 -->
     <div class="flex shrink-0 items-center gap-2">
       <GameSpaceSwitch v-if="route.name !== 'dashboard'" />
@@ -35,6 +37,23 @@ const route = useRoute()
   justify-content: space-between;
   gap: 12px;
   margin: 0;
+}
+
+@supports (left: anchor(left)) {
+  .page-header > div:first-child {
+    flex: 0 1 auto;
+  }
+
+  .page-header__toast-anchor {
+    anchor-name: --app-toast-lane;
+    flex: 1 1 0;
+    min-width: 0;
+    align-self: stretch;
+  }
+}
+
+.page-header__toast-anchor:empty {
+  pointer-events: none;
 }
 
 .page-header__brand {

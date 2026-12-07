@@ -4,7 +4,6 @@ import { NTab } from 'naive-ui/es/tabs'
 import { computed, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import PageTabs from '@/components/PageTabs.vue'
-import AutoCodeRefreshCard from '@/components/settings/AutoCodeRefreshCard.vue'
 import GameResourceSyncPanel from '@/components/settings/GameResourceSyncPanel.vue'
 import SystemUpdatePanel from '@/components/settings/SystemUpdatePanel.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -29,6 +28,7 @@ function showAlert(message: string, type: 'primary' | 'danger' = 'primary') {
 
 type SystemTab = 'login' | 'environment' | 'resources' | 'update'
 const activeSystemTab = ref<SystemTab>('login')
+const resourceTabOpened = ref(false)
 const systemTabs = [
   { key: 'login', label: '登录设置', icon: 'i-carbon-login' },
   { key: 'environment', label: '运行环境', icon: 'i-carbon-settings-adjust' },
@@ -36,6 +36,8 @@ const systemTabs = [
   { key: 'update', label: '版本更新', icon: 'i-carbon-upgrade' },
 ] as const
 function setActiveSystemTab(value: string) {
+  if (value === 'resources')
+    resourceTabOpened.value = true
   if (systemTabs.some(tab => tab.key === value))
     activeSystemTab.value = value as SystemTab
 }
@@ -95,7 +97,7 @@ async function handleTestCaptureConfig() {
 
 // ==================== 微信 code 定时刷新 ====================
 const localAutoCodeRefresh = ref<AutoCodeRefreshConfig>({ enabled: true, intervalMinutes: 2, maxRetries: 8 })
-const autoCodeRefreshSaving = ref(false)
+const reloginIntervalMinutes = ref<number | string>(5)
 
 async function fetchAutoCodeRefresh() {
   const result = await settingStore.fetchAutoCodeRefresh()
@@ -104,24 +106,7 @@ async function fetchAutoCodeRefresh() {
     return
   }
   localAutoCodeRefresh.value = { ...settingStore.autoCodeRefresh }
-}
-
-async function saveAutoCodeRefreshSettings() {
-  if (autoCodeRefreshSaving.value)
-    return
-  autoCodeRefreshSaving.value = true
-  try {
-    const result = await settingStore.saveAutoCodeRefresh(localAutoCodeRefresh.value)
-    if (!result.ok)
-      throw new Error(result.error || '保存失败')
-    showAlert('微信code定时刷新设置已保存')
-  }
-  catch (error: any) {
-    showAlert(error.response?.data?.error || error.message || '刷新设置保存失败', 'danger')
-  }
-  finally {
-    autoCodeRefreshSaving.value = false
-  }
+  reloginIntervalMinutes.value = (localAutoCodeRefresh.value.offlineDelaySeconds ?? 300) / 60
 }
 
 // “立即刷新”入口已从设置卡片中移除；取码仍由账号启动前的 settingStore.runAutoCodeRefresh(id)
@@ -252,6 +237,11 @@ async function loadSystemConfig() {
 }
 
 async function handleSaveLoginSettings() {
+  const interval = Number(reloginIntervalMinutes.value)
+  if (localAutoCodeRefresh.value.enabled && (!Number.isInteger(interval) || interval < 1 || interval > 1440)) {
+    showAlert('重登间隔请输入 1–1440 的整数分钟', 'danger')
+    return
+  }
   if (localLoginSettings.value.qqQrLogin
     && (!localLoginSettings.value.napCatEndpoint.trim() || !localLoginSettings.value.napCatSignature.trim())) {
     showAlert('开启 QQ 扫码登录前，请配置 NapCat 接口地址和接口签名', 'danger')
@@ -276,7 +266,17 @@ async function handleSaveLoginSettings() {
       return
     }
     localCaptureConfig.value = normalizeCaptureConfig(captureResult.data)
-    showAlert('登录设置与抓包设置已保存', 'primary')
+    const result = await settingStore.saveAutoCodeRefresh({
+      ...localAutoCodeRefresh.value,
+      ...(localAutoCodeRefresh.value.enabled ? { offlineDelaySeconds: interval * 60 } : {}),
+    })
+    if (!result.ok) {
+      showAlert(`登录和抓包设置已保存，重登设置保存失败: ${result.error || '未知错误'}`, 'danger')
+      return
+    }
+    localAutoCodeRefresh.value = { ...settingStore.autoCodeRefresh }
+    reloginIntervalMinutes.value = (localAutoCodeRefresh.value.offlineDelaySeconds ?? 300) / 60
+    showAlert('登录设置已保存')
   }
   catch (e: any) {
     showAlert(`${loginSaved ? '登录设置已保存，抓包设置保存失败' : '保存失败'}: ${getApiErrorMessage(e, '未知错误')}`, 'danger')
@@ -345,12 +345,12 @@ onMounted(async () => {
 
       <SystemUpdatePanel v-if="activeSystemTab === 'update'" />
 
-      <div v-else class="settings-body panel-fill">
+      <div v-show="activeSystemTab !== 'update'" class="settings-body panel-fill">
         <!-- 系统设置 -->
-        <div class="space-y-4">
+        <div class="space-y-3">
           <div class="system-settings-content flex flex-col gap-3">
-            <section v-if="activeSystemTab === 'environment'" class="page-card-surface rounded-lg margin-shell"><span class="margin-content !m-3">
-              <div class="panel-titlebar mb-4 justify-between margin-shell"><span class="margin-content">
+            <section v-if="activeSystemTab === 'environment'" class="page-card-surface rounded-lg margin-shell"><span class="margin-content !m-0">
+              <div class="panel-titlebar panel-titlebar--flush justify-between margin-shell"><span class="margin-content">
                 <div class="ml-auto flex shrink-0 items-center gap-2">
                   <BaseButton variant="secondary" class="!w-auto !min-w-0" :disabled="systemConfigLoading" :loading="systemConfigSaving" @click="handleResetSystemConfig">
                     重置
@@ -429,7 +429,7 @@ onMounted(async () => {
                     type="text"
                     placeholder="wifi"
                   />
-                  <div class="col-span-full pr-3">
+                  <div class="col-span-full mr-3">
                     <BaseInput
                       v-model="localSystemConfig.deviceInfo.userAgent"
                       label="User-Agent"
@@ -441,19 +441,11 @@ onMounted(async () => {
               </div>
             </span></section>
 
-            <section v-if="activeSystemTab === 'resources'" class="page-card-surface rounded-lg p-4" aria-label="资源同步">
-              <GameResourceSyncPanel />
-            </section>
+            <GameResourceSyncPanel v-if="resourceTabOpened" v-show="activeSystemTab === 'resources'" />
 
             <div v-if="activeSystemTab === 'login'" class="system-settings-form min-w-0 flex flex-col gap-3">
-              <AutoCodeRefreshCard
-                v-model:config="localAutoCodeRefresh"
-                :loading="settingStore.autoCodeRefreshLoading"
-                :saving="autoCodeRefreshSaving"
-                @save="saveAutoCodeRefreshSettings"
-              />
-              <section class="page-card-surface rounded-lg margin-shell"><span class="margin-content !m-3">
-                <div class="panel-titlebar mb-4 justify-between margin-shell"><span class="margin-content">
+              <section class="page-card-surface rounded-lg margin-shell"><span class="margin-content !m-0">
+                <div class="panel-titlebar panel-titlebar--flush justify-between margin-shell"><span class="margin-content">
                   <div class="ml-auto flex shrink-0 items-center gap-2">
                     <BaseButton
                       variant="secondary"
@@ -467,6 +459,7 @@ onMounted(async () => {
                       variant="primary"
                       size="sm"
                       :loading="loginSettingsSaving"
+                      :disabled="settingStore.autoCodeRefreshLoading"
                       @click="handleSaveLoginSettings"
                     >
                       保存
@@ -474,18 +467,34 @@ onMounted(async () => {
                   </div>
                 </span></div>
 
-                <div class="grid grid-cols-2 gap-2">
+                <div class="settings-grid--compact grid grid-cols-1 items-center gap-x-3 gap-y-3 sm:grid-cols-2">
+                  <BaseSwitch
+                    v-model="localAutoCodeRefresh.enabled"
+                    label="启用微信掉线重登"
+                    :disabled="loginSettingsSaving || settingStore.autoCodeRefreshLoading"
+                  />
+                  <div>
+                    <BaseInput
+                      v-if="localAutoCodeRefresh.enabled"
+                      id="wx-relogin-interval"
+                      v-model="reloginIntervalMinutes"
+                      inline-label
+                      label="重登间隔（分钟）"
+                      type="number"
+                      :min="1"
+                      :max="1440"
+                      :disabled="loginSettingsSaving || settingStore.autoCodeRefreshLoading"
+                    />
+                  </div>
                   <BaseSwitch v-model="localCaptureConfig.enabled" label="启用抓包登录" />
                   <BaseSwitch v-model="localCaptureConfig.autoImportQqGids" label="自动导入 QQ 好友" :disabled="!localCaptureConfig.enabled" />
-                </div>
-                <div class="grid grid-cols-2 mt-4 gap-2">
                   <BaseSwitch v-model="localLoginSettings.wechatQrLogin" label="微信扫码登录" />
                   <BaseSwitch v-model="localLoginSettings.qqQrLogin" label="QQ扫码登录" />
                 </div>
 
                 <div
                   v-if="localLoginSettings.qqQrLogin"
-                  class="grid grid-cols-2 mt-4 gap-3"
+                  class="grid grid-cols-2 mt-3 gap-3"
                 >
                   <BaseInput
                     v-model="localLoginSettings.napCatEndpoint"
@@ -512,15 +521,14 @@ onMounted(async () => {
 <style scoped>
 .system-settings-content :deep(.panel-titlebar) {
   margin-bottom: 0;
-  margin-inline: calc(-1 * var(--ui-settings-space));
   --inset-top: var(--ui-settings-space);
   --inset-right: var(--ui-settings-space);
   --inset-bottom: var(--ui-settings-space);
   --inset-left: var(--ui-settings-space);
 }
 
-.system-settings-content :deep(.panel-titlebar + *) {
-  margin-top: 12px;
+.system-settings-content :deep(.panel-titlebar + :not(.settings-panel__body)) {
+  margin: var(--ui-settings-space);
 }
 
 .system-settings-content :deep(.base-switch__label) {

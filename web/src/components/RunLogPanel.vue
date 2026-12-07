@@ -8,7 +8,6 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import {
   LOG_CACHE_LIMIT,
-  LOG_EVENTS,
   LOG_LEVELS,
   LOG_MODULES,
   PARENT_MODULE_QUERY,
@@ -44,7 +43,6 @@ const { logs: statusLogs, realtimeConnected, realtimeLogsEnabled } = storeToRefs
 const { currentAccountId } = storeToRefs(accountStore)
 
 const modules = LOG_MODULES
-const events = LOG_EVENTS
 const levels = LOG_LEVELS
 const eventLabelMap = buildEventLabelMap()
 
@@ -54,7 +52,7 @@ const clearingLogs = ref(false)
 
 const filter = reactive({ module: '', submodule: '', event: '', keyword: '', level: '' })
 const hasActiveLogFilter = computed(() =>
-  !!(filter.module || filter.submodule || filter.event || filter.keyword || filter.level),
+  !!(filter.module || filter.submodule || filter.keyword || filter.level),
 )
 
 // 二级子模块选项：有父模块时跟随父模块；无父模块时展示全部子模块（去重）
@@ -98,12 +96,29 @@ function matchSubmodule(log: any): boolean {
 // 不在聚合前截断：逐块务农日志密集，先截断会把可聚合的原始行切掉，
 // 导致聚合后实际日志远少于 maxLogs。这里取缓存的全部（最多 LOG_CACHE_LIMIT），
 // 聚合完成后再由 logGroups 截到实际显示上限。
-const allLogs = computed(() => {
+const logsBeforeEvent = computed(() => {
   return [...(statusLogs.value || [])]
     .filter(matchSubmodule)
     .filter(l => !filter.level || getLogLevel(l) === filter.level)
     .sort((a: any, b: any) => a.ts - b.ts)
 })
+
+function eventKey(log: { meta?: { event?: unknown } }) {
+  const event = String(log.meta?.event ?? '').trim()
+  if (!event) return ''
+  return event === '铲除植物' ? '清理枯株' : getEventLabel(event) || '其他事件'
+}
+
+const eventOptions = computed(() => {
+  const names = new Set(logsBeforeEvent.value.map(eventKey).filter(Boolean))
+  if (filter.event) names.add(filter.event)
+  return [{ label: '所有事件', value: '' }, ...[...names].sort((a, b) => a.localeCompare(b, 'zh-CN'))
+    .map(name => ({ label: name, value: name }))]
+})
+
+const allLogs = computed(() => filter.event
+  ? logsBeforeEvent.value.filter(log => eventKey(log) === filter.event)
+  : logsBeforeEvent.value)
 
 type LogLevel = 'error' | 'warn' | 'success' | 'info'
 function getLogLevel(log: any): LogLevel {
@@ -207,7 +222,7 @@ function mergeCycles(blocks: any[][]): any[] {
   const buyCount = buyMsgs.reduce((s, m) => s + (Number(/x(\d+)/.exec(m)?.[1]) || 0), 0)
   const buyGold = buyMsgs.reduce((s, m) => s + (Number(/花费\s*([\d,]+)/.exec(m)?.[1]?.replace(/,/g, '')) || 0), 0)
   const buyName = /已购买(.+?)种子/.exec(buyMsgs[0] || '')?.[1] || ''
-  out.push({ ...base(1), msg: `已购买${buyName}种子 x${buyCount}, 花费 ${buyGold.toLocaleString('zh-CN')} 金币` })
+  out.push({ ...base(1), msg: `已购买${buyName}种子 ×${buyCount}, 花费 ${buyGold.toLocaleString('zh-CN')} 金币` })
   // 种植种子：合并土地号列表
   const plantMsgs = pick(2).map(l => String(l?.msg || ''))
   const landNums: string[] = []
@@ -303,7 +318,7 @@ const activeFilterChips = computed<ActiveFilterChip[]>(() => {
   const chips: ActiveFilterChip[] = []
   if (filter.module) chips.push({ key: 'module', label: `模块：${modules.find(m => m.value === filter.module)?.label || filter.module}` })
   if (filter.submodule) chips.push({ key: 'submodule', label: `子模块：${submoduleOptions.value.find(s => s.value === filter.submodule)?.label || filter.submodule}` })
-  if (filter.event) chips.push({ key: 'event', label: `事件：${events.find(e => e.value === filter.event)?.label || filter.event}` })
+  if (filter.event) chips.push({ key: 'event', label: `事件：${filter.event}` })
   if (filter.level) chips.push({ key: 'level', label: `等级：${levels.find(l => l.value === filter.level)?.label || filter.level}` })
   if (filter.keyword) chips.push({ key: 'keyword', label: `关键词：${filter.keyword}` })
   return chips
@@ -328,7 +343,6 @@ async function loadLogs(force = false) {
       // 拉满缓存冗余，保证聚合前有足够原始行；聚合后再截到 maxLogs
       limit: LOG_CACHE_LIMIT,
       module: filter.module ? (PARENT_MODULE_QUERY[filter.module] || filter.module) : undefined,
-      event: filter.event || undefined,
       keyword: filter.keyword || undefined,
       // success/error 无后端布尔映射，靠前端 getLogLevel 过滤（拉全量）
       isWarn: filter.level === 'warn' ? true : filter.level === 'info' ? false : undefined,
@@ -339,6 +353,7 @@ function onLogFilterChange() { loadLogs(true) }
 function onLogSearchTrigger() { loadLogs(true) }
 
 watch(currentAccountId, async () => {
+  filter.event = ''
   // 强制重拉：否则「所有模块 + 实时连接」时 loadLogs 不会走 HTTP，
   // 切账号后列表停留在旧账号数据 / 部分 WS 推送上，小号会只显示农场日志
   await loadLogs(true)
@@ -416,7 +431,7 @@ function formatLogTime(timeStr: string) {
       <div class="run-log-filters">
         <BaseSelect v-model="filter.module" fit-width :options="modules" @change="onLogFilterChange" />
         <BaseSelect v-model="filter.submodule" fit-width :options="submoduleOptions" @change="onLogFilterChange" />
-        <BaseSelect v-model="filter.event" fit-width :options="events" @change="onLogFilterChange" />
+        <BaseSelect v-model="filter.event" fit-width :options="eventOptions" aria-label="筛选事件" />
         <BaseSelect v-model="filter.level" fit-width :options="levels" @change="onLogFilterChange" />
         <BaseInput v-model="filter.keyword" type="search" placeholder="关键词" clearable @keyup.enter="onLogSearchTrigger" @clear="onLogSearchTrigger" />
         <div class="run-log-filters__buttons">
@@ -433,7 +448,7 @@ function formatLogTime(timeStr: string) {
     <div v-if="activeFilterChips.length" class="run-log-chips">
       <span class="text-gray-400">筛选中</span>
       <button v-for="chip in activeFilterChips" :key="chip.key" class="run-log-chip" :title="`移除筛选：${chip.label}`" @click="removeFilter(chip.key)">
-        {{ chip.label }} <span class="opacity-60">×</span>
+        {{ chip.label }}
       </button>
       <button class="run-log-chip-clear" @click="clearAllLogFilters">清除全部</button>
     </div>
@@ -482,7 +497,7 @@ function formatLogTime(timeStr: string) {
 @media (max-width: 640px) {
   .run-log-filters { width: 100%; margin-left: 0; }
 }
-.run-log-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--ui-border); font-size: 12px; }
+.run-log-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px var(--ui-main-card-inset) 8px var(--ui-main-card-inset); border-bottom: 1px solid var(--ui-border); font-size: 12px; }
 .run-log-chip { border-radius: 9999px; padding: 3px 9px; font-size: 12px; background: color-mix(in srgb, var(--ui-primary) 12%, transparent); color: var(--ui-primary); }
 .run-log-chip-clear { margin-left: 4px; font-size: 12px; color: var(--ui-primary); }
 .run-log-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px; background: var(--ui-surface); font-size: var(--ui-content-item-font-height-tiny-12); line-height: 1.55; }
@@ -500,7 +515,7 @@ function formatLogTime(timeStr: string) {
 .run-log-expanded { margin: 0 8px 6px 40px; padding: 6px 8px; border-radius: 6px; }
 .run-log-expanded__row { display: flex; gap: 10px; padding: 2px 0; font-size: 12px; }
 .run-log-expanded__path { color: var(--ui-muted); white-space: nowrap; }
-.run-log-to-latest { position: absolute; right: 16px; bottom: 14px; display: flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 999px; font-size: 12px; color: var(--ui-ink); background: color-mix(in srgb, var(--ui-surface-strong) 82%, transparent); border: 1px solid var(--ui-border); backdrop-filter: blur(4px); }
+.run-log-to-latest { position: absolute; right: 12px; bottom: 14px; display: flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 999px; font-size: 12px; color: var(--ui-ink); background: color-mix(in srgb, var(--ui-surface-strong) 82%, transparent); border: 1px solid var(--ui-border); backdrop-filter: blur(4px); }
 .run-log-to-latest:hover { background: var(--ui-surface-strong); }
 @media (max-width: 640px) {
   .log-row { grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; }

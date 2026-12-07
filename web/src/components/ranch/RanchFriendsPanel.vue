@@ -319,7 +319,11 @@ function chooseMischiefPen(ranchId: string) {
 
     <section class="friends-card panel-scroll-layout page-card-surface rounded-2xl margin-shell"><span class="margin-content">
       <header class="friends-head panel-titlebar shrink-0 margin-shell" aria-label="牧场好友页面操作栏"><span class="margin-content">
-        <span class="friends__count">{{ activeTab === 'visitors' ? '最近访客' : showBlacklist ? `共 ${blacklist.length} 人` : `共 ${visible.length}/${friends.length} 位好友` }}</span>
+        <span class="friends__count">
+          <template v-if="activeTab === 'visitors'">最近访客</template>
+          <template v-else-if="showBlacklist">共 {{ blacklist.length }} 人</template>
+          <template v-else>共 {{ visible.length }}<template v-if="visible.length !== friends.length">/{{ friends.length }}</template> 位好友</template>
+        </span>
         <div v-if="activeTab !== 'visitors'" class="page-toolbar__actions friends-toolbar">
           <BaseInput v-if="!showBlacklist" v-model="query" type="search" placeholder="搜索好友名称" clearable />
           <RefreshButton
@@ -386,7 +390,7 @@ function chooseMischiefPen(ranchId: string) {
                       <span class="f-tag f-tag--blocked">已拉黑</span>
                     </span>
                     <span v-else-if="friend.level > 0 || (selected === friend.gid && detail?.level > 0)" class="friend-tags">
-                      <span class="f-tag f-tag--level">Lv.{{ friend.level > 0 ? friend.level : detail.level }}</span>
+                      <span class="f-tag f-tag--level">(Lv.{{ friend.level > 0 ? friend.level : detail.level }})</span>
                     </span>
                   </span>
                 </div>
@@ -468,7 +472,7 @@ function chooseMischiefPen(ranchId: string) {
         <div class="mischief-panel__content">
           <h2>选择放蚊子的栏舍</h2>
           <NButton v-for="pen in mischiefPens" :key="pen.id" secondary @click="chooseMischiefPen(pen.id)">{{ pen.name }}</NButton>
-          <NButton quaternary @click="mischiefTarget = ''">取消</NButton>
+          <NButton quaternary class="justify-self-end" @click="mischiefTarget = ''">取消</NButton>
         </div>
       </section>
     </NModal>
@@ -492,8 +496,8 @@ function chooseMischiefPen(ranchId: string) {
 }
 
 .friends-card {
-  --panel-pad: 16px;
-  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: var(--panel-pad); --inset-left: var(--panel-pad);
+  --panel-pad: var(--ui-main-card-inset);
+  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: var(--panel-pad); --inset-left: var(--ui-main-card-inset);
   overflow: clip;
 }
 
@@ -502,7 +506,7 @@ function chooseMischiefPen(ranchId: string) {
 }
 
 .friends__visitor-notice {
-  margin: 12px var(--panel-pad);
+  margin: 12px var(--panel-pad) 12px var(--ui-main-card-inset);
   color: var(--ui-muted);
   text-align: center;
 }
@@ -524,7 +528,7 @@ function chooseMischiefPen(ranchId: string) {
 
 .friends__loading,
 .friends__empty {
-  margin-inline: var(--panel-pad);
+  margin-inline: var(--ui-main-card-inset) var(--panel-pad);
 }
 
 .friends__loading {
@@ -704,14 +708,14 @@ function chooseMischiefPen(ranchId: string) {
 }
 
 .blacklist > :not(.blacklist__list) {
-  margin-inline: var(--panel-pad);
+  margin-inline: var(--ui-main-card-inset) var(--panel-pad);
 }
 
 .blacklist__item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px var(--panel-pad);
+  padding: 10px var(--panel-pad) 10px var(--ui-main-card-inset);
 }
 
 .friend-chevron {

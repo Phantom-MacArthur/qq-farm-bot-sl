@@ -4,30 +4,38 @@
  * 下半部是内容区，两者用表头底色（var(--ui-table-head)）区分，而不是靠卡片之间的留白。
  * 默认槽放标题栏操作，body 槽放正文。
  */
+defineProps<{ fitContent?: boolean }>()
 </script>
 
 <template>
-  <div class="settings-panel page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
-    <div class="settings-panel__toolbar panel-titlebar margin-shell"><span class="margin-content">
+  <div class="settings-panel page-card-surface rounded-2xl margin-shell" :class="fitContent ? 'settings-panel--fit-content' : 'panel-scroll-layout'"><div class="settings-panel__layout margin-content !m-0">
+    <div class="settings-panel__toolbar panel-titlebar panel-titlebar--flush margin-shell">
       <div class="settings-panel__actions">
         <slot />
       </div>
-    </span></div>
-    <div class="settings-panel__body panel-scroll-body">
+    </div>
+    <div class="settings-panel__body" :class="{ 'panel-scroll-body': !fitContent }">
       <slot name="body" />
     </div>
-  </span></div>
+  </div></div>
 </template>
 
 <style scoped>
 .settings-panel {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-settings-space);
-  --inset-top: var(--ui-settings-space);
-  --inset-right: var(--ui-settings-space);
-  --inset-bottom: var(--ui-settings-space);
-  --inset-left: var(--ui-settings-space);
+}
+
+.settings-panel__layout {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.settings-panel--fit-content,
+.settings-panel--fit-content > .settings-panel__layout {
+  flex: none;
 }
 
 .settings-panel--solid {
@@ -39,12 +47,10 @@
   overflow: clip;
 }
 
-/* 设置卡片的外边距为 12px，标题栏的上下留白沿用全局模板的 16px。 */
 .settings-panel__toolbar {
-  margin-block-start: calc(-1 * var(--ui-settings-space));
-  margin-inline: calc(-1 * var(--ui-settings-space));
-  --inset-right: var(--ui-settings-space);
-  --inset-left: var(--ui-settings-space);
+  position: relative;
+  top: auto;
+  flex: none;
 }
 
 .settings-panel__actions {
@@ -66,6 +72,18 @@
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
+}
+
+.settings-panel__actions > :deep(*) {
+  margin-block: var(--ui-settings-space);
+}
+
+.settings-panel__actions > :deep(:first-child) {
+  margin-inline-start: var(--ui-settings-space);
+}
+
+.settings-panel__actions > :deep(:last-child) {
+  margin-inline-end: var(--ui-settings-space);
 }
 
 .settings-panel__actions :deep(.n-button) {

@@ -81,7 +81,7 @@ const filterOptions = computed(() => props.filters.map(entry => ({
 }
 
 .book-toolbar__overview {
-  padding: 16px;
+  padding: var(--ui-main-card-inset);
   border-bottom: 1px solid var(--ui-border);
 }
 
@@ -91,12 +91,12 @@ const filterOptions = computed(() => props.filters.map(entry => ({
   flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
-  padding: 16px;
+  padding: var(--ui-main-card-inset);
 }
 
 .book-card__body {
   min-width: 0;
-  padding: 16px;
+  padding: var(--ui-main-card-inset);
 }
 
 .book-card__body:has(> .offline-state) {

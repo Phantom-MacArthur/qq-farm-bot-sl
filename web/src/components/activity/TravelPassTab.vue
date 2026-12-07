@@ -339,7 +339,7 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
   min-height: 112px;
   grid-template-columns: 82px minmax(0, 1fr);
   gap: 18px;
-  padding: 16px 20px;
+  padding: 12px 20px;
   border: 1px solid rgba(42, 112, 86, 0.18);
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.7);
@@ -453,7 +453,7 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
   right: auto;
   bottom: 0;
   left: auto;
-  margin: 16px -24px -24px;
+  margin: 12px -24px -24px;
   padding: 12px 24px;
   border-top: 1px solid rgba(45, 76, 65, 0.1);
   background: rgba(248, 251, 250, 0.82);

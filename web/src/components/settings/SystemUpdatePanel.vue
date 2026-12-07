@@ -6,6 +6,7 @@ import api, { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import GitRollbackPanel from '@/components/settings/GitRollbackPanel.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
+import SettingsPanel from '@/components/settings/SettingsPanel.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { useToastStore } from '@/stores/toast'
 
@@ -30,6 +31,7 @@ interface UpdateStatus {
   canApply: boolean
   deployBusy: boolean
   job: {
+    id: string
     status: 'running' | 'succeeded' | 'failed'
     phase: string
     detail?: string
@@ -51,6 +53,13 @@ const actionErrors: Record<UpdateAction, string> = {
 const toast = useToastStore()
 const requestConfig = { skipErrorToast: true, timeout: 90_000 }
 const status = ref<UpdateStatus | null>(null)
+const backupPanel = ref<InstanceType<typeof ReleaseRollbackPanel> | null>(null)
+const hasOrphans = computed(() => {
+  const summary = status.value?.releasesSummary
+  return summary && summary.orphanHostCount + summary.orphanWebCount > 0
+})
+const historyRevision = ref(0)
+const dirtyFilesExpanded = ref(false)
 const loading = ref(false)
 const action = ref<UpdateAction | null>(null)
 const failure = ref('')
@@ -59,9 +68,10 @@ const gitRollbackTarget = ref<GitCommit | null>(null)
 const gitRollbackError = ref('')
 const deploying = computed(() => !!status.value?.deployBusy || status.value?.job?.status === 'running')
 const disabled = computed(() => loading.value || !!action.value || deploying.value)
-const unavailableReason = computed(() =>
-  status.value?.unsupportedReason || status.value?.applyUnsupportedReason || '',
-)
+const unavailableReason = computed(() => {
+  const reason = status.value?.unsupportedReason || status.value?.applyUnsupportedReason || ''
+  return reason.startsWith('仅通过 start.sh 启动的后台托管模式') ? '' : reason
+})
 const applyDirtyFiles = computed(() => status.value?.applyDirtyFiles ?? status.value?.dirtyFiles ?? [])
 let pollTimer: ReturnType<typeof setTimeout> | undefined
 let viewActive = true
@@ -79,6 +89,9 @@ function schedulePoll() {
 function acceptStatus(next: UpdateStatus) {
   if (!viewActive)
     return
+  const previousJob = status.value?.job
+  if (next.job?.status === 'succeeded' && previousJob?.status === 'running' && previousJob.id === next.job.id)
+    toast.success(next.job.phase || '更新已完成')
   statusRevision++
   status.value = next
   schedulePoll()
@@ -139,6 +152,8 @@ async function runAction(next: UpdateAction) {
     if (!data?.ok || !nextStatus)
       throw new Error(getApiErrorMessage(data, actionErrors[next]))
     acceptStatus(nextStatus)
+    if (next === 'check')
+      historyRevision.value++
     if (!viewActive)
       return
     if (next === 'apply')
@@ -169,6 +184,11 @@ async function runAction(next: UpdateAction) {
   }
 }
 
+function formatVersion(branch: string, commit?: string) {
+  const shortCommit = commit?.slice(0, 7)
+  return branch ? `${branch}(${shortCommit || '未知'})` : shortCommit || '未知'
+}
+
 onMounted(() => loadStatus())
 onBeforeUnmount(() => {
   viewActive = false
@@ -178,82 +198,86 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-w-0 panel-fill gap-3">
-    <section class="page-card-surface shrink-0 rounded-lg p-4 space-y-3" aria-labelledby="system-update-title">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="system-update-title" class="text-sm font-semibold">
-          助手程序版本
-        </h2>
-        <div v-if="status" class="flex flex-wrap gap-2">
-          <BaseButton size="sm" variant="secondary" :disabled="disabled || !status.canCheck" :loading="action === 'check'" @click="runAction('check')">
-            检查更新
-          </BaseButton>
-          <BaseButton
-            v-if="status.behindCount > 0 && status.canPull"
-            size="sm"
-            variant="secondary"
-            :disabled="disabled"
-            :loading="action === 'pull'"
-            @click="runAction('pull')"
-          >
-            仅拉取代码
-          </BaseButton>
-          <BaseButton
-            v-if="status.applySupported"
-            size="sm"
-            variant="primary"
-            :disabled="disabled || !status.canApply"
-            :loading="action === 'apply'"
-            @click="confirmApplyOpen = true"
-          >
-            {{ status.behindCount > 0 ? '拉取并更新' : '应用更新' }}
-          </BaseButton>
-        </div>
+  <div class="system-update-panel min-w-0 panel-fill gap-3">
+    <SettingsPanel fit-content class="settings-panel--solid" aria-label="版本更新">
+      <span class="shrink-0 text-sm text-[var(--ui-muted)]">仅通过 start.sh 启动的后台托管模式支持网页一键版本更新</span>
+      <BaseButton
+        v-if="status && status.behindCount > 0 && status.canPull"
+        size="sm"
+        variant="secondary"
+        :disabled="disabled"
+        :loading="action === 'pull'"
+        @click="runAction('pull')"
+      >
+        仅拉取代码
+      </BaseButton>
+      <BaseButton
+        v-if="status?.applySupported"
+        size="sm"
+        variant="primary"
+        :disabled="disabled || !status.canApply"
+        :loading="action === 'apply'"
+        @click="confirmApplyOpen = true"
+      >
+        {{ status.behindCount > 0 ? '拉取并更新' : '应用更新' }}
+      </BaseButton>
+      <div class="ml-auto flex shrink-0 items-center gap-2">
+        <BaseButton size="sm" variant="primary" :disabled="disabled || (status != null && !status.canCheck)" :loading="action === 'check'" @click="status ? runAction('check') : loadStatus()">
+          <template #icon><span class="i-carbon-renew" aria-hidden="true" /></template>
+          {{ !loading && !status ? '重新读取' : '检查更新' }}
+        </BaseButton>
+        <BaseButton v-if="hasOrphans" size="sm" variant="danger" :disabled="disabled || !backupPanel || backupPanel.isBusy" @click="backupPanel?.requestCleanOrphans()">
+          <template #icon><span class="i-carbon-trash-can" aria-hidden="true" /></template>
+          清理残留
+        </BaseButton>
       </div>
-
-      <p v-if="loading && !status" role="status">正在读取版本状态…</p>
-      <div v-if="status" class="space-y-2">
-        <dl class="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-          <div><dt class="inline text-[var(--ui-muted)]">运行版本</dt> <dd class="inline font-mono">{{ status.startupCommit?.slice(0, 7) || '未知' }}</dd></div>
-          <div><dt class="inline text-[var(--ui-muted)]">本地代码</dt> <dd class="inline font-mono">{{ status.shortCommit || '未知' }}</dd></div>
-          <div v-if="status.branch"><dt class="inline text-[var(--ui-muted)]">分支</dt> <dd class="inline">{{ status.branch }}</dd></div>
-          <div v-if="status.upstream"><dt class="inline text-[var(--ui-muted)]">跟踪分支</dt> <dd class="inline">{{ status.upstream }}</dd></div>
-        </dl>
-        <p v-if="status.behindCount > 0" class="text-sm">有 {{ status.behindCount }} 个提交可更新。</p>
-        <p v-if="status.needsApply && !status.canPull" class="text-sm">{{ status.updateHint }}</p>
-        <p v-if="status.aheadCount > 0" class="text-sm text-amber-700 dark:text-amber-300">
-          当前分支有 {{ status.aheadCount }} 个未推送的提交，面板更新已暂停。
-        </p>
-        <details v-if="status.dirtyFiles.length" class="text-sm text-amber-700 dark:text-amber-300">
-          <summary class="cursor-pointer">
+      <template #body>
+        <p v-if="loading && !status" role="status" class="m-3">正在读取版本状态…</p>
+        <div v-if="status" class="m-3 space-y-2">
+          <dl class="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm">
+            <div><dt class="inline text-[var(--ui-muted)]">运行版本</dt> <dd class="inline font-mono">{{ formatVersion(status.branch, status.startupCommit) }}</dd></div>
+            <div><dt class="inline text-[var(--ui-muted)]">本地代码</dt> <dd class="inline font-mono">{{ formatVersion(status.branch, status.shortCommit) }}</dd></div>
+          </dl>
+          <button
+            v-if="status.dirtyFiles.length"
+            type="button"
+            class="flex items-center gap-1 text-start text-sm text-amber-700 dark:text-amber-300"
+            :aria-expanded="dirtyFilesExpanded"
+            aria-controls="system-update-dirty-files"
+            @click="dirtyFilesExpanded = !dirtyFilesExpanded"
+          >
+            <span class="shrink-0" :class="dirtyFilesExpanded ? 'i-carbon-chevron-down' : 'i-carbon-chevron-right'" aria-hidden="true" />
             {{ applyDirtyFiles.length ? '有未提交的文件修改，面板更新已暂停。' : '本地构建产物有变化，拉取新提交时会先暂存这些文件。' }}
-          </summary>
-          <ul class="mt-1 list-none space-y-1 font-mono">
+          </button>
+          <ul v-if="status.dirtyFiles.length" v-show="dirtyFilesExpanded" id="system-update-dirty-files" class="list-none space-y-1 font-mono text-sm text-amber-700 dark:text-amber-300">
             <li v-for="file in applyDirtyFiles.length ? applyDirtyFiles : status.dirtyFiles" :key="file" class="break-all whitespace-pre-wrap">{{ file }}</li>
           </ul>
-        </details>
-        <p v-if="unavailableReason" class="text-sm text-[var(--ui-muted)]">{{ unavailableReason }}</p>
-        <p v-if="status.hostMaintenance" class="text-sm text-[var(--ui-muted)]">{{ status.hostMaintenance }}</p>
-        <p v-if="status.job || deploying" role="status" class="text-sm">
-          {{ status.job?.phase || '正在更新或回滚' }}
-          <span v-if="status.job?.error || status.job?.detail"> · {{ status.job.error || status.job.detail }}</span>
-        </p>
-      </div>
-      <p v-if="failure" role="alert" class="text-sm text-red-700 dark:text-red-300">{{ failure }}</p>
-      <BaseButton v-if="!loading && !status" size="sm" variant="secondary" @click="loadStatus()">重新读取</BaseButton>
-    </section>
+          <p v-if="status.behindCount > 0" class="text-sm">有 {{ status.behindCount }} 个提交可更新。</p>
+          <p v-if="status.needsApply && !status.canPull && !applyDirtyFiles.length" class="text-sm">{{ status.updateHint }}</p>
+          <p v-if="status.aheadCount > 0" class="text-sm text-amber-700 dark:text-amber-300">
+            当前分支有 {{ status.aheadCount }} 个未推送的提交，面板更新已暂停。
+          </p>
+          <p v-if="unavailableReason" class="text-sm text-[var(--ui-muted)]">{{ unavailableReason }}</p>
+          <p v-if="status.hostMaintenance" class="text-sm text-[var(--ui-muted)]">{{ status.hostMaintenance }}</p>
+          <p v-if="deploying || status.job?.status === 'failed'" role="status" class="text-sm">
+            {{ (status.job?.status !== 'succeeded' && status.job?.phase) || '正在更新或回滚' }}
+            <span v-if="status.job?.status !== 'succeeded' && (status.job?.error || status.job?.detail)"> · {{ status.job.error || status.job.detail }}</span>
+          </p>
+        </div>
+        <p v-if="failure" role="alert" class="m-3 text-sm text-red-700 dark:text-red-300">{{ failure }}</p>
+      </template>
+    </SettingsPanel>
 
     <ReleaseRollbackPanel
       v-if="status"
-      class="page-card-surface shrink-0 rounded-lg p-4"
+      ref="backupPanel"
+      class="page-card-surface shrink-0 rounded-lg margin-shell"
       :releases="status.releases"
       :summary="status.releasesSummary"
       :mode="status.mode"
       :apply-supported="status.applySupported"
       :apply-unsupported-reason="status.applyUnsupportedReason"
       :deploy-busy="deploying"
-      :keep-backups="status.keepBackups"
-      :manage-backups="false"
       :disabled="loading || !!action"
       @status-updated="acceptStatus"
     />
@@ -261,6 +285,7 @@ onBeforeUnmount(() => {
     <GitRollbackPanel
       v-if="status?.mode === 'source' && status.upstream"
       :key="status.upstream"
+      :revision="historyRevision"
       :active-commit="status.startupCommit"
       :apply-supported="status.applySupported"
       :disabled="disabled"
@@ -283,11 +308,23 @@ onBeforeUnmount(() => {
       :show="!!gitRollbackTarget"
       :loading="action === 'rollback-git'"
       title="确认按 Git 提交回滚"
+      compact
       :message="`准备提交 ${gitRollbackTarget?.shortCommit || ''} 对应的前后端。校验通过后再切换，面板可能短暂重连。`"
-      confirm-text="开始回滚"
+      confirm-text="确认"
       type="primary"
       @cancel="!action && (gitRollbackTarget = null)"
       @confirm="runAction('rollback-git')"
     />
   </div>
 </template>
+
+<style scoped>
+/* Keep the bottom space in the page's scrollable content when the cards overflow. */
+:global(.page-scroll:has(.system-update-panel .git-history-card)) {
+  --page-pad-bottom: 0px;
+}
+
+.system-update-panel > :deep(.git-history-card) {
+  margin-block-end: 12px;
+}
+</style>

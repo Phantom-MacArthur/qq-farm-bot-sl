@@ -618,12 +618,12 @@ onMounted(() => {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   color: var(--ui-ink);
 }
 
 .tea-content--page {
-  padding: 16px 0 32px;
+  padding: 12px 0 32px;
   container: tea-content / inline-size;
 }
 
@@ -703,7 +703,7 @@ p {
 }
 
 .tea-empty {
-  padding: 16px 0;
+  padding: 12px 0;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
   text-align: center;
@@ -932,7 +932,7 @@ p {
     'shelf';
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
-  gap: 16px;
+  gap: 12px;
 }
 
 .tea-shop__overview {
@@ -1111,7 +1111,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px 20px 18px;
+  padding: 12px 20px 18px;
 }
 
 .tea-staff__slots {
@@ -1286,7 +1286,7 @@ p {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding: 16px 14px 14px;
+  padding: 12px 14px 14px;
   text-align: center;
 }
 
@@ -1348,7 +1348,7 @@ p {
 
 /* —— 活动说明 —— */
 .tea-rules {
-  padding: 16px 24px;
+  padding: 12px 24px;
   column-width: 420px;
   column-gap: 40px;
 }
@@ -1459,7 +1459,7 @@ p {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   padding: 12px 14px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
@@ -1560,7 +1560,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 16px;
+  padding: 14px 12px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
   background: var(--ui-surface);
@@ -1805,7 +1805,7 @@ p {
       'shelf ops';
     grid-template-columns: minmax(0, 1fr) 380px;
     grid-template-rows: auto auto 1fr;
-    gap: 16px 20px;
+    gap: 12px 20px;
   }
 
   .tea-shop__ops {
@@ -1820,7 +1820,7 @@ p {
   .tea-row--fund {
     display: grid;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
   }
 
   .tea-row--level {
@@ -1846,7 +1846,7 @@ p {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
-    gap: 16px;
+    gap: 12px;
   }
 }
 
