@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui/es/button'
-import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -150,7 +149,7 @@ async function scrollToNext() {
 </script>
 
 <template>
-  <div class="book-page">
+  <div class="book-page panel-fill">
     <RanchGate :force-offline="isOffline" @retry="refresh">
       <template #offline="{ retry }">
         <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookTitle}筛选`" placeholder="搜索动物" disabled>
@@ -235,7 +234,12 @@ async function scrollToNext() {
         </BookToolbar>
 
         <NModal v-model:show="detailsOpen" @after-enter="scrollToNext">
-          <NCard title="巨大图鉴体重奖励" closable class="book-rewards-modal max-w-2xl w-[calc(100vw-24px)]" @close="detailsOpen = false">
+          <div
+            class="book-rewards-modal max-w-2xl w-[calc(100vw-24px)]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="巨大图鉴体重奖励"
+          >
             <div ref="rewardList" class="reward-list dialog-scroll custom-scrollbar" role="region" aria-label="体重奖励" tabindex="0">
               <div
                 v-for="level in levels"
@@ -257,12 +261,12 @@ async function scrollToNext() {
                 </span>
               </div>
             </div>
-            <template v-if="claimable" #footer>
+            <div v-if="claimable" class="book-rewards-footer">
               <NButton block type="primary" :disabled="disabled" @click="detailsOpen = false; request('claimIllustrated', { kind })">
                 领取奖励
               </NButton>
-            </template>
-          </NCard>
+            </div>
+          </div>
         </NModal>
       </template>
     </RanchGate>
@@ -277,10 +281,6 @@ async function scrollToNext() {
   gap: 12px;
 }
 
-.book-page:not(:has(.offline-state)) {
-  padding-bottom: 24px;
-}
-
 .book-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
@@ -288,27 +288,46 @@ async function scrollToNext() {
 }
 
 .book-rewards-modal {
-  max-height: calc(100dvh - 32px);
-}
-
-.book-rewards-modal :deep(.n-card-content) {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
+  container-type: inline-size;
+  display: grid;
+  max-height: calc(100dvh - 24px);
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  grid-template-rows: 12px minmax(0, auto) auto 12px;
   overflow: hidden;
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface-solid);
+  box-shadow: var(--ui-shadow-sm);
 }
 
 .reward-list {
-  display: flex;
+  --ui-dialog-scroll-gap: 0px;
+  display: grid;
   max-height: 60vh;
   min-height: 0;
-  flex-direction: column;
-  gap: 6px;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  /* 以弹窗宽度计算条目宽度，滚动条占用右侧留白。 */
+  grid-template-columns: 12px minmax(0, calc(100cqw - 24px)) minmax(0, 1fr);
+  align-content: start;
+  row-gap: 6px;
   overflow-y: auto;
+  scrollbar-gutter: auto;
+}
+
+.book-rewards-footer {
+  display: grid;
+  grid-row: 3;
+  grid-column: 2;
+  grid-template-rows: 12px auto;
+}
+
+.book-rewards-footer > * {
+  grid-row: 2;
 }
 
 .reward-row {
   display: grid;
+  grid-column: 2;
   grid-template-columns: 76px minmax(0, 1fr) 64px;
   align-items: center;
   gap: 12px;

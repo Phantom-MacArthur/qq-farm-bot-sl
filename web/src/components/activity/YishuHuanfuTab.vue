@@ -2,7 +2,6 @@
 import BaseInput from '@/components/ui/BaseInput.vue'
 import type { YishuHuanfuActivityDto, YishuHuanfuCatalogEntryDto, YishuHuanfuFriendShopDto } from '@/stores/activity-center'
 import type { YishuHuanfuTabKey } from './center/yishu-huanfu-details'
-import type { yishuSellMode } from '@/utils/account-feature-modules'
 import { computed, nextTick, ref } from 'vue'
 import { isYishuSaleTarget } from './center/yishu-huanfu-details'
 
@@ -15,7 +14,6 @@ const props = defineProps<{
   friendShopsLoading: boolean
   friendScanNote: string
   manualPending: number
-  quoteMode: ReturnType<typeof yishuSellMode> | null
   pendingShareKey?: boolean
   blockedShops?: { gid: string, name: string }[]
 }>()
@@ -162,14 +160,13 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
                 <button v-if="showShopForm" type="submit" class="yshf-button ghost compact" :disabled="pendingShareKey">保存</button>
               </form>
               <button
-                v-if="quoteMode && quoteMode !== 'off'"
                 type="button"
                 class="yshf-button ghost compact"
                 :disabled="!activity?.active || friendShopsLoading || manualPending > 0 || busy"
-                :title="quoteMode === 'manual' ? '手动查询一批好友铺子报价' : '刷新基础价或加成为 0 的已查铺子'"
+                title="手动查询一批好友铺子报价"
                 @click="emit('scanFriends', true)"
               >
-                {{ manualPending > 0 ? '询价中…' : quoteMode === 'manual' ? '开始询价' : '重新比价' }}
+                {{ manualPending > 0 ? '询价中…' : '开始询价' }}
               </button>
             </div>
           </div>

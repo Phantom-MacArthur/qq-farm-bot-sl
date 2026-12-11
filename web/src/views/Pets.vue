@@ -3,5 +3,7 @@ import PetPanel from '@/components/PetPanel.vue'
 </script>
 
 <template>
-  <PetPanel />
+  <div class="fixed-content-page">
+    <PetPanel />
+  </div>
 </template>

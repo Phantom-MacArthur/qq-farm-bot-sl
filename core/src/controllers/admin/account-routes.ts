@@ -733,7 +733,8 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
         }
         try {
-            const data = store.applyDefaultPlan(id);
+            const ownGid = ctx.provider?.getStatus?.(id)?.status?.gid;
+            const data = store.applyDefaultPlan(id, ownGid);
             if (ctx.provider && typeof ctx.provider.broadcastConfig === 'function') {
                 ctx.provider.broadcastConfig(id);
             }

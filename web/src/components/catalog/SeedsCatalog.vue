@@ -366,7 +366,7 @@ useReconnectRefresh(handleCalibrate)
 </script>
 
 <template>
-  <CatalogPanel v-model:page="currentPage" :loading="loading && !list.length" :page-count="totalPages">
+  <CatalogPanel v-model:page="currentPage" class="seed-catalog" :loading="loading && !list.length" :page-count="totalPages">
     <template #toolbar>
       <BaseInput v-model="searchKeyword" type="search" clearable placeholder="输入名称搜索" />
       <div class="catalog-tools">
@@ -394,7 +394,7 @@ useReconnectRefresh(handleCalibrate)
     <div v-if="filtered.length === 0" class="catalog-empty">
       {{ !list.length && panelUnavailable ? '联网后可读取种子目录' : searchKeyword ? '没有匹配的种子' : '暂无种子数据' }}
     </div>
-    <div v-else class="catalog-table-scroll overflow-x-auto">
+    <div v-else class="catalog-table-scroll panel-end-space overflow-x-auto">
       <table class="catalog-table seed-table w-full table-fixed whitespace-nowrap text-center text-sm">
         <colgroup>
           <col v-for="(width, i) in seedColumnWidths" :key="i" :style="{ width }">
@@ -531,6 +531,10 @@ useReconnectRefresh(handleCalibrate)
 </template>
 
 <style scoped>
+.seed-table > tbody > tr:last-child > td {
+  padding-block-end: 0;
+}
+
 .catalog-empty {
   padding: 64px var(--ui-main-card-inset);
   text-align: center;

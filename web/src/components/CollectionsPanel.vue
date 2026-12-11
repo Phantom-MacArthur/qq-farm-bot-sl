@@ -130,7 +130,7 @@ onBeforeUnmount(() => store.reset())
 </script>
 
 <template>
-  <div class="book-page panel-fill">
+  <div class="book-page collections-page">
     <div v-if="!isOffline && (presence === 'unknown' || (loading && !data))" class="book-loading" role="status" aria-label="正在读取藏品">
       <span class="i-svg-spinners-90-ring-with-bg" />
     </div>
@@ -291,10 +291,6 @@ onBeforeUnmount(() => store.reset())
   min-width: 0;
   flex-direction: column;
   gap: 12px;
-}
-
-.book-page:not(:has(> .offline-state)) {
-  padding-bottom: 12px;
 }
 
 .book-loading {

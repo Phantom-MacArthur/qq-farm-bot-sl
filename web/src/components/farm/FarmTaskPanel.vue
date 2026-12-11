@@ -83,7 +83,7 @@ watch([currentAccountId, presence, () => active], ([id, next, visible]) => {
           />
         </div>
       </span></div>
-      <div class="panel-scroll-body panel-scroll-body--bleed">
+      <div class="panel-scroll-body panel-scroll-body--bleed panel-end-space">
         <EmptyState v-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
         <OfflineState v-else-if="isOffline" />
         <OfflineState v-else-if="presence === 'unknown' && statusError && !statusLoading" :title="statusError" :retry="refresh" />

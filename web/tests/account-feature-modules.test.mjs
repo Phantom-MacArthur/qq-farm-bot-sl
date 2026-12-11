@@ -26,7 +26,6 @@ const {
   isModuleEnabled,
   setSharedFriendAction,
   wereActivityRewardSettingsSaved,
-  yishuAutomationDraft,
 } = module.exports
 
 function createContext(automationOverrides = {}, strategyOverrides = {}, automationTopOverrides = {}) {
@@ -134,29 +133,10 @@ test('activity card saves all four Muge reward choices', () => {
   assert.deepEqual(getModuleAutomation('activity', settings), settings)
 })
 
-test('Yishu draft defaults the minimum quote and preserves a configured zero', () => {
-  assert.equal(yishuAutomationDraft({}).yishu_sell_min_price, 450)
-  const draft = yishuAutomationDraft({ yishu_sell_min_price: 0 })
-  assert.equal(getModuleAutomation('activity', draft).yishu_sell_min_price, 0)
-})
-
-test('Yishu draft defaults to noon and preserves a previously saved sale time', () => {
-  assert.equal(yishuAutomationDraft({}).yishu_sell_after_time, '12:00')
-  assert.equal(yishuAutomationDraft({ yishu_sell_after_time: '' }).yishu_sell_after_time, '12:00')
-  assert.equal(yishuAutomationDraft({ yishu_sell_after_time: '22:00' }).yishu_sell_after_time, '22:00')
-})
-
-test('Yishu draft migrates the former confirmation mode to quote-only mode', () => {
-  assert.equal(yishuAutomationDraft({ yishu_sell_mode: 'confirm', yishu_auto_sell: true }).yishu_sell_mode, 'scan')
-  assert.equal(yishuAutomationDraft({ yishu_sell_mode: 'auto' }).yishu_sell_mode, 'auto')
-})
-
-test('Yishu preserves all four modes in the activity settings payload', () => {
-  for (const mode of ['off', 'manual', 'scan', 'auto']) {
-    const payload = getModuleAutomation('activity', yishuAutomationDraft({ yishu_sell_mode: mode }))
-    assert.equal(payload.yishu_sell_mode, mode)
-    assert.equal(wereActivityRewardSettingsSaved({ yishu_sell_mode: mode }, payload), true)
-  }
+test('activity settings omit legacy Yishu automation fields', () => {
+  assert.deepEqual(getModuleAutomation('activity', {
+    solar_calendar_answer_quiz: true, yishu_sell_mode: 'auto', yishu_plant: true,
+  }), { solar_calendar_answer_quiz: true })
 })
 
 test('a backend must echo the requested reward settings before the activity draft closes', () => {

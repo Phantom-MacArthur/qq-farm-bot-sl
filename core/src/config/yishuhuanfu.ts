@@ -20,13 +20,6 @@ export function normalizeYishuMinPrice(value: unknown): number {
     return Number.isSafeInteger(price) && price >= 0 ? price : YISHU_MIN_PRICE;
 }
 
-export function yishuSellMode(input: { yishu_sell_mode?: unknown; yishu_auto_sell?: boolean }): YishuSellMode {
-    const mode = input.yishu_sell_mode;
-    if (mode === 'confirm') return 'scan';
-    if (mode === 'off' || mode === 'manual' || mode === 'scan' || mode === 'auto') return mode;
-    return input.yishu_auto_sell === false ? 'off' : 'auto';
-}
-
 export function yishuDayStart(seconds: number): number {
     return Math.floor((seconds + BEIJING_OFFSET) / DAY_SECONDS) * DAY_SECONDS - BEIJING_OFFSET;
 }

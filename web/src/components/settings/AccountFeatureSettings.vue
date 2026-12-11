@@ -19,6 +19,7 @@ import { applyAllowedMysteryShopCurrency, applyModuleEnabled, FEATURE_MODULES, g
 
 const props = defineProps<{
   accountId: string
+  accountGid: string
   connected: boolean
   ranchAnimalOptions: Array<{ value: number, label: string, kind: string }>
   ranchAnimalOptionsLoading: boolean
@@ -50,15 +51,21 @@ const friendStore = useFriendStore()
 const closeFriendPickerOpen = ref(false)
 const closeFriendSearch = ref('')
 const selectedCloseFriendGids = ref<string[]>([])
+function excludeOwnGid(gids: string[]) {
+  return gids.filter(gid => String(gid).trim() !== props.accountGid)
+}
+
+const configuredCloseFriendGids = computed(() => excludeOwnGid(auto.value.close_friend_auto_gids ?? []))
+const selectedCloseFriendCount = computed(() => excludeOwnGid(selectedCloseFriendGids.value).length)
 const visibleCloseFriends = computed(() => {
   const query = closeFriendSearch.value.trim().toLowerCase()
-  return friendStore.friends.filter(friend => String(friend.gid).includes(query)
-    || (friend.name || '').toLowerCase().includes(query))
+  return friendStore.friends.filter(friend => String(friend.gid) !== props.accountGid
+    && (String(friend.gid).includes(query) || (friend.name || '').toLowerCase().includes(query)))
 })
 
 function openCloseFriendPicker() {
   closeFriendSearch.value = ''
-  selectedCloseFriendGids.value = [...(auto.value.close_friend_auto_gids ?? [])]
+  selectedCloseFriendGids.value = [...configuredCloseFriendGids.value]
   closeFriendPickerOpen.value = true
   if (props.accountId)
     void friendStore.fetchFriends(props.accountId, true)
@@ -71,7 +78,7 @@ function setCloseFriendSelected(gid: string, checked: boolean) {
 }
 
 function confirmCloseFriends() {
-  auto.value.close_friend_auto_gids = selectedCloseFriendGids.value
+  auto.value.close_friend_auto_gids = excludeOwnGid(selectedCloseFriendGids.value)
   auto.value.close_friend_auto_place_item = true
   closeFriendPickerOpen.value = false
 }
@@ -453,12 +460,12 @@ async function saveRanchCubs() {
                 <div class="settings-group__title">
                   自动补肥参数
                 </div>
-                <div v-for="row in activeFertilizerBuyRows" :key="row.enabled" class="space-y-2">
+                <div v-for="row in activeFertilizerBuyRows" :key="row.enabled" class="flex flex-col gap-2">
                   <div class="settings-note">{{ row.label }}</div>
-                  <div class="grid grid-cols-3 gap-2">
-                    <BaseInput v-model.number="automation[row.count]" label="购买数量" type="number" min="1" max="10000" :aria-label="`${row.label}购买数量`" />
-                    <BaseInput v-model.number="automation[row.threshold]" label="触发阈值 (小时)" type="number" min="1" max="990" :aria-label="`${row.label}触发阈值 (小时)`" />
-                    <BaseInput v-model.number="automation[row.interval]" label="检测间隔 (分钟)" type="number" min="1" max="1440" :aria-label="`${row.label}检测间隔 (分钟)`" />
+                  <div class="fertilizer-buy-fields">
+                    <BaseInput v-model.number="automation[row.count]" inline-label label="购买数量" type="number" min="1" max="10000" :aria-label="`${row.label}购买数量`" />
+                    <BaseInput v-model.number="automation[row.threshold]" inline-label label="触发阈值 (小时)" type="number" min="1" max="990" :aria-label="`${row.label}触发阈值 (小时)`" />
+                    <BaseInput v-model.number="automation[row.interval]" inline-label label="检测间隔 (分钟)" type="number" min="1" max="1440" :aria-label="`${row.label}检测间隔 (分钟)`" />
                   </div>
                 </div>
               </section>
@@ -590,7 +597,7 @@ async function saveRanchCubs() {
                       :aria-hidden="!auto.close_friend_auto_place_item"
                       @click="openCloseFriendPicker"
                     >
-                      已选好友({{ auto.close_friend_auto_gids?.length ?? 0 }})
+                      已选好友({{ configuredCloseFriendGids.length }})
                     </BaseButton>
                   </div>
                 </div>
@@ -758,7 +765,7 @@ async function saveRanchCubs() {
         </div>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <span class="text-xs ui-text-muted">已选 {{ selectedCloseFriendGids.length }} 人</span>
+        <span class="text-xs ui-text-muted">已选 {{ selectedCloseFriendCount }} 人</span>
         <div class="flex gap-2">
           <BaseButton size="sm" @click="confirmCloseFriends">确定</BaseButton>
           <BaseButton size="sm" variant="secondary" @click="closeFriendPickerOpen = false">取消</BaseButton>
@@ -769,6 +776,17 @@ async function saveRanchCubs() {
 </template>
 
 <style scoped>
+.fertilizer-buy-fields :deep(.base-field--inline) {
+  justify-content: space-between;
+}
+
+.fertilizer-buy-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(max-content, 1fr));
+  gap: 8px;
+  overflow-x: auto;
+}
+
 .rare-shop-time-picker :deep(.n-input) {
   --n-height: var(--ui-compact-field-height) !important;
   --n-border-radius: var(--ui-compact-field-radius) !important;

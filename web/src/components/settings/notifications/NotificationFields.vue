@@ -67,7 +67,6 @@ const activityCheckboxTheme = { borderRadius: '3px', fontSizeSmall: 'var(--ui-fo
 <style scoped>
 .notification-fields {
   padding-inline: 4px;
-  padding-block-end: 8px;
 }
 
 .farm-activity-row {

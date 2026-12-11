@@ -715,7 +715,7 @@ watch(pet, (value) => {
   background: #fff;
   color: var(--ui-primary);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
   cursor: pointer;
 }
 
@@ -738,7 +738,7 @@ watch(pet, (value) => {
 
 .pet-title small {
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
   letter-spacing: 0.04em;
   color: var(--pet-muted);
 }
@@ -747,7 +747,7 @@ watch(pet, (value) => {
   margin: 0;
   overflow: hidden;
   font-size: var(--ui-font-size-large-15);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -765,7 +765,7 @@ watch(pet, (value) => {
   background: #fff;
   color: var(--pet-ink-2);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -796,7 +796,7 @@ watch(pet, (value) => {
   background: #fff;
   color: var(--pet-accent-deep);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   list-style: none;
@@ -936,7 +936,7 @@ watch(pet, (value) => {
   border-radius: 10px;
   background: #fff;
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
   color: var(--pet-ink-2);
 }
 
@@ -954,7 +954,7 @@ watch(pet, (value) => {
   background: transparent;
   color: inherit;
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
   cursor: pointer;
 }
 
@@ -1021,7 +1021,7 @@ watch(pet, (value) => {
   background: #fff;
   color: var(--pet-ink);
   font-size: var(--ui-font-size-small-13);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   line-height: 1.2;
   text-align: center;
   cursor: pointer;
@@ -1072,7 +1072,7 @@ watch(pet, (value) => {
   background: #fff;
   color: var(--pet-ink-2);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   white-space: nowrap;
 }
 
@@ -1096,7 +1096,7 @@ watch(pet, (value) => {
 
 .pet-note--warning {
   color: #a9762c;
-  font-weight: 700;
+  font-weight: var(--fw-400);
 }
 
 .pet-empty {
@@ -1158,7 +1158,7 @@ watch(pet, (value) => {
   gap: 8px;
   margin: 0;
   font-size: var(--ui-font-size-medium-14);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   line-height: 1.35;
 }
 
@@ -1181,7 +1181,7 @@ watch(pet, (value) => {
   background: var(--pet-paper-2);
   color: var(--pet-muted);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   white-space: nowrap;
 }
 
@@ -1253,7 +1253,7 @@ watch(pet, (value) => {
 
 .pet-reward strong {
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   color: var(--pet-ink);
 }
 
@@ -1324,7 +1324,7 @@ watch(pet, (value) => {
 .pet-hero__head h2 {
   margin: 0;
   font-size: var(--ui-font-size-large-15);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   line-height: 1.25;
 }
 
@@ -1345,7 +1345,7 @@ watch(pet, (value) => {
   gap: 10px;
   margin-bottom: 6px;
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   color: var(--pet-muted);
 }
 
@@ -1393,7 +1393,7 @@ watch(pet, (value) => {
   align-items: center;
   gap: 6px;
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   color: var(--pet-ink-2);
   font-variant-numeric: tabular-nums;
 }
@@ -1426,7 +1426,7 @@ watch(pet, (value) => {
   background: var(--ui-primary-soft);
   color: var(--ui-primary);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   cursor: pointer;
 }
 
@@ -1449,7 +1449,7 @@ watch(pet, (value) => {
   color: var(--pet-accent-deep);
   font-size: var(--ui-content-item-font-height-tiny-12);
   font-style: normal;
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 /* ---------- 今日锦囊 ---------- */
@@ -1485,7 +1485,7 @@ watch(pet, (value) => {
   align-items: center;
   gap: 6px;
   font-size: var(--ui-font-size-small-13);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   line-height: 1.4;
 }
 
@@ -1495,7 +1495,7 @@ watch(pet, (value) => {
   background: var(--ui-primary-soft, #e4f1e7);
   color: var(--ui-primary, #438d63);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   line-height: 1.7;
 }
 
@@ -1590,7 +1590,7 @@ watch(pet, (value) => {
 .pet-album__head h2 {
   margin: 0;
   font-size: var(--ui-font-size-large-15);
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 .pet-album__head p {
@@ -1671,7 +1671,7 @@ watch(pet, (value) => {
 
 .pet-photo__empty small {
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
 }
 
 .pet-photo__body {
@@ -1684,7 +1684,7 @@ watch(pet, (value) => {
 
 .pet-photo__body strong {
   font-size: var(--ui-font-size-small-13);
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 .pet-photo--locked {
@@ -1715,7 +1715,7 @@ watch(pet, (value) => {
   background: var(--pet-accent-soft);
   color: #8a6520;
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
 }
 
 .pet-notice > svg,
@@ -1771,7 +1771,7 @@ watch(pet, (value) => {
 
 .pet-goods__item strong {
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   line-height: 1.4;
   text-align: center;
 }
@@ -1782,7 +1782,7 @@ watch(pet, (value) => {
   justify-content: center;
   gap: 4px 10px;
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   color: var(--pet-accent-deep);
   font-variant-numeric: tabular-nums;
 }
@@ -1808,7 +1808,7 @@ watch(pet, (value) => {
   background: #f1eee8;
   color: var(--pet-muted);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 .pet-goods__item--sold {
@@ -1834,7 +1834,7 @@ watch(pet, (value) => {
   background: #fff;
   color: var(--pet-ink-2);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   cursor: pointer;
 }
 
@@ -1877,7 +1877,7 @@ watch(pet, (value) => {
 .pet-solar__info h2 {
   margin: 0;
   font-size: var(--ui-font-size-large-15);
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 .pet-solar__info .pet-button {
@@ -1915,7 +1915,7 @@ watch(pet, (value) => {
   background: transparent;
   color: var(--pet-muted);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   line-height: 1.2;
   white-space: nowrap;
   cursor: pointer;
@@ -1989,7 +1989,7 @@ watch(pet, (value) => {
   margin: 0;
   overflow: hidden;
   font-size: var(--ui-font-size-large-15);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2052,7 +2052,7 @@ watch(pet, (value) => {
 .pet-dialog__product h3 {
   margin: 0;
   font-size: var(--ui-font-size-medium-14);
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 .pet-dialog__product p {
@@ -2063,7 +2063,7 @@ watch(pet, (value) => {
 
 .pet-field {
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   color: var(--pet-ink-2);
 }
 
@@ -2083,7 +2083,7 @@ watch(pet, (value) => {
   background: #fff;
   color: var(--pet-ink);
   font-size: var(--ui-font-size-medium-14);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   cursor: pointer;
 }
 
@@ -2109,7 +2109,7 @@ watch(pet, (value) => {
   background: var(--pet-accent-soft);
   color: #8a6520;
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
 }
 

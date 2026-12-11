@@ -204,7 +204,7 @@ watch(tab, () => {
         </div>
       </div></header>
 
-      <div ref="contentScroll" class="panel-scroll-body">
+      <div ref="contentScroll" class="panel-scroll-body panel-end-space">
         <div class="muge-content">
           <p v-if="error" class="muge-error" role="alert">
             <span class="i-carbon-warning-alt" aria-hidden="true" />{{ error }}
@@ -512,7 +512,7 @@ watch(tab, () => {
   min-width: 0;
   flex-direction: column;
   gap: 14px;
-  padding: var(--ui-main-card-inset);
+  padding: var(--ui-main-card-inset) var(--ui-main-card-inset) 0;
 }
 
 .muge-error,

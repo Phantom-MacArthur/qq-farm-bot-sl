@@ -103,12 +103,13 @@ test('放道具：未选好友时只领奖，不发放置请求', async () => {
     assert.equal(placements, 0);
 });
 
-test('放道具：多个好友 × 自己有的道具，只放农场级道具且额度为 0 时跳过', async () => {
+test('放道具：跳过自己，只对选定好友使用有剩余额度的农场级道具', async () => {
     const placed = [];
     const weeklyChecks = [];
     const result = await auto.runCloseFriendAutomation(
-        enabled({ close_friend_auto_gids: ['111', '222'] }),
+        enabled({ close_friend_auto_gids: ['111', '222', '333'] }),
         deps({
+            ownGid: 333,
             getFriendInteractionItems: async () => ({
                 items: [
                     { itemId: '6011', name: '小兔子', targetKind: 'farm' },

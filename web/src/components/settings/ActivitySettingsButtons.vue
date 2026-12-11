@@ -10,8 +10,7 @@ import { resolveActivityGameplay } from '@/components/activity/gameplays'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { normalizeActivityDirectory } from '@/stores/activity-center'
-import { MUGE_REWARD_OPTIONS, SOLAR_REWARD_OPTIONS, YISHU_ACTIVITY_OPTIONS, yishuAutomationDraft } from '@/utils/account-feature-modules'
-import YishuAutomationFields from './YishuAutomationFields.vue'
+import { MUGE_REWARD_OPTIONS, SOLAR_REWARD_OPTIONS } from '@/utils/account-feature-modules'
 
 const props = defineProps<{ accountId: string, connected: boolean }>()
 const automation = defineModel<Record<string, any>>({ required: true })
@@ -87,32 +86,22 @@ const activeActivities = computed(() => {
 const activityOptions = {
   muge: MUGE_REWARD_OPTIONS,
   solar: SOLAR_REWARD_OPTIONS,
-  yishu: YISHU_ACTIVITY_OPTIONS,
 }
 type SettingsActivity = { id: string, name: string, kind: keyof typeof activityOptions, to: RouteLocationRaw }
 const calendarSettings: SettingsActivity = { id: 'solar', name: '节令日历', kind: 'solar', to: { name: 'solar-calendar' } }
-const yishuSettings: SettingsActivity = {
-  id: 'yishu',
-  name: '以薯换福',
-  kind: 'yishu',
-  to: { name: 'activity-center', query: { activity: 'yishuhuanfu' } },
-}
 const selectedActivity = ref<SettingsActivity | null>(null)
 const options = computed(() => selectedActivity.value ? activityOptions[selectedActivity.value.kind] : [])
 const switches = ref<Record<string, boolean>>({})
-const yishuDraft = ref<Record<string, any>>({})
 watch(() => props.accountId, () => { selectedActivity.value = null }, { flush: 'sync' })
 
 function openSettings(activity: SettingsActivity) {
   switches.value = Object.fromEntries(activityOptions[activity.kind].map(({ key }) => [key, automation.value[key] === true]))
-  if (activity.kind === 'yishu')
-    yishuDraft.value = yishuAutomationDraft(automation.value)
   selectedActivity.value = activity
 }
 function confirmSettings() {
   if (!selectedActivity.value)
     return
-  Object.assign(automation.value, selectedActivity.value.kind === 'yishu' ? yishuDraft.value : switches.value)
+  Object.assign(automation.value, switches.value)
   selectedActivity.value = null
 }
 </script>
@@ -121,7 +110,7 @@ function confirmSettings() {
   <section class="settings-group settings-group--spaced">
     <h4 class="settings-group__title">活动设置</h4>
     <div class="flex flex-wrap gap-2">
-      <div v-for="activity in [calendarSettings, yishuSettings, ...activeActivities]" :key="activity.id" class="inline-flex items-center gap-1">
+      <div v-for="activity in [calendarSettings, ...activeActivities]" :key="activity.id" class="inline-flex items-center gap-1">
         <BaseButton variant="secondary" size="sm" :to="router.resolve(activity.to).fullPath">
           <span class="font-normal">{{ activity.name }}</span>
         </BaseButton>
@@ -143,8 +132,7 @@ function confirmSettings() {
         <h3 class="settings-dialog__title">{{ selectedActivity?.name }}</h3>
       </header>
       <div class="settings-dialog__body">
-        <YishuAutomationFields v-if="selectedActivity?.kind === 'yishu'" v-model="yishuDraft" />
-        <div v-else class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <BaseSwitch v-for="option in options" :key="option.key" v-model="switches[option.key]" :label="option.label" :aria-label="option.label" />
         </div>
       </div>

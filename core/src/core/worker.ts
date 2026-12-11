@@ -1,6 +1,6 @@
 import { getFertilizerStrategyGroups, usesImmediateOrganicFertilizer } from '../config/fertilizer-strategy';
 import { FARM_ACTIVITY_LABELS } from '../config/notification-types';
-import { yishuSellMode } from '../config/yishuhuanfu';
+import { isYishuAutomationInWindow, YISHU_SCAN_LIMIT, YISHU_SCAN_MINUTES } from '../config/yishuhuanfu';
 import { farmActivityEvents } from '../services/farm-activity-events';
 import { getLastPeriodicCheckAt, getLastRewardCheckAt, isDailyComplete, recordPeriodicCheck, recordRewardCheck, REWARD_CHECK_INTERVAL_MS } from '../services/daily-completion';
 /**
@@ -29,13 +29,12 @@ const { createScheduler, getSchedulerRegistrySnapshot } = require('../services/s
 const { checkDailyShareStatus, getShareDailyState } = require('../services/share');
 const { refreshActivityWindows } = require('../services/activity-windows');
 const { createSolarCalendarAutomation, isSolarCalendarAutomationEnabled, SOLAR_CALENDAR_AUTOMATION_KEYS, SOLAR_CALENDAR_CHECK_INTERVAL_MS } = require('../services/solar-calendar-auto');
-const { startYishuTimer, stopYishuWatchdog, YISHU_AUTOMATION_KEYS } = require('../services/yishuhuanfu-auto');
 const { resetSessionGains, initStatsWithPersistence, saveStats, recordOperation } = require('../services/stats');
 const { initStatusBar, setStatusPlatform, statusData, updateStatusGold } = require('../services/status');
 const { isRareShopAutomationEnabled } = require('../services/rare-shop-auto');
 const { startCloseFriendTimer } = require('../services/close-friend-auto');
 const { setRecordGoldExpHook } = require('../services/status');
-const { cleanupTaskSystem, checkAndClaimTasks, checkAndClaimGrowthTasks, getTaskInfo, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp } = require('../services/task');
+const { cleanupTaskSystem, checkAndClaimTasks, checkAndClaimGrowthTasks, getTaskInfo, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp, getCachedGrowthTaskState, getCachedDailyTaskState } = require('../services/task');
 const {
     sellAllFruits,
     getBag,
@@ -104,7 +103,9 @@ farmActivityEvents.on('activity', (activity, content) => {
 });
 
 networkEvents.on('farmHarvested', ({ count }: { count: number }) => {
-    if (count > 0) farmActivityEvents.emit('activity', 'cropHarvest', `收获完成 ${count} 块土地`);
+    if (count > 0) {
+        farmActivityEvents.emit('activity', 'cropHarvest', `收获完成 ${count} 块土地`);
+    }
 });
 
 // 捕获日志发送给主进程
@@ -281,7 +282,7 @@ const FARM_REWARD_CHECKS: ReadonlyArray<readonly [string, (canContinue: () => bo
     ['farm_free_gifts', () => buyFreeGifts()],
     ['farm_vip_gift', () => performDailyVipGift(true)],
     ['farm_illustrated', canContinue => require('../services/farm-illustrated-rewards').claimFarmIllustratedRewards(canContinue)],
-    ['task', () => checkAndClaimTasks()],
+    ['task', canContinue => checkAndClaimTasks(canContinue, 'other')],
     ['fertilizer_gift', () => openFertilizerGiftPacksSilently()],
 ];
 
@@ -443,8 +444,9 @@ async function runFarmTick(auto: any): Promise<void> {
         // 自己农场的定时任务统一挂在 farm 班次：优先级高于好友任务，低于用户前台操作。
         await runWithRequestClass('farm', async () => {
             const canContinue = () => loginReady && generation === runtimeGeneration;
+            if (canContinue()) await checkAndClaimGrowthTasks(canContinue);
             if (auto.farm && canContinue()) await checkFarm();
-            if (auto.task && canContinue()) await checkAndClaimGrowthTasks(canContinue);
+            if (canContinue()) await checkAndClaimTasks(canContinue);
         });
     } catch {
         // ignore
@@ -644,12 +646,36 @@ function startBusinessLoops(): void {
     startMugeRewardTimer();
     startRareShopTimer();
     startSolarCalendarTimer();
-    startYishuTimer(workerScheduler, isActivityAutomationReady);
     startCloseFriendTimer(workerScheduler, isActivityAutomationReady);
 }
 
 function isActivityAutomationReady(): boolean {
     return loginReady && !shutdownStarted;
+}
+
+function refreshYishuQuotesOnRequest() {
+    const activity = require('../services/activity-center');
+    const { getServerTimeSec } = require('../utils/utils');
+    const ready = () => isActivityAutomationReady() && isYishuAutomationInWindow(getServerTimeSec());
+    if (!ready()) return activity.scanYishuHuanfuFriendShops();
+
+    const result = activity.refreshYishuHuanfuFriendShops('manual');
+    const task = 'yishu_manual_quote';
+    if (result.manualPending && !workerScheduler.has(task)) {
+        workerScheduler.setIntervalTask(task, 1000, async () => {
+            if (!ready() || !activity.scanYishuHuanfuFriendShops().manualPending) {
+                workerScheduler.clear(task);
+                return;
+            }
+            await runExclusiveAutomationTask(task, () => activity.tickYishuHuanfuFriendShops({
+                limit: YISHU_SCAN_LIMIT,
+                intervalMs: YISHU_SCAN_MINUTES * 60_000,
+                enabled: () => false,
+                ready,
+            }));
+        }, { preventOverlap: true });
+    }
+    return result;
 }
 
 let solarCalendarAutomation: any;
@@ -820,7 +846,6 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             }
             if (MUGE_REWARD_KEYS.some((key: string) => nextAuto[key] !== prevAuto[key])) startMugeRewardTimer();
             if (SOLAR_CALENDAR_AUTOMATION_KEYS.some((key: string) => nextAuto[key] !== prevAuto[key])) startSolarCalendarTimer();
-            if (YISHU_AUTOMATION_KEYS.some((key: string) => nextAuto[key] !== prevAuto[key])) startYishuTimer(workerScheduler, isActivityAutomationReady);
             if (FARM_REWARD_CHECKS.some(([key]) => prevAuto[key] !== nextAuto[key])) scheduleFarmRewardChecks();
             if (prevAuto.sell !== nextAuto.sell) scheduleFarmAutoSell();
             startRareShopTimer();
@@ -1107,7 +1132,6 @@ function quiesceBot(reason: string, offlineCode: 'ACCOUNT_OFFLINE' | 'GAME_OFFLI
     stopFarmCheckLoop();
     stopFriendCheckLoop();
     cleanupTaskSystem();
-    stopYishuWatchdog();
     workerScheduler.clearAll();
     detachRuntimeListeners();
     const done = detach ? detachHostedSession() : cleanup(reason);
@@ -1202,7 +1226,7 @@ async function handleApiCall(msg: any): Promise<void> {
                 // 读取行情缓存和登记手动刷新都不发送网关请求。
                 result = require('../services/activity-center').scanYishuHuanfuFriendShops();
             } else if (method === 'refreshYishuHuanfuFriendShops') {
-                result = require('../services/activity-center').refreshYishuHuanfuFriendShops(yishuSellMode(getAutomation()));
+                result = refreshYishuQuotesOnRequest();
             } else if (method === 'getBag') {
                 // 只有不带场景 ID 的背包 RPC 需要等待当前场景任务结束。
                 result = await require('../services/warehouse').getBagDetail(() =>
@@ -1691,6 +1715,7 @@ async function getDailyGiftOverview(propagateErrors: boolean = false): Promise<a
         growth: {
             key: 'growth_task',
             label: '成长任务',
+            updatedAt: growthTask.updatedAt,
             doneToday: !!growthTask.doneToday,
             completedCount: Number(growthTask.completedCount || 0),
             totalCount: Number(growthTask.totalCount || 0),
@@ -1704,6 +1729,7 @@ async function getDailyGiftOverview(propagateErrors: boolean = false): Promise<a
                 label: '每日任务',
                 enabled: !!auto.task,
                 doneToday: !!task.doneToday,
+                updatedAt: task.updatedAt,
                 lastAt: Number(task.lastClaimAt || 0),
                 completedCount: Number(task.completedCount || 0),
                 totalCount: Number(task.totalCount || 3),
@@ -1813,6 +1839,10 @@ function syncStatus(force: boolean = false): void {
         mall_free_gifts: { doneToday: freeGift.doneToday, lastAt: freeGift.lastClaimAt, rewards: freeGift.rewards },
         daily_share: { doneToday: shareGift.doneToday, lastAt: shareGift.lastClaimAt, rewards: shareGift.rewards },
     };
+    fullStats.farmGrowthTask = getCachedGrowthTaskState();
+    const dailyTask = getCachedDailyTaskState();
+    fullStats.farmDailyTask = dailyTask ? { ...dailyTask, enabled: !!fullStats.automation.task, lastAt: dailyTask.lastClaimAt } : undefined;
+    fullStats.ranchGrowthTask = require('../services/ranch/daily').getCachedTaskSnapshot();
     const hash = JSON.stringify(fullStats);
     const now = Date.now();
     if (force || hash !== lastStatusHash || now - lastStatusSentAt > 8000) {

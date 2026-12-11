@@ -1,13 +1,14 @@
 <script setup lang="ts">
+import type { CareerHarvestSteal as CareerStats } from '@/components/CareerHarvestSteal.vue'
 import { NButton } from 'naive-ui/es/button'
 import { NDropdown } from 'naive-ui/es/dropdown'
-import { NModal } from 'naive-ui/es/modal'
 import { NTab } from 'naive-ui/es/tabs'
+import { NTooltip } from 'naive-ui/es/tooltip'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import PageTabs from '@/components/PageTabs.vue'
-import { useRanchActions, useRanchClock } from '@/components/ranch/ranch-shared'
+import { formatCount, RANCH_IMAGE, useRanchActions, useRanchClock } from '@/components/ranch/ranch-shared'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
 import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
 import RanchAnimalCard from '@/components/ranch/RanchAnimalCard.vue'
@@ -32,13 +33,11 @@ const { disabled, request, requestDirect } = useRanchActions()
 const { remainingSeconds } = useRanchClock()
 
 const friends = ref<any[]>([])
+const friendCareer = ref<Record<string, CareerStats>>({})
 const listLoaded = ref(false)
 const selected = ref('')
 const listRefreshing = ref(false)
 const refreshingDetail = ref<any>(null)
-const mischiefTarget = ref('')
-const mischiefPens = ref<Array<{ id: string, name: string }>>([])
-watch(currentAccountId, () => { mischiefTarget.value = '' })
 const query = ref('')
 const failedAvatars = ref<Record<string, boolean>>({})
 const activeTab = ref<'friends' | 'visitors' | 'blacklist'>('friends')
@@ -108,8 +107,9 @@ async function toggleBlacklist(gid: string | number, profile?: { name: string, a
     updateBlacklist(data.data)
     if (data.data.blacklisted && Number(selected.value) === Number(gid)) {
       selected.value = ''
-      grassDialogGid.value = ''
     }
+    if (data.data.blacklisted && Number(grassTarget.value?.gid) === Number(gid))
+      grassTarget.value = null
     toast.success(data.data.blacklisted ? '已加入牧场黑名单' : '已移出牧场黑名单')
   }
   catch (cause) {
@@ -148,6 +148,44 @@ const detail = computed(() => {
     return current
   return refreshingDetail.value?.gid === selected.value ? refreshingDetail.value : null
 })
+
+watch(detail, (value) => {
+  if (value?.career)
+    friendCareer.value[String(value.gid)] = value.career
+})
+
+watch(
+  [currentAccountId, presence, activeTab, () => visible.value.map(friend => String(friend.gid || '')).join(',')],
+  async ([accountId, connection, tab, gids], _previous, onCleanup) => {
+    if (!accountId || connection !== 'online' || tab !== 'friends' || !gids)
+      return
+
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    for (const gid of gids.split(',')) {
+      if (controller.signal.aborted)
+        break
+      if (!gid || friendCareer.value[gid])
+        continue
+
+      try {
+        const { data } = await api.get('/api/career', {
+          headers: { 'x-account-id': accountId },
+          params: { gid },
+          signal: controller.signal,
+          skipErrorToast: true,
+        } as any)
+        if (!controller.signal.aborted && data.ok && data.data?.ranch && !friendCareer.value[gid])
+          friendCareer.value[gid] = data.data.ranch
+      }
+      catch {
+        // A later visit or an expanded detail can supply missing statistics.
+      }
+    }
+  },
+  { immediate: true },
+)
+
 function canHelpProduce(friend: { gid: string, canMidwife?: boolean }) {
   if (selected.value === friend.gid && detail.value)
     return detail.value.ranches.some((pen: { animals: any[] }) => pen.animals.some(animal => animal.canProduce))
@@ -201,6 +239,7 @@ watch(currentAccountId, (id, previousId) => {
   selected.value = ''
   refreshingDetail.value = null
   friends.value = []
+  friendCareer.value = {}
   listLoaded.value = false
   if (id && previousId)
     activeTab.value = 'friends'
@@ -221,7 +260,6 @@ watch([currentAccountId, presence], ([id, connection]) => {
   }
   else if (connection === 'offline') {
     selected.value = ''
-    mischiefTarget.value = ''
     ranch.clearRanchAccountState(String(id || ''))
   }
 }, { immediate: true })
@@ -238,23 +276,81 @@ async function toggle(friend: any) {
     return
   const wasSelected = selected.value === gid
   selected.value = wasSelected ? '' : gid
-  grassDialogGid.value = ''
   if (!wasSelected)
     await ranch.load(id, 'friends', undefined, gid)
 }
 
-const grassDialogGid = ref('')
-const grassLimit = computed(() => {
-  const machine = detail.value?.feedMachine
-  return machine ? Math.max(0, Math.min(Number(detail.value.grassAvailable) || 0, machine.capacity - machine.count)) : 0
-})
+const grassTarget = ref<{ gid: string, facilityId: string, limit: number, available: number } | null>(null)
+const loadingGrassGid = ref('')
+let grassReadController: AbortController | null = null
+const hasNoGrass = computed(() => state.value?.grass != null && Number(state.value.grass) === 0)
+
+function clearGrassDialog() {
+  grassReadController?.abort()
+  grassReadController = null
+  loadingGrassGid.value = ''
+  grassTarget.value = null
+}
+
+watch([currentAccountId, presence, activeTab], clearGrassDialog)
+onBeforeUnmount(clearGrassDialog)
+
+async function openGrassDialog(friend: { gid: string }) {
+  const accountId = currentAccountId.value
+  const gid = String(friend.gid)
+  if (!accountId || !gid || disabled.value || refreshing.value || loadingGrassGid.value || hasNoGrass.value || blacklistedSet.value.has(Number(gid)))
+    return
+
+  const controller = new AbortController()
+  grassReadController = controller
+  loadingGrassGid.value = gid
+  try {
+    const { data } = await api.get('/api/ranch', {
+      params: { view: 'friends', hostGid: gid },
+      headers: { 'x-account-id': accountId },
+      signal: controller.signal,
+      timeout: 45000,
+      skipErrorToast: true,
+    } as any)
+    if (controller.signal.aborted || !alive || accountId !== currentAccountId.value || blacklistedSet.value.has(Number(gid)))
+      return
+    const friendRanch = data?.data?.friendRanch
+    if (!data?.ok || String(friendRanch?.gid || '') !== gid)
+      throw new Error(getApiErrorMessage(data, '无法读取好友牧草机'))
+    const machine = friendRanch.feedMachine
+    if (!machine) {
+      toast.info('好友还没有可用的牧草机')
+      return
+    }
+    const available = Number(friendRanch.grassAvailable) || 0
+    const limit = Math.max(0, Math.min(available, Number(machine.capacity) - Number(machine.count)))
+    if (!(limit > 0)) {
+      toast.info(available > 0 ? '好友的牧草机已满' : '没有可赠送的牧草')
+      return
+    }
+    grassTarget.value = { gid, facilityId: String(machine.id), limit, available }
+  }
+  catch (cause) {
+    if (!controller.signal.aborted && alive && accountId === currentAccountId.value)
+      toast.error(getApiErrorMessage(cause, '无法读取好友牧草机'))
+  }
+  finally {
+    if (grassReadController === controller) {
+      grassReadController = null
+      loadingGrassGid.value = ''
+    }
+  }
+}
 
 function submitGrass(count: number) {
-  const hostGid = grassDialogGid.value
-  const machine = detail.value?.feedMachine
-  grassDialogGid.value = ''
-  if (hostGid && hostGid === selected.value && machine && count > 0 && count <= grassLimit.value)
-    void request('addGrass', { hostGid, facilityId: machine.id, count })
+  const target = grassTarget.value
+  if (!target || disabled.value || blacklistedSet.value.has(Number(target.gid)) || count < 1 || count > target.limit)
+    return
+  grassTarget.value = null
+  void request('addGrass', { hostGid: target.gid, facilityId: target.facilityId, count }, {
+    costItems: [{ id: 7001, count: String(count) }],
+    rewards: [],
+  })
 }
 
 async function reloadList() {
@@ -276,32 +372,16 @@ async function reloadList() {
   }
 }
 
-async function openMischief(friend: any) {
-  const accountId = currentAccountId.value
-  if (!accountId || disabled.value || refreshing.value || blacklistedSet.value.has(Number(friend.gid))) return
-  if (selected.value !== friend.gid || !detail.value) {
-    selected.value = friend.gid
-    await ranch.load(accountId, 'friends', undefined, friend.gid)
-  }
-  if (accountId !== currentAccountId.value || selected.value !== friend.gid || !detail.value) return
-  const pens = detail.value.ranches.filter((pen: any) => pen.mosquitoRoom > 0)
-  if (detail.value.mosquitoQuotaExhausted || !pens.length) {
-    toast.info('当前没有可以放蚊子的栏舍')
+function putMosquito(friend: { gid: string }) {
+  const hostGid = String(friend.gid || '')
+  if (!hostGid || disabled.value || refreshing.value || blacklistedSet.value.has(Number(hostGid)))
     return
-  }
-  mischiefPens.value = pens.map((pen: any) => ({ id: pen.id, name: pen.name }))
-  mischiefTarget.value = friend.gid
-}
-
-function chooseMischiefPen(ranchId: string) {
-  const hostGid = mischiefTarget.value
-  mischiefTarget.value = ''
-  if (hostGid) void request('putMosquito', { hostGid, ranchId })
+  void requestDirect('putMosquito', { hostGid })
 }
 </script>
 
 <template>
-  <div class="friends page-stack">
+  <div class="friends friends-page page-stack">
     <PageTabs :value="activeTab" @update:value="setActiveTab">
       <NTab name="friends">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-user-multiple" />牧场好友</span>
@@ -335,7 +415,7 @@ function chooseMischiefPen(ranchId: string) {
         </div>
       </span></header>
 
-      <div class="panel-scroll-body panel-scroll-body--bleed">
+      <div class="panel-scroll-body panel-scroll-body--bleed friend-list-body panel-end-space">
         <EmptyState v-if="!currentAccountId && !isRecordTab" title="请先选择账号" description="添加并选择账号后查看好友" icon="i-carbon-user-avatar" />
         <OfflineState v-else-if="isOffline" :disable-reload="isRecordTab" />
         <div v-else-if="showBlacklist" class="blacklist">
@@ -378,13 +458,26 @@ function chooseMischiefPen(ranchId: string) {
             <li v-for="friend in visible" :key="friend.gid" class="friend-card margin-shell" :class="{ 'is-expanded': selected === friend.gid, 'is-blacklisted': blacklistedSet.has(Number(friend.gid)) }"><span class="margin-content">
               <div class="friend-row" @click="onFriendRowClick($event, friend)">
                 <div class="friend-open">
-                  <span class="friend-avatar">
-                    <img v-if="friend.avatarUrl && !failedAvatars[friend.gid]" :src="friend.avatarUrl" alt="" loading="lazy" @error="failedAvatars[friend.gid] = true">
-                    <span v-else class="i-carbon-user" />
-                  </span>
+                  <NTooltip :disabled="!friendCareer[friend.gid]">
+                    <template #trigger>
+                      <span class="friend-avatar">
+                        <img v-if="friend.avatarUrl && !failedAvatars[friend.gid]" :src="friend.avatarUrl" alt="" loading="lazy" @error="failedAvatars[friend.gid] = true">
+                        <span v-else class="i-carbon-user" />
+                      </span>
+                    </template>
+                    <CareerHarvestSteal :career="friendCareer[friend.gid]" variant="totals" />
+                  </NTooltip>
                   <span class="friend-main">
                     <span class="friend-name-row">
-                      <strong class="friend-name" :title="friend.name">{{ friend.name }}</strong>
+                      <span class="friend-name" :title="friend.name">{{ friend.name }}</span>
+                      <NTooltip v-if="friendCareer[friend.gid]">
+                        <template #trigger>
+                          <span class="friend-career-ratio">
+                            <CareerHarvestSteal :career="friendCareer[friend.gid]" variant="ratio" />
+                          </span>
+                        </template>
+                        <CareerHarvestSteal :career="friendCareer[friend.gid]" variant="totals" />
+                      </NTooltip>
                     </span>
                     <span v-if="blacklistedSet.has(Number(friend.gid))" class="friend-tags">
                       <span class="f-tag f-tag--blocked">已拉黑</span>
@@ -404,7 +497,7 @@ function chooseMischiefPen(ranchId: string) {
                     <template #icon><span class="i-carbon-circle-dash" /></template>
                     帮忙生产
                   </NButton>
-                  <NButton size="small" secondary :type="selected === friend.gid && detail?.canSteal ? 'primary' : 'default'" :disabled="disabled || refreshing || blacklistedSet.has(Number(friend.gid))" @click="request('steal', { hostGid: friend.gid })">
+                  <NButton size="small" secondary :type="selected === friend.gid && detail?.canSteal ? 'primary' : 'default'" :disabled="disabled || refreshing || blacklistedSet.has(Number(friend.gid))" @click="request('steal', { hostGid: friend.gid }, 'immediate')">
                     <template #icon><span class="i-carbon-shopping-bag" /></template>
                     偷取
                   </NButton>
@@ -412,9 +505,19 @@ function chooseMischiefPen(ranchId: string) {
                     <template #icon><span class="i-carbon-clean" /></template>
                     清理
                   </NButton>
-                  <NButton size="small" secondary :disabled="disabled || refreshing || blacklistedSet.has(Number(friend.gid))" @click="openMischief(friend)">
+                  <NButton size="small" secondary :disabled="disabled || refreshing || blacklistedSet.has(Number(friend.gid))" @click="putMosquito(friend)">
                     <template #icon><span class="i-carbon-debug" /></template>
                     捣乱
+                  </NButton>
+                  <NButton
+                    size="small" secondary
+                    :aria-busy="loadingGrassGid === String(friend.gid)"
+                    :disabled="disabled || refreshing || !!loadingGrassGid || hasNoGrass || blacklistedSet.has(Number(friend.gid))"
+                    :title="hasNoGrass ? '没有可赠送的牧草' : undefined"
+                    @click="openGrassDialog(friend)"
+                  >
+                    <template #icon><span class="i-carbon-wheat" /></template>
+                    送草
                   </NButton>
                   <NDropdown trigger="click" placement="bottom-end" :options="[{ key: 'blacklist', label: blacklistedSet.has(Number(friend.gid)) ? '移出黑名单' : '加入黑名单', disabled: blacklistBusy || !!blacklistError }]" @select="toggleBlacklist(friend.gid, friend)">
                     <NButton size="small" quaternary circle title="更多操作" aria-label="更多操作">
@@ -432,10 +535,6 @@ function chooseMischiefPen(ranchId: string) {
                   <span class="i-svg-spinners-90-ring-with-bg text-2xl text-green-600" />
                 </div>
                 <template v-else-if="detail">
-                  <CareerHarvestSteal v-if="detail.career" :career="detail.career" />
-                  <NButton v-if="detail.feedMachine" size="small" secondary :disabled="disabled || grassLimit === 0" @click="grassDialogGid = friend.gid">
-                    赠送牧草
-                  </NButton>
                   <p v-if="detail.notice" class="friend-detail__notice" role="alert">
                     {{ detail.notice }}
                   </p>
@@ -459,23 +558,18 @@ function chooseMischiefPen(ranchId: string) {
       </div>
     </span></section>
     <RanchAmountDialog
-      :show="!!grassDialogGid && grassDialogGid === selected && !!detail?.feedMachine"
-      title="赠送牧草"
+      :show="!!grassTarget"
+      compact
+      title="送草"
       name="牧草"
-      :max="grassLimit"
-      submit-text="确认赠送"
-      @close="grassDialogGid = ''"
+      :image="RANCH_IMAGE(7001)"
+      stock-label="余额"
+      :caption="grassTarget ? `×${formatCount(grassTarget.available)}` : ''"
+      :max="grassTarget?.limit ?? 0"
+      submit-text="确定"
+      @close="grassTarget = null"
       @submit="submitGrass"
     />
-    <NModal :show="!!mischiefTarget" @update:show="!$event && (mischiefTarget = '')">
-      <section class="mischief-panel page-card-surface" role="dialog" aria-modal="true" aria-label="选择放蚊子的栏舍">
-        <div class="mischief-panel__content">
-          <h2>选择放蚊子的栏舍</h2>
-          <NButton v-for="pen in mischiefPens" :key="pen.id" secondary @click="chooseMischiefPen(pen.id)">{{ pen.name }}</NButton>
-          <NButton quaternary class="justify-self-end" @click="mischiefTarget = ''">取消</NButton>
-        </div>
-      </section>
-    </NModal>
   </div>
 </template>
 
@@ -497,16 +591,12 @@ function chooseMischiefPen(ranchId: string) {
 
 .friends-card {
   --panel-pad: var(--ui-main-card-inset);
-  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: var(--panel-pad); --inset-left: var(--ui-main-card-inset);
+  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: 0px; --inset-left: var(--ui-main-card-inset);
   overflow: clip;
 }
 
-.friends-card:has(.blacklist__list, .friends__visitor-notice) {
-  --inset-bottom: 0;
-}
-
 .friends__visitor-notice {
-  margin: 12px var(--panel-pad) 12px var(--ui-main-card-inset);
+  margin: 12px var(--panel-pad) 0 var(--ui-main-card-inset);
   color: var(--ui-muted);
   text-align: center;
 }
@@ -553,21 +643,6 @@ function chooseMischiefPen(ranchId: string) {
   align-items: center;
   gap: 8px;
   cursor: pointer;
-}
-
-.mischief-panel {
-  width: min(360px, calc(100vw - 32px));
-}
-
-.mischief-panel__content {
-  display: grid;
-  gap: 8px;
-  margin: 12px;
-}
-
-.mischief-panel__content h2 {
-  margin: 0;
-  font-size: var(--ui-font-size-medium);
 }
 
 .friend-open {
@@ -624,9 +699,13 @@ function chooseMischiefPen(ranchId: string) {
   overflow: hidden;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-large-15);
-  font-weight: var(--fw-650);
+  font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.friend-career-ratio {
+  flex: none;
 }
 
 .friend-tags {
@@ -704,7 +783,7 @@ function chooseMischiefPen(ranchId: string) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-block: 12px;
+  margin-block-start: 12px;
 }
 
 .blacklist > :not(.blacklist__list) {

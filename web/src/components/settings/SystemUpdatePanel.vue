@@ -199,7 +199,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="system-update-panel min-w-0 panel-fill gap-3">
-    <SettingsPanel fit-content class="settings-panel--solid" aria-label="版本更新">
+    <SettingsPanel class="settings-panel--solid" aria-label="版本更新" end-space>
       <span class="shrink-0 text-sm text-[var(--ui-muted)]">仅通过 start.sh 启动的后台托管模式支持网页一键版本更新</span>
       <BaseButton
         v-if="status && status.behindCount > 0 && status.canPull"
@@ -232,7 +232,7 @@ onBeforeUnmount(() => {
         </BaseButton>
       </div>
       <template #body>
-        <p v-if="loading && !status" role="status" class="m-3">正在读取版本状态…</p>
+        <p v-if="loading && !status" role="status" class="mx-3 mt-3">正在读取版本状态…</p>
         <div v-if="status" class="m-3 space-y-2">
           <dl class="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm">
             <div><dt class="inline text-[var(--ui-muted)]">运行版本</dt> <dd class="inline font-mono">{{ formatVersion(status.branch, status.startupCommit) }}</dd></div>
@@ -264,34 +264,34 @@ onBeforeUnmount(() => {
             <span v-if="status.job?.status !== 'succeeded' && (status.job?.error || status.job?.detail)"> · {{ status.job.error || status.job.detail }}</span>
           </p>
         </div>
-        <p v-if="failure" role="alert" class="m-3 text-sm text-red-700 dark:text-red-300">{{ failure }}</p>
+        <p v-if="failure" role="alert" class="mx-3 mt-3 text-sm text-red-700 dark:text-red-300">{{ failure }}</p>
+        <div v-if="status" class="update-history">
+          <ReleaseRollbackPanel
+            ref="backupPanel"
+            class="page-card-surface shrink-0 rounded-lg margin-shell"
+            :releases="status.releases"
+            :summary="status.releasesSummary"
+            :mode="status.mode"
+            :apply-supported="status.applySupported"
+            :apply-unsupported-reason="status.applyUnsupportedReason"
+            :deploy-busy="deploying"
+            :disabled="loading || !!action"
+            @status-updated="acceptStatus"
+          />
+
+          <GitRollbackPanel
+            v-if="status.mode === 'source' && status.upstream"
+            :key="status.upstream"
+            :revision="historyRevision"
+            :active-commit="status.startupCommit"
+            :apply-supported="status.applySupported"
+            :disabled="disabled"
+            :rollback-error="gitRollbackError"
+            @rollback="gitRollbackTarget = $event"
+          />
+        </div>
       </template>
     </SettingsPanel>
-
-    <ReleaseRollbackPanel
-      v-if="status"
-      ref="backupPanel"
-      class="page-card-surface shrink-0 rounded-lg margin-shell"
-      :releases="status.releases"
-      :summary="status.releasesSummary"
-      :mode="status.mode"
-      :apply-supported="status.applySupported"
-      :apply-unsupported-reason="status.applyUnsupportedReason"
-      :deploy-busy="deploying"
-      :disabled="loading || !!action"
-      @status-updated="acceptStatus"
-    />
-
-    <GitRollbackPanel
-      v-if="status?.mode === 'source' && status.upstream"
-      :key="status.upstream"
-      :revision="historyRevision"
-      :active-commit="status.startupCommit"
-      :apply-supported="status.applySupported"
-      :disabled="disabled"
-      :rollback-error="gitRollbackError"
-      @rollback="gitRollbackTarget = $event"
-    />
 
     <ConfirmModal
       :show="confirmApplyOpen"
@@ -319,12 +319,18 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* Keep the bottom space in the page's scrollable content when the cards overflow. */
-:global(.page-scroll:has(.system-update-panel .git-history-card)) {
-  --page-pad-bottom: 0px;
+.update-history {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  row-gap: 12px;
 }
 
-.system-update-panel > :deep(.git-history-card) {
-  margin-block-end: 12px;
+.update-history > * {
+  grid-column: 2;
+}
+
+p + .update-history::before {
+  content: '';
+  grid-column: 2;
 }
 </style>

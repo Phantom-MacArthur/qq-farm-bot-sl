@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import type { CloseFriendDto, CloseFriendRelationOptionDto } from '@/stores/close-friend'
+import { useResizeObserver } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { NModal } from 'naive-ui/es/modal'
 import { NPopconfirm } from 'naive-ui/es/popconfirm'
 import { NSelect } from 'naive-ui/es/select'
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useCloseFriendStore } from '@/stores/close-friend'
@@ -24,10 +26,38 @@ const { overview, loading, error, options } = storeToRefs(closeFriendStore)
 const avatarErrors = ref<Set<string>>(new Set())
 
 const friends = computed(() => overview.value?.friends?.friends ?? [])
+const friendContent = ref<HTMLElement | null>(null)
+const friendList = ref<HTMLElement | null>(null)
+const compactFriends = ref(false)
 const applications = computed(() => overview.value?.applications?.applications ?? [])
 const candidates = computed(() => overview.value?.candidates?.candidates ?? [])
 const interactions = computed(() => overview.value?.interactions?.interactions ?? [])
 const unreadApplications = computed(() => overview.value?.applications?.unreadCount ?? 0)
+
+function updateFriendsLayout() {
+  const list = friendList.value
+  if (!list?.clientWidth)
+    return
+
+  // 始终测量横排。窄排时进度条独占一行，它的宽度不能用于判断何时恢复横排。
+  const minimumWidth = Number.parseFloat(getComputedStyle(list).getPropertyValue('--cf-meter-min-width'))
+  list.setAttribute('data-measuring', '')
+  const meters = list.querySelectorAll('.cf-meter')
+  compactFriends.value = Array.from(meters).some(meter => (
+    meter.getBoundingClientRect().width <= minimumWidth
+  ))
+  list.removeAttribute('data-measuring')
+}
+
+useResizeObserver(friendList, updateFriendsLayout)
+useResizeObserver(friendContent, () => {
+  const content = friendContent.value
+  if (content) {
+    const gutterWidth = content.offsetWidth - content.clientWidth
+    content.style.setProperty('--cf-scrollbar-width', `${gutterWidth}px`)
+  }
+})
+watch(friends, updateFriendsLayout, { flush: 'post' })
 
 /** 额度按「密友 + 互动道具」维度查询，每个密友各一份。 */
 const weeklies = computed(() => overview.value?.weeklies ?? [])
@@ -60,11 +90,6 @@ function intimacyPercent(friend: CloseFriendDto) {
   if (total <= 0)
     return 0
   return Math.max(0, Math.min(100, Math.round((friend.intimacy / total) * 100)))
-}
-
-/** f8 是「本级还差多少」，只要大于 0 就值得展示。 */
-function showIntimacyNext(friend: CloseFriendDto) {
-  return (Number(friend.intimacyNext) || 0) > 0
 }
 
 function formatTime(seconds: number) {
@@ -129,7 +154,7 @@ async function markInteractionsViewedIfNeeded() {
 }
 
 async function load(force = false) {
-  if (!currentAccountId.value)
+  if (!currentAccountId.value || !currentAccountRunning.value)
     return
   avatarErrors.value = new Set()
   // 选项是全局配置，取一次即可（内部已做幂等）。
@@ -324,20 +349,18 @@ function saveRemark() {
   return runAction(gid, () => closeFriendStore.setRemark(gid, remark), `称谓已改为「${remark}」`)
 }
 
-watch(currentAccountId, () => {
-  load(false)
-})
-
-onMounted(() => {
-  load(false)
-})
+watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) => {
+  if (id && running)
+    void load(id === previousId)
+  else
+    closeFriendStore.reset()
+}, { immediate: true })
 </script>
 
 <template>
-  <section class="close-friend page-card-surface panel-scroll-layout margin-shell">
-    <div class="margin-content">
-      <header class="cf-summary panel-titlebar panel-titlebar--flush margin-shell" aria-label="密友概览">
-        <div class="margin-content">
+  <section class="close-friend page-card-surface panel-scroll-layout">
+      <header class="cf-summary panel-titlebar panel-titlebar--flush" aria-label="密友概览">
+        <div class="cf-summary__content">
           <img class="cf-summary__emblem" src="/friend-assets/badge-heart.png" alt="" width="32" height="25">
           <span class="cf-summary__item">
             <span class="cf-summary__icon i-carbon-friendship" />
@@ -361,10 +384,10 @@ onMounted(() => {
         </div>
       </header>
 
-      <div class="cf-content panel-scroll-body">
+      <div ref="friendContent" class="cf-content panel-scroll-body panel-end-space">
         <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后读取密友数据" icon="i-carbon-user-avatar" bare />
-        <EmptyState v-else-if="!currentAccountRunning" title="账号未运行" description="启动账号后即可读取密友数据" icon="i-carbon-connection-signal-off" bare />
-        <EmptyState v-else-if="loading && !overview" title="正在读取" description="正在向游戏服务端拉取密友数据…" icon="i-carbon-renew" bare />
+        <OfflineState v-else-if="!currentAccountRunning" />
+        <EmptyState v-else-if="loading && !overview" title="正在读取" description="正在向游戏服务端拉取密友数据…" icon="i-carbon-circle-dash" bare />
 
         <template v-else>
           <!-- 密友关系 -->
@@ -378,7 +401,7 @@ onMounted(() => {
             <p v-if="overview?.friendsError" class="cf-error">{{ overview.friendsError }}</p>
             <p v-else-if="friends.length === 0" class="cf-muted">还没有建立任何密友关系。</p>
 
-            <ul v-else class="cf-friend-list">
+            <ul v-else ref="friendList" class="cf-friend-list" :class="{ 'cf-friend-list--compact': compactFriends }">
               <li v-for="friend in friends" :key="friend.gid" class="cf-friend">
                 <div class="cf-avatar" :class="{ 'is-empty': !canShowAvatar(friend.gid, friend.avatarUrl) }">
                   <img
@@ -405,11 +428,8 @@ onMounted(() => {
                 <div class="cf-friend__intimacy">
                   <div class="cf-intimacy-line">
                     <img class="cf-heart" src="/friend-assets/icon-heart.png" alt="" width="16" height="13">
-                    <strong>{{ formatNumber(friend.intimacy) }}</strong>
+                    <strong>{{ formatNumber(friend.intimacy) }}/{{ formatNumber(intimacyTotal(friend)) }}</strong>
                     <span v-if="friend.relationLevel > 0" class="cf-level cf-level--relation">{{ friend.relationLevel }} 级</span>
-                    <span class="cf-intimacy__meta">
-                      <template v-if="showIntimacyNext(friend)">本级 · 还差 {{ formatNumber(friend.intimacyNext) }}</template>
-                    </span>
                   </div>
                   <div class="cf-meter" :title="`亲密度 ${formatNumber(friend.intimacy)} / ${formatNumber(intimacyTotal(friend))}`">
                     <div class="cf-meter__fill" :style="{ width: `${intimacyPercent(friend)}%` }">
@@ -618,16 +638,12 @@ onMounted(() => {
             preset="card"
             :closable="false"
             aria-label="修改称谓"
-            header-style="padding: 0"
             content-style="padding: 0"
             footer-style="padding: 0"
             :style="{ width: '420px', maxWidth: '92vw' }"
             :bordered="false"
             @update:show="(value: boolean) => { if (!value) closeRemark() }"
           >
-            <template #header>
-              <h3 class="cf-modal-title">修改称谓</h3>
-            </template>
             <div class="cf-modal-body">
               <p class="cf-muted">
                 称谓是固定选项（与游戏内「选择称谓」一致），选项由服务端下发，不能自由填写。
@@ -658,16 +674,12 @@ onMounted(() => {
             preset="card"
             :closable="false"
             aria-label="建立关系"
-            header-style="padding: 0"
             content-style="padding: 0"
             footer-style="padding: 0"
             :style="{ width: '440px', maxWidth: '92vw' }"
             :bordered="false"
             @update:show="(value: boolean) => { if (!value) closeRelation() }"
           >
-            <template #header>
-              <h3 class="cf-modal-title">建立关系</h3>
-            </template>
             <div class="cf-modal-body">
               <p class="cf-muted">
                 选择要与 {{ relationModal.name || relationModal.gid }} 建立的关系，选项由服务端下发。
@@ -709,6 +721,7 @@ onMounted(() => {
           <ConfirmModal
             :show="!!dissolveTarget"
             title="解除密友关系"
+            compact
             type="danger"
             confirm-text="解除"
             :loading="!!dissolveTarget && busyGid === dissolveTarget.gid"
@@ -718,7 +731,6 @@ onMounted(() => {
           />
         </template>
       </div>
-    </div>
   </section>
 </template>
 
@@ -753,16 +765,60 @@ onMounted(() => {
 
 /* ---- 顶部概览条 ---- */
 .cf-summary {
-  position: relative;
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  grid-template-rows: 12px auto 12px;
+  gap: 0;
+}
+
+.cf-summary__content {
+  grid-area: 2 / 2;
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--ui-border);
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 
-.cf-content > * {
-  margin: var(--ui-settings-space);
+.cf-content {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) max(0px, calc(12px - var(--cf-scrollbar-width, 0px)));
+  align-content: start;
+  row-gap: 12px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+:global(.liquid-layout:has(.friends-page .close-friend)) {
+  min-width: 640px;
+}
+
+.cf-content > .cf-card,
+.cf-content > :deep(.empty-state) {
+  grid-column: 2;
+}
+
+.cf-content > :deep(.empty-state) {
+  padding: 0;
+  row-gap: 12px;
+}
+
+.cf-content > :deep(.empty-state::before) {
+  content: '';
+}
+
+.cf-content > :deep(.empty-state .empty-state__badge) {
+  margin: 0;
+}
+
+.cf-content:has(> .cf-card)::before,
+.cf-content::after {
+  content: '';
+  grid-column: 2;
+}
+
+.cf-content::after {
+  block-size: 0;
 }
 
 /* 游戏内密友贴图（粉心 + 星光），纯装饰。 */
@@ -776,17 +832,22 @@ onMounted(() => {
 
 .cf-summary__item {
   display: inline-flex;
+  flex: none;
   align-items: baseline;
   gap: 4px;
-  padding-right: 10px;
   color: var(--ui-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .cf-summary__item + .cf-summary__item {
-  border-left: 1px solid var(--ui-border);
-  padding-left: 10px;
+  gap: 8px;
+}
+
+.cf-summary__item + .cf-summary__item::before {
+  content: '';
+  align-self: stretch;
+  border-inline-start: 1px solid var(--ui-border);
 }
 
 .cf-summary__item strong {
@@ -805,28 +866,52 @@ onMounted(() => {
   font-size: 13px;
 }
 
+.cf-summary__content::after {
+  content: '';
+  flex: 1;
+}
+
 .cf-summary__refresh {
-  margin-left: auto;
+  --refresh-label: inline;
+  flex: none;
+  order: 1;
 }
 
 /* ---- 卡片 ---- */
 .cf-card {
-  display: flow-root;
+  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-weight: var(--fw-400);
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
   border: 1px solid var(--cf-line);
   border-radius: var(--ui-radius-card);
   background: linear-gradient(180deg, var(--cf-cream) 0, var(--ui-surface) 88px);
   box-shadow: var(--ui-shadow-sm);
 }
 
+.cf-card :is(h3, strong) {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.cf-card :deep(.n-button) {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
 .cf-card__head {
-  display: flex;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 4px auto minmax(0, 1fr) auto 4px;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
-  border-bottom: 1px dashed var(--cf-line);
+  min-block-size: 48px;
+  border-bottom: 1px solid var(--cf-line);
 }
-.cf-card__head > * {
-  margin-block-end: 8px;
+
+.cf-card__head::before,
+.cf-card__head::after {
+  content: '';
 }
 
 .cf-card__head h3 {
@@ -834,8 +919,6 @@ onMounted(() => {
   min-width: 0;
   margin: 0;
   color: var(--ui-ink);
-  font-size: 14px;
-  font-weight: var(--fw-400);
 }
 
 .cf-card__icon {
@@ -847,12 +930,11 @@ onMounted(() => {
 }
 
 .cf-badge {
-  padding: 1px 8px;
+  min-inline-size: 34px;
+  text-align: center;
   border-radius: 999px;
   background: var(--cf-pink-soft);
   color: var(--cf-pink-deep);
-  font-size: 11px;
-  font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
 }
 
@@ -868,6 +950,8 @@ onMounted(() => {
 
 /* ---- 密友行式布局 ---- */
 .cf-friend-list {
+  grid-column: 1 / -1;
+  --cf-meter-min-width: 200px;
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -877,32 +961,36 @@ onMounted(() => {
 
 .cf-friend {
   display: grid;
-  /* 名字列只占内容宽度；亲密条封顶 540px（宽屏下不再一条拉到底），
-     其余宽度全给统计卡，四格随之变宽，不再挤成一团。 */
-  grid-template-columns: 46px max-content minmax(150px, 540px) minmax(300px, 1fr) auto;
+  grid-template-columns: 0 46px minmax(110px, max-content) minmax(var(--cf-meter-min-width), 1fr) max-content auto 0;
+  grid-template-rows: 12px auto 12px;
+  grid-template-areas:
+    '. . . . . . .'
+    '. avatar identity intimacy stats ops .'
+    '. . . . . . .';
   align-items: center;
-  gap: 8px 14px;
-  padding: 12px 6px;
-  border-top: 1px solid var(--cf-line);
-  border-radius: 10px;
-  transition: background 0.15s ease;
+  column-gap: 12px;
 }
 
-.cf-friend:hover {
-  background: color-mix(in srgb, var(--cf-pink) 5%, transparent);
+.cf-friend + .cf-friend {
+  border-block-start: 1px solid var(--cf-line);
 }
 
-.cf-friend:first-child {
-  border-top: 0;
-  padding-top: 2px;
+.cf-friend > .cf-avatar { grid-area: avatar; }
+.cf-friend__identity { grid-area: identity; }
+.cf-friend__intimacy { grid-area: intimacy; }
+.cf-friend__stats {
+  grid-area: stats;
+  align-self: center;
 }
+.cf-friend__ops { grid-area: ops; }
 
 /* 头像外圈是粉→橘渐变描边，贴近游戏内密友头像框的观感。 */
 .cf-avatar {
   flex: 0 0 auto;
   width: 46px;
   height: 46px;
-  padding: 2px;
+  display: grid;
+  place-items: center;
   border-radius: 14px;
   background: linear-gradient(145deg, var(--cf-pink), var(--cf-peach));
   box-shadow: 0 2px 7px var(--cf-glow);
@@ -915,8 +1003,8 @@ onMounted(() => {
 }
 
 .cf-avatar img {
-  width: 100%;
-  height: 100%;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
   border-radius: 12px;
   background: var(--ui-surface-solid, #fff);
   object-fit: cover;
@@ -931,10 +1019,11 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   color: #fff;
-  font-size: 18px;
 }
 
 .cf-friend__identity {
+  display: grid;
+  gap: 4px;
   min-width: 0;
   max-width: 200px;
 }
@@ -945,21 +1034,17 @@ onMounted(() => {
   gap: 6px;
   flex-wrap: wrap;
   color: var(--ui-ink);
-  font-size: 13px;
 }
 
 .cf-friend__name strong {
   min-width: 0;
   overflow: hidden;
-  font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .cf-friend__gid {
-  margin-top: 2px;
   color: var(--ui-muted);
-  font-size: 11px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.2px;
 }
@@ -969,10 +1054,11 @@ onMounted(() => {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  margin-top: 5px;
 }
 
 .cf-friend__intimacy {
+  display: grid;
+  gap: 6px;
   width: 100%;
   min-width: 0;
 }
@@ -980,17 +1066,14 @@ onMounted(() => {
 .cf-intimacy-line {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 6px;
   color: var(--ui-ink);
-  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .cf-intimacy-line strong {
   color: var(--cf-pink-deep);
-  font-size: 15px;
-  font-weight: 600;
   letter-spacing: 0.2px;
 }
 
@@ -1001,24 +1084,10 @@ onMounted(() => {
   object-fit: contain;
 }
 
-.cf-intimacy__meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  color: var(--ui-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 /* 本周额度脚注：贴在进度条下方，和参考图一致。 */
 .cf-intimacy__foot {
-  margin-top: 6px;
   color: var(--ui-muted);
-  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .cf-intimacy__foot.is-depleted {
@@ -1058,47 +1127,39 @@ onMounted(() => {
 
 .cf-friend__stats {
   display: grid;
-  /* 四个统计块等分整列宽度：不给内容宽度上限，窗口越宽格子越松，
-     不再出现四个数字挤在一小条里的情况。 */
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(4, max-content);
+  column-gap: 12px;
   align-items: stretch;
   justify-self: stretch;
   width: 100%;
-  padding: 4px 0;
-  border: 1px solid var(--cf-line);
-  border-radius: 10px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--cf-pink) 5%, transparent),
-    color-mix(in srgb, var(--cf-peach) 5%, transparent)
-  );
 }
 
 .cf-stat {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 4px;
   min-width: 0;
-  padding: 4px 8px;
 }
 
-.cf-stat + .cf-stat {
-  border-left: 1px solid color-mix(in srgb, var(--ui-border) 70%, transparent);
+.cf-stat + .cf-stat::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -6px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--ui-border) 70%, transparent);
 }
 
 .cf-stat__label {
   color: var(--ui-muted);
-  font-size: 12px;
   line-height: 1.2;
   white-space: nowrap;
 }
 
 .cf-stat__value {
   color: var(--ui-ink);
-  font-size: 15px;
-  font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.2px;
   line-height: 1.2;
@@ -1113,6 +1174,7 @@ onMounted(() => {
 
 /* ---- 通用紧凑行 ---- */
 .cf-rows {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -1121,11 +1183,16 @@ onMounted(() => {
 }
 
 .cf-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 2px auto minmax(0, 1fr) auto auto 2px;
   align-items: center;
   gap: 10px;
-  padding: 9px 2px;
+  min-block-size: 54px;
   border-top: 1px solid color-mix(in srgb, var(--ui-border) 70%, transparent);
+}
+
+.cf-row > :first-child {
+  grid-column-start: 2;
 }
 
 .cf-row:first-child {
@@ -1146,7 +1213,6 @@ onMounted(() => {
 .cf-row__time {
   flex: 0 0 auto;
   color: var(--ui-muted);
-  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1158,26 +1224,23 @@ onMounted(() => {
 .cf-claim :deep(.n-button__icon) {
   display: inline-flex;
   align-items: center;
-  margin-right: 3px;
 }
 
 .cf-level {
-  padding: 0 6px;
+  min-inline-size: 42px;
+  text-align: center;
   border-radius: 6px;
   background: color-mix(in srgb, var(--ui-muted) 14%, transparent);
   color: var(--ui-muted);
-  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
 /* 关系等级：奶油胶囊 + 粉字，和「玩家 Lv.」的灰胶囊区分开。 */
 .cf-level--relation {
-  padding: 1px 8px;
   border: 1px solid color-mix(in srgb, var(--cf-peach) 46%, transparent);
   border-radius: 999px;
   background: linear-gradient(180deg, var(--ui-surface-solid, #fff), var(--cf-cream));
   color: var(--cf-pink-deep);
-  font-weight: 600;
   line-height: 1.55;
   box-shadow: 0 1px 2px var(--cf-glow);
 }
@@ -1186,13 +1249,12 @@ onMounted(() => {
 .cf-relation {
   --cf-tag: var(--cf-pink);
   --cf-tag-ink: var(--cf-pink-deep);
-  padding: 1px 7px;
+  min-inline-size: 36px;
+  text-align: center;
   border: 1px solid color-mix(in srgb, var(--cf-tag) 26%, transparent);
   border-radius: 999px;
   background: color-mix(in srgb, var(--cf-tag) 12%, transparent);
   color: var(--cf-tag-ink);
-  font-size: 11px;
-  font-weight: 600;
 }
 
 .cf-relation--1 { --cf-tag: #e8749a; --cf-tag-ink: #c9527a; }
@@ -1216,29 +1278,35 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 3px 0 0;
+  margin: 0;
   color: var(--ui-muted);
-  font-size: 12px;
   line-height: 1.5;
 }
 
 .cf-line em {
   color: var(--cf-pink-deep);
   font-style: normal;
-  font-weight: 600;
 }
 
 .cf-time {
-  margin-left: auto;
+  flex: 1;
+  text-align: end;
   color: var(--ui-muted);
-  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
 .cf-remark-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(12px, 1fr) max-content 8px max-content 12px;
+  grid-template-rows: auto 12px;
+}
+
+.cf-remark-actions > :first-child {
+  grid-area: 1 / 2;
+}
+
+.cf-remark-actions > :last-child {
+  grid-area: 1 / 4;
 }
 
 /* ---- 建立关系：关系类型选择 ---- */
@@ -1246,14 +1314,14 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 10px;
 }
 
 .cf-relation-option {
-  display: flex;
+  display: grid;
+  grid-template-columns: 0 auto minmax(0, 1fr) 0;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  min-block-size: 52px;
   border: 1px solid var(--cf-line);
   border-radius: 12px;
   background: var(--ui-surface-solid, #fff);
@@ -1261,6 +1329,10 @@ onMounted(() => {
   cursor: pointer;
   text-align: left;
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.cf-relation-option > :first-child {
+  grid-column-start: 2;
 }
 
 .cf-relation-option:hover {
@@ -1289,7 +1361,7 @@ onMounted(() => {
   background: var(--cf-pink-soft);
   color: var(--cf-pink-deep);
   font-size: 16px;
-  font-weight: 600;
+  font-weight: var(--fw-400);
 }
 
 .cf-relation-option__text {
@@ -1302,7 +1374,7 @@ onMounted(() => {
 .cf-relation-option__name {
   color: var(--ui-ink);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--fw-400);
 }
 
 .cf-relation-option__meta {
@@ -1320,7 +1392,7 @@ onMounted(() => {
 }
 
 .cf-tip {
-  margin: 8px 0 0;
+  margin: 0;
   color: var(--ui-subtle, var(--ui-muted));
   font-size: 11px;
   line-height: 1.6;
@@ -1333,70 +1405,50 @@ onMounted(() => {
   line-height: 1.6;
 }
 
-.cf-card > * {
-  margin-inline: var(--ui-settings-space);
-}
-
-.cf-card > .cf-card__head {
-  margin-inline: 0;
-}
-
-.cf-card__head > :first-child {
-  margin-inline-start: var(--ui-settings-space);
-}
-
-.cf-card__head > :last-child {
-  margin-inline-end: var(--ui-settings-space);
-}
-
-.cf-card > :first-child {
-  margin-block-start: var(--ui-settings-space);
-}
-
-.cf-card > :last-child {
-  margin-block-end: var(--ui-settings-space);
-}
-
-.cf-modal-title,
-.cf-modal-body,
-.cf-remark-actions {
-  margin: var(--ui-settings-space);
-}
-
-.cf-modal-title {
-  font-size: var(--ui-font-size-large-15);
-  font-weight: var(--fw-600);
+.cf-card > :is(.cf-muted, .cf-error, .cf-tip) {
+  grid-column: 2;
+  min-block-size: 44px;
+  align-content: center;
 }
 
 .cf-modal-body {
   display: grid;
-  gap: 8px;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  row-gap: 12px;
+}
+
+.cf-modal-body::before,
+.cf-modal-body::after {
+  content: '';
+  grid-column: 2;
 }
 
 .cf-modal-body > * {
-  margin-block: 0;
+  grid-column: 2;
 }
 
-/* ---- 窄屏：行式布局折成两行 ---- */
-@media (max-width: 1100px) {
+.cf-friend-list--compact:not([data-measuring]) {
   .cf-friend {
-    grid-template-columns: 46px minmax(0, 1fr) auto;
+    grid-template-columns: 0 46px minmax(0, 1fr) auto 0;
+    grid-template-rows: 4px auto auto auto 4px;
     grid-template-areas:
-      'avatar identity ops'
-      'intimacy intimacy intimacy'
-      'stats stats stats';
+      '. . . . .'
+      '. avatar identity ops .'
+      '. intimacy intimacy intimacy .'
+      '. stats stats stats .'
+      '. . . . .';
     gap: 8px 12px;
   }
 
-  .cf-friend > .cf-avatar { grid-area: avatar; }
-  .cf-friend__identity { grid-area: identity; }
-  .cf-friend__intimacy { grid-area: intimacy; }
   .cf-friend__stats {
-    grid-area: stats;
+    align-self: end;
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 0;
     width: 100%;
-    padding: 8px 2px;
   }
-  .cf-friend__ops { grid-area: ops; }
+
+  .cf-stat + .cf-stat::before {
+    inset-inline-start: 0;
+  }
 }
 </style>

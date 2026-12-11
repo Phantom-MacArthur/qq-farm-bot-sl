@@ -25,7 +25,7 @@ watch(currentTab, (tab) => {
 </script>
 
 <template>
-  <div class="page-stack flex flex-col" :class="{ 'farm-page--lands': currentTab === 'farm' }">
+  <div class="page-stack flex flex-col" :class="currentTab === 'farm' ? 'farm-page--lands' : 'fixed-content-page'">
     <PageTabs v-model:value="currentTab" animated>
       <NTab name="farm">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-grid" />我的农场</span>

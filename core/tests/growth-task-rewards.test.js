@@ -3,14 +3,16 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const protobuf = require('protobufjs');
 const root = new protobuf.Root().loadSync(path.join(__dirname, '../src/proto/taskpb.proto'), { keepCase: true });
-const types = Object.fromEntries(['TaskInfoRequest', 'TaskInfoReply'].map(name => [name, root.lookupType(`gamepb.taskpb.${name}`)]));
+const types = Object.fromEntries(['TaskInfoRequest', 'TaskInfoReply', 'ClaimTaskRewardRequest', 'ClaimTaskRewardReply']
+    .map(name => [name, root.lookupType(`gamepb.taskpb.${name}`)]));
 
-function loadTaskService(taskInfo) {
+function loadTaskService(taskInfo, { autoClaim = true, onClaim, logWarn = () => {} } = {}) {
     const mock = (name, exports) => { const id = require.resolve(`../dist/${name}`); require.cache[id] = { id, filename: id, loaded: true, exports }; };
     const names = { 1001: '金币', 1101: '经验', 1002: '点券', 80001: '化肥' };
     mock('utils/proto', { types });
-    mock('utils/utils', { toLong: v => v, toNum: v => Number(v) || 0, log() {}, logWarn() {}, sleep: async () => {}, getSystemDateKey: () => '2026-11-19' });
-    mock('models/store', { isAutomationOn: () => true });
+    mock('utils/utils', { toLong: v => v, toNum: v => Number(v) || 0, log() {}, logWarn, sleep: async () => {}, getSystemDateKey: () => '2026-11-19' });
+    mock('models/store', { isAutomationOn: () => autoClaim });
+    mock('services/farm-reward-history', { recordFarmReward() {} });
     mock('services/scheduler', { createScheduler: () => ({ setTimeoutTask() {}, clearAll() {} }) });
     mock('config/gameConfig', {
         getItemById: id => (names[id] ? { name: names[id] } : undefined),
@@ -18,7 +20,13 @@ function loadTaskService(taskInfo) {
     });
     mock('utils/network', {
         networkEvents: { on() {}, off() {} },
-        sendMsgAsync: async () => ({ body: Buffer.from(types.TaskInfoReply.encode(types.TaskInfoReply.fromObject({ task_info: taskInfo })).finish()) }),
+        sendMsgAsync: async (_service, method) => {
+            const replyType = types[`${method}Reply`];
+            const reply = method === 'ClaimTaskReward'
+                ? { task_info: onClaim() }
+                : { task_info: typeof taskInfo === 'function' ? taskInfo() : taskInfo };
+            return { body: Buffer.from(replyType.encode(replyType.fromObject(reply)).finish()) };
+        },
     });
     delete require.cache[require.resolve('../dist/utils/reward-items')];
     const id = require.resolve('../dist/services/task');
@@ -30,7 +38,10 @@ test('指定作物的成长任务按任务表识别种植目标和剩余数量',
     const service = loadTaskService({
         growth_tasks: [{ id: 100008, desc: '种植 6 个大白菜', progress: 1, total_progress: 6, is_unlocked: true }],
     });
-    assert.deepEqual(await service.getGrowthPlantingTarget(), { taskId: 100008, cropName: '大白菜', remaining: 5 });
+    await service.checkAndClaimGrowthTasks(() => true);
+    const { updatedAt, ...target } = service.getGrowthPlantingTarget();
+    assert.ok(updatedAt > 0);
+    assert.deepEqual(target, { taskId: 100008, cropName: '大白菜', remaining: 5 });
 });
 
 test('收获类成长任务和已完成的种植任务不会产生种植目标', async () => {
@@ -38,7 +49,8 @@ test('收获类成长任务和已完成的种植任务不会产生种植目标',
         { id: 100009, desc: '完成6次收获', progress: 1 },
         { id: 100008, desc: '种植6个大白菜', progress: 6 },
     ]) {
-        const service = loadTaskService({ growth_tasks: [{ ...task, total_progress: 6, is_unlocked: true }] });
+        const service = loadTaskService({ growth_tasks: [{ ...task, total_progress: 6, is_unlocked: true }] }, { autoClaim: false });
+        await service.checkAndClaimGrowthTasks(() => true);
         assert.equal(await service.getGrowthPlantingTarget(), null);
     }
 });
@@ -64,6 +76,56 @@ test('成长任务没有奖励字段时返回空列表', async () => {
     const service = loadTaskService({ growth_tasks: [{ id: 102, desc: '升级', progress: 0, total_progress: 1, is_unlocked: true }] });
     const state = await service.getGrowthTaskStateLikeApp(true);
     assert.deepEqual(state.tasks[0].rewards, []);
+});
+
+test('关闭自动领奖时农场巡查仍同步进度，种植读取只使用巡查快照', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    let progress = 1;
+    let claims = 0;
+    const service = loadTaskService(() => ({
+        growth_tasks: [{ id: 100008, desc: '种植6个大白菜', progress, total_progress: 6, is_unlocked: true }],
+        daily_tasks: [{ id: 201, progress, total_progress: 6, is_unlocked: true }],
+    }), { autoClaim: false, onClaim: () => { claims++; } });
+    await service.checkAndClaimGrowthTasks(() => true);
+    progress = 6;
+    assert.equal(service.getGrowthPlantingTarget().remaining, 5);
+    await service.checkAndClaimGrowthTasks(() => true);
+    assert.equal(service.getCachedGrowthTaskState().currentTask.progress, 1);
+    t.mock.timers.tick(60_000);
+    await service.checkAndClaimGrowthTasks(() => true);
+    const snapshot = service.getCachedGrowthTaskState();
+    assert.equal(snapshot.currentTask.progress, 6);
+    assert.equal(snapshot.currentTask.isClaimed, false);
+    assert.equal(service.getCachedDailyTaskState().completedCount, 1);
+    assert.equal(service.getCachedDailyTaskState().claimableCount, 1);
+    assert.equal(claims, 0);
+});
+
+test('农场巡查自动领取已完成的成长任务并同步下一项', async () => {
+    let claims = 0;
+    const service = loadTaskService({
+        growth_tasks: [{ id: 100008, progress: 6, total_progress: 6, is_unlocked: true }],
+    }, {
+        onClaim: () => {
+            claims++;
+            return { growth_tasks: [{ id: 100009, progress: 0, total_progress: 6, is_unlocked: true }] };
+        },
+    });
+    await service.checkAndClaimGrowthTasks(() => true);
+    assert.equal(claims, 1);
+    assert.equal(service.getCachedGrowthTaskState().currentTask.id, 100009);
+});
+
+test('农场成长任务领奖失败会记录服务端原因和错误码', async () => {
+    const warnings = [];
+    const service = loadTaskService({
+        growth_tasks: [{ id: 100008, desc: '种植白菜', progress: 6, total_progress: 6, is_unlocked: true }],
+    }, {
+        onClaim: () => { throw Object.assign(new Error('网关拒绝'), { errorMessage: '任务状态已变化', code: 123 }); },
+        logWarn: (_module, message) => warnings.push(message),
+    });
+    await service.checkAndClaimGrowthTasks(() => true);
+    assert.match(warnings[0], /种植白菜.*任务状态已变化.*123/);
 });
 
 test('每日任务按物品合计奖励，并统计已领取数量', async () => {

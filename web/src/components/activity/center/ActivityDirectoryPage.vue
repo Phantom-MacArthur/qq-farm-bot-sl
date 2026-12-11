@@ -379,7 +379,7 @@ useReconnectRefresh(() => load(true))
 </script>
 
 <template>
-  <section class="activity-picker page-stack">
+  <section class="activity-picker page-stack" :class="{ 'fixed-content-page': props.space === 'farm' }">
     <!-- 页签样式与「图鉴」一致：透明底、只保留文字与下划线。 -->
     <PageTabs v-model:value="currentTab">
       <NTab name="active">
@@ -419,9 +419,9 @@ useReconnectRefresh(() => load(true))
       <p v-else-if="currentTab === 'active' ? !activeCards.length && !showGiftCode : !pastActivities.length" class="m-3 text-center text-[var(--ui-muted)]">
         {{ currentTab === 'active' ? '当前没有进行中的活动' : '当前没有往期活动' }}
       </p>
-      <div v-if="showGiftCode || (currentTab === 'active' ? activeCards.length : pastActivities.length)" class="picker-sections">
+      <div v-if="showGiftCode || (currentTab === 'active' ? activeCards.length : pastActivities.length)" class="picker-sections" :class="{ 'picker-sections--active panel-end-space': currentTab === 'active' }">
         <!-- 进行中：限时活动与常驻条目统一用卡片；常驻用橙黄描边区分。 -->
-        <section v-if="currentTab === 'active'" class="picker-section" aria-label="进行中活动">
+        <section v-if="currentTab === 'active'" class="picker-section picker-section--active" aria-label="进行中活动">
           <div class="picker-list">
             <button
               v-for="activity in activeCards"
@@ -477,7 +477,7 @@ useReconnectRefresh(() => load(true))
 
         <!-- 往期活动：与「宠物管理」的宠物列表同款行式列表，不再按月份分组。 -->
         <section v-else class="picker-section" aria-label="往期活动">
-          <ul id="past-activities-list" class="past-list">
+          <ul id="past-activities-list" class="past-list panel-end-space">
             <li v-for="row in pastActivities" :key="row.key" class="past-row">
               <div class="past-row__identity">
                 <span class="past-row__avatar"><img v-if="activityIconSrc(row.activity)" :src="activityIconSrc(row.activity)" alt=""><span v-else class="i-carbon-calendar" /></span>
@@ -500,16 +500,28 @@ useReconnectRefresh(() => load(true))
     <NModal
       v-model:show="giftCodeOpen"
       preset="card"
-      title="口令码兑换"
-      class="max-h-[90vh] max-w-[calc(100vw-2rem)] w-2xl overflow-auto"
-      :mask-closable="false"
+      aria-label="口令码兑换"
+      class="max-h-[90vh] max-w-[calc(100vw-24px)] w-2xl overflow-auto"
+      content-style="padding: 0"
+      :closable="false"
     >
-      <GiftCodeRedeemCard embedded />
+      <div class="gift-code-dialog-layout">
+        <GiftCodeRedeemCard @cancel="giftCodeOpen = false" />
+      </div>
     </NModal>
   </section>
 </template>
 
 <style scoped>
+.gift-code-dialog-layout {
+  display: grid;
+  grid-template: 12px auto 12px / 12px minmax(0, 1fr) 12px;
+}
+
+.gift-code-dialog-layout > * {
+  grid-area: 2 / 2;
+}
+
 .activity-picker {
   width: 100%;
   min-width: 0;
@@ -534,20 +546,10 @@ useReconnectRefresh(() => load(true))
     var(--ui-shadow-sm);
 }
 
-/* 列表区需要一点内边距，但左右由各行自己提供，
-   这里只给上下，确保卡片边缘与首尾内容不贴死。 */
-.picker-sections {
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-  gap: 12px;
-  padding-block: 12px;
-}
-
-/* 往期列表自己不留顶部空白：首行不再比其余行多出 12px 上边距，
-   与后续行一样只靠行间细线分隔；底部留白仍由这里给。 */
-.picker-sections:has(.past-list) {
-  padding-block: 0 12px;
+.picker-sections--active::before {
+  content: '';
+  display: block;
+  block-size: 12px;
 }
 
 .picker-section {
@@ -568,7 +570,7 @@ useReconnectRefresh(() => load(true))
   overflow: hidden;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-large-15);
-  font-weight: 400;
+  font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -583,10 +585,21 @@ useReconnectRefresh(() => load(true))
 
 .past-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 12px minmax(0, 1fr) 14px auto 12px;
+  grid-template-rows: 12px auto 12px;
   align-items: center;
-  gap: 6px 14px;
-  padding: 6px var(--ui-main-card-inset) 6px var(--ui-main-card-inset);
+}
+
+.past-row:last-child {
+  grid-template-rows: 12px auto;
+}
+
+.past-row__identity {
+  grid-area: 2 / 2;
+}
+
+.past-row__period {
+  grid-area: 2 / 4;
 }
 
 .past-row + .past-row {
@@ -628,7 +641,7 @@ useReconnectRefresh(() => load(true))
   overflow: hidden;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-small-13);
-  font-weight: 400;
+  font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -674,14 +687,17 @@ useReconnectRefresh(() => load(true))
   font-variant-numeric: tabular-nums;
 }
 
+.picker-section--active {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  column-gap: 0;
+}
+
 .picker-list {
-  width: 100%;
+  grid-column: 2;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  margin: 0;
-  /* 卡片自身无内边距，网格靠这里与卡片边缘留白 */
-  padding-inline: var(--ui-main-card-inset) var(--ui-main-card-inset);
 }
 
 .picker-state {
@@ -722,7 +738,7 @@ useReconnectRefresh(() => load(true))
   border-radius: 6px;
   color: var(--ui-primary);
   background: var(--ui-surface);
-  font-weight: 400;
+  font-weight: var(--fw-400);
   cursor: pointer;
 }
 

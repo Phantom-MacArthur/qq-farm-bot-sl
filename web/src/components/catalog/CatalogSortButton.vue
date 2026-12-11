@@ -38,7 +38,7 @@ const emit = defineEmits<{
 <style scoped>
 /* 宽度与图标布局复用全局 toolbar-sort 模板，这里仅保留排序按钮的配色。 */
 .catalog-sort {
-  font-weight: 400;
+  font-weight: var(--fw-400);
   background-color: var(--ui-surface-solid) !important;
   border-color: var(--ui-border) !important;
 }

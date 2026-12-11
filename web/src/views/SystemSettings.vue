@@ -332,7 +332,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="settings-page page-stack" :class="{ 'panel-fill': activeSystemTab === 'update' }">
+  <div class="settings-page fixed-content-page page-stack">
     <div class="settings-content panel-fill">
       <PageTabs :value="activeSystemTab" @update:value="setActiveSystemTab">
         <NTab v-for="tab in systemTabs" :key="tab.key" :name="tab.key">
@@ -347,9 +347,9 @@ onMounted(async () => {
 
       <div v-show="activeSystemTab !== 'update'" class="settings-body panel-fill">
         <!-- 系统设置 -->
-        <div class="space-y-3">
-          <div class="system-settings-content flex flex-col gap-3">
-            <section v-if="activeSystemTab === 'environment'" class="page-card-surface rounded-lg margin-shell"><span class="margin-content !m-0">
+        <div class="panel-fill">
+          <div class="system-settings-content panel-fill">
+            <section v-if="activeSystemTab === 'environment'" class="page-card-surface rounded-lg panel-scroll-layout margin-shell"><span class="margin-content !m-0">
               <div class="panel-titlebar panel-titlebar--flush justify-between margin-shell"><span class="margin-content">
                 <div class="ml-auto flex shrink-0 items-center gap-2">
                   <BaseButton variant="secondary" class="!w-auto !min-w-0" :disabled="systemConfigLoading" :loading="systemConfigSaving" @click="handleResetSystemConfig">
@@ -361,10 +361,10 @@ onMounted(async () => {
                 </div>
               </span></div>
 
-              <div v-if="systemConfigLoading" class="py-8 text-center text-gray-500">
+              <div v-if="systemConfigLoading" class="panel-scroll-body panel-end-space pt-8 text-center text-gray-500">
                 <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
               </div>
-              <div v-else class="system-environment-fields space-y-3">
+              <div v-else class="panel-scroll-body panel-end-space system-environment-fields space-y-3">
                 <div class="system-environment-selects grid grid-cols-1 gap-3" :class="devicePresets.length ? 'md:grid-cols-3' : 'md:grid-cols-2'">
                   <BaseSelect
                     v-if="devicePresets.length"
@@ -443,8 +443,8 @@ onMounted(async () => {
 
             <GameResourceSyncPanel v-if="resourceTabOpened" v-show="activeSystemTab === 'resources'" />
 
-            <div v-if="activeSystemTab === 'login'" class="system-settings-form min-w-0 flex flex-col gap-3">
-              <section class="page-card-surface rounded-lg margin-shell"><span class="margin-content !m-0">
+            <div v-if="activeSystemTab === 'login'" class="system-settings-form min-w-0 panel-fill">
+              <section class="page-card-surface rounded-lg panel-scroll-layout margin-shell"><span class="margin-content !m-0">
                 <div class="panel-titlebar panel-titlebar--flush justify-between margin-shell"><span class="margin-content">
                   <div class="ml-auto flex shrink-0 items-center gap-2">
                     <BaseButton
@@ -467,47 +467,50 @@ onMounted(async () => {
                   </div>
                 </span></div>
 
-                <div class="settings-grid--compact grid grid-cols-1 items-center gap-x-3 gap-y-3 sm:grid-cols-2">
-                  <BaseSwitch
-                    v-model="localAutoCodeRefresh.enabled"
-                    label="启用微信掉线重登"
-                    :disabled="loginSettingsSaving || settingStore.autoCodeRefreshLoading"
-                  />
-                  <div>
-                    <BaseInput
-                      v-if="localAutoCodeRefresh.enabled"
-                      id="wx-relogin-interval"
-                      v-model="reloginIntervalMinutes"
-                      inline-label
-                      label="重登间隔（分钟）"
-                      type="number"
-                      :min="1"
-                      :max="1440"
-                      :disabled="loginSettingsSaving || settingStore.autoCodeRefreshLoading"
-                    />
+                <div class="panel-scroll-body panel-end-space">
+                  <div class="grid gap-3">
+                    <div class="settings-grid--compact grid grid-cols-1 items-center gap-3 sm:grid-cols-2">
+                      <BaseSwitch
+                        v-model="localAutoCodeRefresh.enabled"
+                        label="启用微信掉线重登"
+                        :disabled="loginSettingsSaving || settingStore.autoCodeRefreshLoading"
+                      />
+                      <div>
+                        <BaseInput
+                          v-if="localAutoCodeRefresh.enabled"
+                          id="wx-relogin-interval"
+                          v-model="reloginIntervalMinutes"
+                          inline-label
+                          label="重登间隔（分钟）"
+                          type="number"
+                          :min="1"
+                          :max="1440"
+                          :disabled="loginSettingsSaving || settingStore.autoCodeRefreshLoading"
+                        />
+                      </div>
+                      <BaseSwitch v-model="localCaptureConfig.enabled" label="启用抓包登录" />
+                      <BaseSwitch v-model="localCaptureConfig.autoImportQqGids" label="自动导入 QQ 好友" :disabled="!localCaptureConfig.enabled" />
+                      <BaseSwitch v-model="localLoginSettings.wechatQrLogin" label="微信扫码登录" />
+                      <BaseSwitch v-model="localLoginSettings.qqQrLogin" label="QQ扫码登录" />
+                    </div>
+                    <div
+                      v-if="localLoginSettings.qqQrLogin"
+                      class="grid grid-cols-2 gap-3"
+                    >
+                      <BaseInput
+                        v-model="localLoginSettings.napCatEndpoint"
+                        label="NapCat接口地址"
+                        type="text"
+                        placeholder="http://127.0.0.1:6099"
+                      />
+                      <BaseInput
+                        v-model="localLoginSettings.napCatSignature"
+                        label="NapCat接口签名"
+                        type="password"
+                        placeholder="请输入 NapCat 接口签名"
+                      />
+                    </div>
                   </div>
-                  <BaseSwitch v-model="localCaptureConfig.enabled" label="启用抓包登录" />
-                  <BaseSwitch v-model="localCaptureConfig.autoImportQqGids" label="自动导入 QQ 好友" :disabled="!localCaptureConfig.enabled" />
-                  <BaseSwitch v-model="localLoginSettings.wechatQrLogin" label="微信扫码登录" />
-                  <BaseSwitch v-model="localLoginSettings.qqQrLogin" label="QQ扫码登录" />
-                </div>
-
-                <div
-                  v-if="localLoginSettings.qqQrLogin"
-                  class="grid grid-cols-2 mt-3 gap-3"
-                >
-                  <BaseInput
-                    v-model="localLoginSettings.napCatEndpoint"
-                    label="NapCat接口地址"
-                    type="text"
-                    placeholder="http://127.0.0.1:6099"
-                  />
-                  <BaseInput
-                    v-model="localLoginSettings.napCatSignature"
-                    label="NapCat接口签名"
-                    type="password"
-                    placeholder="请输入 NapCat 接口签名"
-                  />
                 </div>
               </span></section>
             </div>
@@ -528,12 +531,12 @@ onMounted(async () => {
 }
 
 .system-settings-content :deep(.panel-titlebar + :not(.settings-panel__body)) {
-  margin: var(--ui-settings-space);
+  margin: var(--ui-settings-space) var(--ui-settings-space) 0;
 }
 
 .system-settings-content :deep(.base-switch__label) {
   font-size: var(--ui-font-size-medium-14);
-  font-weight: 600;
+  font-weight: var(--fw-400);
 }
 
 .system-settings-form,

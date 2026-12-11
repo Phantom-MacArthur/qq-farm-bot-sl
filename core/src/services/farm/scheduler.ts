@@ -1,5 +1,5 @@
 import { getFertilizerStrategyGroups, usesImmediateOrganicFertilizer, usesNormalFertilizer, usesRipeningFertilizer } from '../../config/fertilizer-strategy';
-import { getYishuActivityEnd, YISHU_SEED_ID } from '../../config/yishuhuanfu';
+import { YISHU_SEED_ID } from '../../config/yishuhuanfu';
 import { appendYishuHistory } from '../yishuhuanfu-history';
 /**
  * 农场循环调度 - 循环管理、可变状态
@@ -30,7 +30,7 @@ const {
     filterLandIdsByTypes,
     ALL_FERTILIZER_LAND_TYPES,
 } = require('./land-analysis');
-const { autoPlantEmptyLands, getRemainingPlantDelayMs, runFertilizerByConfig, plantYishuLands } = require('./planting');
+const { autoPlantEmptyLands, getRemainingPlantDelayMs, runFertilizerByConfig } = require('./planting');
 const { runRipeningFertilizer } = require('./ripening');
 const { checkAndBuyFertilizerBoth } = require('../mall');
 // 延迟加载以打破循环依赖: visit-strategy → farm/index → scheduler → visit-strategy
@@ -242,8 +242,7 @@ function firstCropName(lands: any[], ids: number[]): string {
 function autoHarvestLandIds(status: any): number[] {
     const automation = getAutomation();
     const excluded = new Set((status.harvestableInfo || [])
-        .filter((info: any) => (automation.farm_harvest_tiangong === false && isTiangongCrop(info.plantId))
-            || (automation.yishu_harvest === false && toNum(getPlantById(info.plantId)?.seed_id) === YISHU_SEED_ID))
+        .filter((info: any) => automation.farm_harvest_tiangong === false && isTiangongCrop(info.plantId))
         .map((info: any) => info.landId));
     return status.harvestable.filter((id: number) => !excluded.has(id));
 }
@@ -262,25 +261,6 @@ function recordYishuHarvest(lands: any[], harvestedIds: number[]): void {
     }
 }
 
-async function harvestYishuMatureLands(): Promise<number> {
-    if (getAutomation().yishu_harvest !== true) return 0;
-    return runExclusiveAutomationTask('yishuhuanfu-harvest', async () => {
-        if (!getYishuActivityEnd(getServerTimeSec()) || getAutomation().yishu_harvest !== true) return 0;
-        const { lands } = await getAllLands();
-        const ripe: number[] = analyzeLands(lands, false, getUserState().gid).harvestable;
-        const ids = lands.filter((land: any) => isYishuCrop(land) && ripe.includes(toNum(land.id))).map((land: any) => toNum(land.id));
-        if (!ids.length) return 0;
-        const reply = await harvest(ids, false);
-        const confirmed = ids.filter(id => reply.land?.some((land: any) => toNum(land.id) === id));
-        if (confirmed.length) {
-            recordYishuHarvest(lands, confirmed);
-            recordOperation('harvest', confirmed.length);
-            networkEvents.emit('farmHarvested', { count: confirmed.length, landIds: confirmed, opType: 'yishuhuanfu' });
-        }
-        return confirmed.length;
-    });
-}
-
 async function getYishuFarmStatus() {
     const { lands } = await getAllLands();
     const seconds = getServerTimeSec();
@@ -295,13 +275,6 @@ async function getYishuFarmStatus() {
             };
         }),
     };
-}
-
-async function plantYishuWhenFarmPaused() {
-    if (isAutomationOn('farm') || getAutomation().yishu_plant !== true || !getYishuActivityEnd(getServerTimeSec())) return 0;
-    const { lands } = await getAllLands();
-    const empty = analyzeLands(lands, false, getUserState().gid).empty;
-    return (await plantYishuLands(lands, empty, { lastPlantAt: null }))?.planted || 0;
 }
 
 /**
@@ -946,8 +919,6 @@ async function checkFertilizerBuyOnce(type?: FertilizerBuyType): Promise<void> {
 
 module.exports = {
     getYishuFarmStatus,
-    plantYishuWhenFarmPaused,
-    harvestYishuMatureLands,
     checkFarm,
     runFarmOperation,
     scheduleNextFarmCheck,

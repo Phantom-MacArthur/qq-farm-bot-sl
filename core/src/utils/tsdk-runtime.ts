@@ -9,6 +9,7 @@ const { performance } = require('node:perf_hooks');
 const { CONFIG } = require('../config/config');
 const { ensureDataDir, getResourcePath } = require('../config/runtime-paths');
 const { log, logWarn } = require('./utils');
+const { isVerbose } = require('./log-throttle');
 
 // 两端各自下发独立构建：
 //   QQ   v3.9.0.1796373278 / 161095 B / 424e69f4…（2026-12-04 23:39，QQEX 农场小程序
@@ -156,7 +157,22 @@ class TsdkRuntime {
     private logOnce(key: string, message: string, write = logWarn): void {
         if (this.warned.has(key)) return;
         this.warned.add(key);
-        write('ACE', message, { event: 'tsdk_host_limitation', feature: key, ...this.getDiagnostics() });
+        const diagnostics = this.getDiagnostics();
+        const meta = { event: 'tsdk_host_limitation', feature: key };
+        if (key === 'sensors' || key === 'integrity-functions') {
+            const { wasmPath, ...host } = diagnostics;
+            write('ACE', message, {
+                ...meta,
+                ...host,
+                ...(isVerbose() ? { wasmPath } : {}),
+                throttle: {
+                    key: `tsdk_host:${host.platform}:${key}:${host.ready ? 1 : 0}`,
+                    windowMs: 60 * 60 * 1000,
+                },
+            });
+            return;
+        }
+        write('ACE', message, { ...meta, ...diagnostics });
     }
 
     private recordUnsupportedAceVm(ptr: number): number {

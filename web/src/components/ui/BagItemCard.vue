@@ -14,7 +14,9 @@ const props = defineProps<{
   detailTitle?: string
   quantity: string
   duration?: string
+  prices?: readonly { name: string, image?: string, count: string }[]
   actions: readonly Action[]
+  inlineActions?: boolean
   actionsDisabled?: boolean
   selecting?: boolean
   selectable?: boolean
@@ -29,7 +31,7 @@ const emit = defineEmits<{
 }>()
 
 const canToggle = computed(() => props.selecting && props.selectable && !props.selectionDisabled)
-const mainAction = computed(() => props.actions[0])
+const visibleActions = computed(() => props.inlineActions ? props.actions : props.actions.slice(0, 1))
 const moreActions = computed(() => props.actions.slice(1).map(({ key, label }) => ({ key, label })))
 
 function selectAction(key: string) {
@@ -77,26 +79,35 @@ function toggle(event: MouseEvent | KeyboardEvent) {
         <span class="bag-type" :class="`bag-type--${categoryTone}`">{{ categoryLabel }}</span>
         <slot name="meta" />
       </div>
+      <div v-if="prices?.length" class="bag-item__prices">
+        <span v-for="(price, index) in prices" :key="index" class="bag-item__price" :title="`单价 ${price.name} ${price.count}`">
+          <img v-if="price.image" :src="price.image" :alt="price.name">
+          <template v-else>{{ price.name }}</template>
+          <span>{{ price.count }}</span>
+        </span>
+      </div>
       <div v-if="detail" class="bag-item__line" :title="detailTitle || detail">
         {{ detail }}
       </div>
 
       <footer class="bag-item__foot divider-top margin-shell">
         <div class="margin-content">
-          <span v-if="!selecting && mainAction" class="bag-item__ops" @click.stop>
+          <span v-if="!selecting && visibleActions.length" class="bag-item__ops" @click.stop>
             <NButton
+              v-for="action in visibleActions"
+              :key="action.key"
               size="tiny"
               class="bag-item__action-tiny"
-              :type="mainAction.primary ? 'primary' : 'default'"
+              :type="action.primary ? 'primary' : 'default'"
               secondary
               :disabled="actionsDisabled"
-              :title="mainAction.title"
-              @click="selectAction(mainAction.key)"
+              :title="action.title"
+              @click="selectAction(action.key)"
             >
-              {{ mainAction.label }}
+              {{ action.label }}
             </NButton>
             <NDropdown
-              v-if="moreActions.length"
+              v-if="!inlineActions && moreActions.length"
               trigger="click"
               placement="bottom-start"
               :options="moreActions"
@@ -120,7 +131,7 @@ function toggle(event: MouseEvent | KeyboardEvent) {
 <style>
 .bag-item-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 112px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--bag-item-min-width, 112px)), 1fr));
   gap: 12px;
 }
 </style>
@@ -211,7 +222,31 @@ function toggle(event: MouseEvent | KeyboardEvent) {
   font-size: var(--ui-content-item-font-height-tiny-12);
 }
 
+.bag-item__prices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 8px;
+}
+
+.bag-item__price {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-size-small-13);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bag-item__price img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
 .bag-item__meta:has(+ .bag-item__foot),
+.bag-item__prices:has(+ .bag-item__foot),
 .bag-item__line {
   margin-block-end: max(0px, calc(var(--ui-content-vertical-gap) - 4px));
 }
