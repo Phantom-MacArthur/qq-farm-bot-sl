@@ -234,6 +234,7 @@ test('worker unified scheduler checks mystery shop at due time and stops after d
             isRareShopAutomationEnabled: () => false,
             rareShopConfigChanged: () => false,
         },
+        '../services/travel-auto': { startTravelTimer: noop },
         '../services/close-friend-auto': { startCloseFriendTimer: noop },
         '../services/mystery-shop-auto': {
             isMysteryShopWatchEnabled: isMysteryShopWatchEnabled,

@@ -78,6 +78,10 @@ test('互动道具分类：农场级不要求选地块，地块级保持原样',
     // 「自己农场也能放」只认描述里写明自己农场的：烟花桶、发疯大葱
     assert.equal(items.isSelfFarmPlacementItemMetadata(getItemById(6001)), true);
     assert.equal(items.isSelfFarmPlacementItemMetadata(getItemById(6012)), true);
+    for (const farm of ['自己农场或好友农场', '自己或好友农场']) {
+        const onion = { ...getItemById(6012), desc: `可在${farm}放置`, effectDesc: '' };
+        assert.equal(items.isSelfFarmPlacementItemMetadata(onion), true, farm);
+    }
     assert.equal(items.isSelfFarmPlacementItemMetadata(getItemById(6011)), false, '小兔子只能放好友农场');
     assert.equal(items.isSelfFarmPlacementItemMetadata(getItemById(5005)), false, '青蛙只能放好友农场');
 });

@@ -47,6 +47,7 @@ const MODULE_ACTIONS: Record<keyof typeof AUTOMATION_MODULE_DEFAULTS, BooleanAct
     ],
     friends_enabled: ['friend', 'friend_auto_accept', 'ranch_friend_patrol', 'close_friend_auto_enabled'],
     activity_enabled: [
+        'travel_auto_enabled',
         'task', 'mall_coupon_gift_buy', 'mystery_shop_auto_buy', 'mystery_shop_arrival_notify', 'mystery_shop_purchase_notify',
         ...Object.keys(FARM_DAILY_DEFAULTS) as Array<keyof typeof FARM_DAILY_DEFAULTS>,
         ...MUGE_REWARD_KEYS,
