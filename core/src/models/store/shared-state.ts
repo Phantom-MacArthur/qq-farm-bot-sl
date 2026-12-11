@@ -135,6 +135,26 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         close_friend_auto_gids: [],
         close_friend_auto_place_item: true,
         close_friend_auto_claim_reward: true,
+        // 宠物旅行自动化：常驻玩法，功能开关默认全开；
+        // 买食物默认只花金币，点券 / 钻石要用户显式打开（1001/1002/1004）。
+        travel_auto_enabled: true,
+        travel_auto_claim_letter: true,
+        travel_auto_claim_settle: true,
+        travel_auto_claim_pass: true,
+        travel_auto_start_trip: true,
+        travel_auto_coop: true,
+        travel_auto_panda_collection: false,
+        travel_auto_dog_choice: 'auto',
+        travel_auto_dog_candidates: [],
+        travel_auto_food_choice: 'auto',
+        travel_auto_toy_choice: 'none',
+        travel_auto_food_count: 1,
+        travel_auto_buy_food: true,
+        travel_auto_buy_allow_gold: true,
+        travel_auto_buy_allow_coupon: true,
+        travel_auto_buy_allow_diamond: false,
+        /** 高加点狗在看守时先收回，出发后让另一条狗接替看护 */
+        travel_auto_guard_swap: true,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -464,7 +484,17 @@ function normalizeAutomationValue(key: string, value: unknown, current: any): an
     if (key === 'close_friend_auto_interval_minutes') {
         return Math.max(5, Math.min(1440, Number.parseInt(String(value), 10) || 30));
     }
-    if (key === 'close_friend_auto_gids') {
+    if (key === 'travel_auto_dog_choice') return /^[1-9]\d*$/.test(String(value)) ? String(value) : 'auto';
+    if (key === 'travel_auto_food_choice' || key === 'travel_auto_toy_choice') {
+        const choice = String(value ?? '');
+        if (/^[1-9]\d*$/.test(choice)) return choice;
+        if (key === 'travel_auto_food_choice') return ['gold', 'collection'].includes(choice) ? choice : 'auto';
+        return choice === 'panda' ? 'panda' : 'none';
+    }
+    if (key === 'travel_auto_food_count') {
+        return Math.max(1, Math.min(99, Math.floor(Number(value) || 1)));
+    }
+    if (key === 'close_friend_auto_gids' || key === 'travel_auto_dog_candidates') {
         return Array.isArray(value)
             ? [...new Set(value.map(gid => String(gid).trim()).filter(gid => /^[1-9]\d*$/.test(gid)))]
             : [];

@@ -354,8 +354,11 @@ function standingPeriod(activity: ActivityDirectoryItemDto) {
     return '长期开放'
   return formatActivityPeriod(activity)
 }
+function linksToPetTravel(activity: ActivityDirectoryItemDto) {
+  return activity.activityIds.some(id => id === '2026122500' || id === '2026122501') || activity.name.includes('川蜀纪行')
+}
 function activityCanOpen(activity: ActivityDirectoryItemDto) {
-  return activityHasGameplay(activity) && activityStatus(activity) === 'active'
+  return (linksToPetTravel(activity) || activityHasGameplay(activity)) && activityStatus(activity) === 'active'
 }
 function formatActivityPeriod(activity: ActivityDirectoryItemDto) {
   const startTime = validActivityTime(activity.startTime)
@@ -371,7 +374,11 @@ function formatActivityPeriod(activity: ActivityDirectoryItemDto) {
   return '活动时间待定'
 }
 function openActivity(activity: ActivityDirectoryItemDto) {
-  if (activityCanOpen(activity))
+  if (!activityCanOpen(activity))
+    return
+  if (linksToPetTravel(activity))
+    void router.push({ name: 'pets', query: { tab: 'travel' } })
+  else
     emit('open', activity)
 }
 // 重新上线时按一次刷新键
@@ -448,7 +455,7 @@ useReconnectRefresh(() => load(true))
               <span class="activity-entry__period">
                 <span class="activity-entry__period-text">{{ isStandingActivity(activity) ? standingPeriod(activity) : formatActivityPeriod(activity) }}</span>
                 <span class="activity-entry__hint">
-                  <span v-if="activityCanOpen(activity)">查看详情 <span class="i-carbon-arrow-right" /></span>
+                  <span v-if="activityCanOpen(activity)">{{ linksToPetTravel(activity) ? '前往宠物旅行' : '查看详情' }} <span class="i-carbon-arrow-right" /></span>
                   <span v-else-if="activityStatus(activity) === 'upcoming'">活动未开始 <span class="i-carbon-locked" /></span>
                   <span v-else>暂未支持详情 <span class="i-carbon-locked" /></span>
                 </span>

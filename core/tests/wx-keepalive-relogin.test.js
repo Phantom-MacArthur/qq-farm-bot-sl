@@ -32,6 +32,7 @@ function fixture(t) {
             OFFLINE_RECONNECT_INTERVAL_SECONDS: interval / 1000,
         },
         './wx-credential': {
+            isRescanOnlyAccount: entry => entry?.wxLoginProvider === 'ldplayer',
             hasWxCredential: entry => !!entry?.refreshtoken,
             renewOAuthToken: async () => { calls.push(['oauth', now]); return { ok: true }; },
             ensureFreshGameCode: () => { calls.push(['code', now]); return result.next(); },

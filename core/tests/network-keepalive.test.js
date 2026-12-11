@@ -66,10 +66,10 @@ test('heartbeat request body reproduces the official capture byte for byte', asy
 });
 
 test('default QQ and WeChat client versions carry the current release timestamp', () => {
-    assert.equal(DEFAULT_CLIENT_VERSION, '1.18.0.6_20261201');
-    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1796461158667);
-    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.0.6_20261201');
-    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1796461158667);
+    assert.equal(DEFAULT_CLIENT_VERSION, '1.18.1.14_20261210');
+    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1796955780000);
+    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.1.14_20261210');
+    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1796955780000);
 });
 
 test('saved versions must be newer than their platform default', () => {

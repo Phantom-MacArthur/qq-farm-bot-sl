@@ -5,6 +5,7 @@ import { NCheckbox } from 'naive-ui/es/checkbox'
 import { NModal } from 'naive-ui/es/modal'
 import { NTimePicker } from 'naive-ui/es/time-picker'
 import { computed, ref, watch } from 'vue'
+import travelCatalog from '../../../../core/src/activity-data/travel-2026122501.json'
 import ActivitySettingsButtons from '@/components/settings/ActivitySettingsButtons.vue'
 import RanchCubPriorityDialog from '@/components/settings/RanchCubPriorityDialog.vue'
 import RanchStrategyPreview from '@/components/settings/RanchStrategyPreview.vue'
@@ -47,6 +48,64 @@ const editSnapshot = ref<{ strategy: FeatureStrategyShape, automation: FeatureAu
 const moduleContext = computed(() => ({ strategy: strategy.value, automation: automation.value }))
 const activeInfo = computed(() => FEATURE_MODULES.find(item => item.key === activeModule.value) || null)
 const auto = computed(() => automation.value.automation)
+
+const travelPlanFeedback = ref('')
+watch([activeModule, () => props.accountId], () => { travelPlanFeedback.value = '' })
+const travelDogOptions = [
+  { label: '从候选宠物中自动选择', value: 'auto' },
+  ...travelCatalog.dogs.map(dog => ({ label: dog.name, value: String(dog.dog_id) })),
+]
+function setTravelDogCandidate(id: string, checked: boolean) {
+  const selected = new Set(auto.value.travel_auto_dog_candidates ?? [])
+  if (checked)
+    selected.add(id)
+  else
+    selected.delete(id)
+  auto.value.travel_auto_dog_candidates = [...selected]
+}
+
+const travelFoodOptions = [
+  { label: '自动选择已解锁的高档食物', value: 'auto' },
+  { label: '自动选择金币粮', value: 'gold' },
+  { label: '按缺卡城市选择（零氪）', value: 'collection' },
+  ...travelCatalog.foods.map(food => ({ label: food.name, value: String(food.food_id) })),
+]
+const travelToyOptions = [
+  { label: '不带玩具', value: 'none' },
+  { label: '熊猫藏品优先', value: 'panda' },
+  ...travelCatalog.toys.filter(toy => toy.toy_id !== 70110000).map(toy => ({ label: toy.name, value: String(toy.toy_id) })),
+]
+const travelToyChoice = computed({
+  get: () => auto.value.travel_auto_panda_collection ? 'panda' : (auto.value.travel_auto_toy_choice || 'none'),
+  set: (value: string | number) => {
+    auto.value.travel_auto_toy_choice = String(value)
+    auto.value.travel_auto_panda_collection = value === 'panda'
+  },
+})
+
+function applyFreeTravelPlan() {
+  Object.assign(auto.value, {
+    travel_auto_enabled: true,
+    travel_auto_start_trip: true,
+    travel_auto_guard_swap: true,
+    travel_auto_panda_collection: false,
+    travel_auto_dog_choice: 'auto',
+    travel_auto_dog_candidates: [],
+    travel_auto_food_choice: 'collection',
+    travel_auto_coop: true,
+    travel_auto_toy_choice: 'none',
+    travel_auto_food_count: 1,
+    travel_auto_buy_food: true,
+    travel_auto_buy_allow_gold: true,
+    travel_auto_buy_allow_coupon: false,
+    travel_auto_buy_allow_diamond: false,
+    travel_auto_claim_settle: true,
+    travel_auto_claim_letter: true,
+    travel_auto_claim_pass: true,
+  })
+  travelPlanFeedback.value = '已填入零氪方案，点击底部「保存」后生效。'
+}
+
 const friendStore = useFriendStore()
 const closeFriendPickerOpen = ref(false)
 const closeFriendSearch = ref('')
@@ -292,7 +351,8 @@ async function saveRanchCubs() {
         @click.self="cancel"
       >
         <section
-          class="settings-dialog m-[var(--ui-settings-space)] max-h-[calc(100dvh-24px)] max-w-[560px] w-full flex flex-col overflow-hidden"
+          class="settings-dialog m-[var(--ui-settings-space)] max-w-[560px] w-full flex flex-col overflow-hidden"
+          :class="activeModule === 'activity' ? 'max-h-[calc(75dvh-18px)]' : 'max-h-[calc(100dvh-24px)]'"
           role="dialog"
           aria-modal="true"
           aria-labelledby="feature-dialog-title"
@@ -314,7 +374,8 @@ async function saveRanchCubs() {
             </div>
           </header>
 
-          <fieldset class="settings-dialog__body m-0 min-h-0 min-w-0 flex-1 overflow-y-auto border-0 p-0" :disabled="saving">
+          <div class="min-h-0 min-w-0 flex-1 overflow-y-auto">
+          <fieldset class="settings-dialog__body m-0 min-w-0 border-0 p-0" :disabled="saving">
             <!-- ========== 种植与收获 ========== -->
             <div v-if="activeModule === 'planting'" class="space-y-3">
               <section class="settings-group settings-group--spaced">
@@ -650,6 +711,87 @@ async function saveRanchCubs() {
             <!-- ========== 日常与活动 ========== -->
             <div v-else class="space-y-3">
               <section class="settings-group settings-group--spaced">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h4 class="settings-group__title">宠物旅行</h4>
+                  <BaseSwitch v-model="auto.travel_auto_enabled" label="开启旅行自动化" />
+                </div>
+                <div class="rounded-lg border border-[var(--ui-border)] p-3 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h5>零氪收藏方案</h5>
+                    <BaseButton size="sm" variant="secondary" @click="applyFreeTravelPlan">
+                      应用方案
+                    </BaseButton>
+                  </div>
+                  <p class="settings-note">
+                    按缺卡城市选食物，每趟带 1 份，缺货只用金币补买。默认不带玩具，优先和已登录的其他账号同游。
+                  </p>
+                  <p v-if="travelPlanFeedback" role="status" class="settings-note">{{ travelPlanFeedback }}</p>
+                </div>
+                <div v-if="auto.travel_auto_enabled">
+                  <div class="py-3 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <h5>出发与宠物</h5>
+                      <BaseSwitch v-model="auto.travel_auto_start_trip" label="自动出发" />
+                    </div>
+                    <template v-if="auto.travel_auto_start_trip">
+                      <BaseSelect v-model="auto.travel_auto_dog_choice" label="出发宠物" :options="travelDogOptions" />
+                      <template v-if="!auto.travel_auto_dog_choice || auto.travel_auto_dog_choice === 'auto'">
+                        <div class="grid grid-cols-2 gap-2">
+                          <NCheckbox
+                            v-for="dog in travelCatalog.dogs"
+                            :key="dog.dog_id"
+                            :checked="auto.travel_auto_dog_candidates?.includes(String(dog.dog_id)) ?? false"
+                            @update:checked="setTravelDogCandidate(String(dog.dog_id), $event)"
+                          >
+                            {{ dog.name }}
+                          </NCheckbox>
+                        </div>
+                        <p class="settings-note">从已勾选且空闲的宠物中，选旅行加成最高的一只。</p>
+                      </template>
+                      <BaseSwitch v-else v-model="auto.travel_auto_guard_swap" label="固定宠物守护时允许换岗" />
+                      <p class="settings-note">未勾选宠物或当前账号没有所选宠物时，从已拥有的宠物中按加成选择，并允许换岗。</p>
+                    </template>
+                  </div>
+                  <template v-if="auto.travel_auto_start_trip">
+                    <div class="py-3 space-y-2">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h5>行囊 · 食物</h5>
+                      </div>
+                      <BaseSelect v-model="auto.travel_auto_food_choice" label="食物选择" :options="travelFoodOptions" />
+                      <BaseInput v-model.number="auto.travel_auto_food_count" label="每趟最多携带份数" type="number" min="1" max="99" />
+                      <p class="settings-note">实际份数受库存和单次携带上限约束。指定食物未解锁或无法补买时，本轮不出发。</p>
+                      <BaseSwitch v-model="auto.travel_auto_buy_food" label="允许缺货补买" />
+                      <div v-if="auto.travel_auto_buy_food" class="flex flex-wrap gap-x-4 gap-y-2">
+                        <BaseSwitch v-model="auto.travel_auto_buy_allow_gold" label="金币" />
+                        <BaseSwitch v-model="auto.travel_auto_buy_allow_coupon" label="点券" />
+                        <BaseSwitch v-model="auto.travel_auto_buy_allow_diamond" label="钻石" />
+                      </div>
+                    </div>
+                    <div class="py-3 space-y-2">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h5>行囊 · 玩具</h5>
+                      </div>
+                      <BaseSelect v-model="travelToyChoice" label="玩具选择" :options="travelToyOptions" />
+                      <p v-if="travelToyChoice === 'panda'" class="settings-note">熊猫藏品缺件且有库存时带 1 份绣花。</p>
+                      <p v-else-if="travelToyChoice !== 'none'" class="settings-note">每趟带 1 份指定玩具，库存为空时照常出发。</p>
+                    </div>
+                    <div class="py-3 space-y-2">
+                      <h5>好友同游</h5>
+                      <BaseSwitch v-model="auto.travel_auto_coop" label="自动邀请和接受同游" />
+                      <p class="settings-note">优先匹配可用的已登录账号，其次选择其他可同游好友。</p>
+                    </div>
+                  </template>
+                  <div class="py-3 space-y-2">
+                    <h5>奖励领取</h5>
+                    <div class="flex flex-wrap gap-x-4 gap-y-2">
+                      <BaseSwitch v-model="auto.travel_auto_claim_settle" label="游历结算" />
+                      <BaseSwitch v-model="auto.travel_auto_claim_letter" label="宠物来信" />
+                      <BaseSwitch v-model="auto.travel_auto_claim_pass" label="免费战令" />
+                    </div>
+                  </div>
+                </div>
+              </section>
+              <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">农场日常任务</h4>
                 <div class="grid grid-cols-2 gap-2">
                   <BaseSwitch v-model="auto.task" label="自动领取任务奖励" />
@@ -722,6 +864,7 @@ async function saveRanchCubs() {
               <ActivitySettingsButtons v-model="automation.automation" :account-id="accountId" :connected="connected" />
             </div>
           </fieldset>
+          </div>
 
           <footer class="settings-dialog__footer flex justify-end gap-2 border-t">
             <BaseButton size="sm" :loading="saving" @click="finish">

@@ -102,21 +102,6 @@
     "solar_calendar_claim_events": true,
     "solar_calendar_claim_seasons": true,
     "solar_calendar_answer_quiz": true,
-    "yishu_claim_seed": true,
-    "yishu_share": true,
-    "yishu_auto_sell": true,
-    "yishu_claim_commission": true,
-    "yishu_plant": true,
-    "yishu_plant_maturity_limit": false,
-    "yishu_harvest": true,
-    "yishu_use_unshared_price": false,
-    "yishu_sell_mode": "manual",
-    "yishu_sell_fallback_own": false,
-    "yishu_scan_friend_limit": 200,
-    "yishu_scan_interval_minutes": 30,
-    "yishu_sell_min_count": 1,
-    "yishu_sell_min_price": 400,
-    "yishu_sell_after_time": "21:00",
     "close_friend_auto_enabled": true,
     "close_friend_auto_interval_minutes": 30,
     "close_friend_auto_gids": [
@@ -124,9 +109,29 @@
       "1287194639"
     ],
     "close_friend_auto_place_item": true,
-    "close_friend_auto_claim_reward": true
+    "close_friend_auto_claim_reward": true,
+    "travel_auto_enabled": true,
+    "travel_auto_claim_letter": true,
+    "travel_auto_claim_settle": true,
+    "travel_auto_claim_pass": true,
+    "travel_auto_start_trip": true,
+    "travel_auto_coop": true,
+    "travel_auto_panda_collection": false,
+    "travel_auto_dog_choice": "auto",
+    "travel_auto_dog_candidates": [
+      "90031",
+      "90011"
+    ],
+    "travel_auto_food_choice": "collection",
+    "travel_auto_toy_choice": "none",
+    "travel_auto_food_count": 1,
+    "travel_auto_buy_food": true,
+    "travel_auto_buy_allow_gold": true,
+    "travel_auto_buy_allow_coupon": false,
+    "travel_auto_buy_allow_diamond": false,
+    "travel_auto_guard_swap": true
   },
-  "plantingStrategy": "preferred",
+  "plantingStrategy": "bag_priority",
   "preferredSeedId": 20307,
   "intervals": {
     "farm": 2,
@@ -148,7 +153,9 @@
   "knownFriendGids": [],
   "knownFriendGidSyncCooldownSec": 300,
   "friendsListCacheTtlSec": 60,
-  "friendBlacklist": [],
+  "friendBlacklist": [
+    1253366282
+  ],
   "ranchFriendBlacklist": [
     1277475362,
     1261524150,
@@ -168,6 +175,10 @@
     "1008274798": {
       "name": "小馬小馬-放你一马",
       "avatarUrl": ""
+    },
+    "1253366282": {
+      "name": "sweet📷",
+      "avatarUrl": "https://thirdwx.qlogo.cn/mmopen/vi_32/tic9z8E6Nq5gP1LLPVRzOcH40cice6flMtKTQObPJyFn7Wia1JribUU2XrOnhVM1m3Ve9eyicnNjKnWcpf2qUuHeORyZqevDDr0dYjKQNMpIzJ3Y/132"
     },
     "1281267106": {
       "name": "忌廉icon",
@@ -212,7 +223,19 @@
     20516,
     25995,
     20307,
-    20046
+    20046,
+    20167,
+    20193,
+    20258,
+    20375,
+    20522,
+    20525,
+    20528,
+    20533,
+    21050,
+    21221,
+    21474,
+    26084
   ],
   "bagSeedMultiLandReservationEnabled": false,
   "bagSeedLandTypes": {},
