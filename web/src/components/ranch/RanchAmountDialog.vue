@@ -12,6 +12,7 @@ const props = withDefaults(defineProps<{
   name: string
   image?: string
   caption?: string
+  stockLabel?: string
   max: number
   submitText?: string
   /** 额外条件未满足时（如未选设施）禁止下一步。 */
@@ -60,7 +61,7 @@ watch(limit, (maximum) => {
         <label :for="quantityId">数量</label>
         <div class="amount__stepper">
           <BaseInput type="number" :model-value="count ?? 1" @update:model-value="count = Number($event) || 1" :min="1" :max="limit || 1" :precision="0" :disabled="limit < 1" :input-props="{ id: quantityId, inputmode: 'numeric' }" class="w-32" />
-          <NButton size="small" secondary :disabled="limit < 1 || count === limit" @click="count = limit">
+          <NButton size="small" secondary class="amount__max" :disabled="limit < 1 || count === limit" @click="count = limit">
             最大
           </NButton>
         </div>
@@ -71,6 +72,7 @@ watch(limit, (maximum) => {
       <div :class="{ 'amount__footer--compact': compact }">
         <div class="amount__actions">
           <span v-if="compact && caption" class="amount__stock">
+            <span v-if="stockLabel">{{ stockLabel }}</span>
             <img v-if="image" :src="image" :alt="name">
             {{ caption }}
           </span>
@@ -145,6 +147,11 @@ watch(limit, (maximum) => {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.amount--compact .amount__max {
+  --ui-disabled-button-weight: var(--fw-400);
+  font-weight: var(--fw-400);
 }
 
 .amount--compact,

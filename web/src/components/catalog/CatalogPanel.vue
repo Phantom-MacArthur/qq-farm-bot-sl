@@ -27,9 +27,9 @@ const page = defineModel<number>('page', { default: 1 })
       <slot />
     </div>
 
-    <div v-if="!loading && (pageCount || 1) > 1" class="catalog-pagination margin-shell"><span class="margin-content">
+    <div v-if="!loading && (pageCount || 1) > 1" class="catalog-pagination panel-footer--bleed">
       <NPagination v-model:page="page" :page-count="pageCount || 1" :page-slot="5" />
-    </span></div>
+    </div>
   </span></section>
 </template>
 
@@ -67,13 +67,16 @@ const page = defineModel<number>('page', { default: 1 })
 /* 与 .catalog-body 一样左右出血到卡片边缘：让顶部分割线与上方种子/道具表等宽；
    翻页按钮本身仍由 padding 收在内容区内。卡片 overflow: clip 负责圆角裁切。 */
 .catalog-pagination {
-  display: flex;
+  display: grid;
   flex: none;
+  grid-template-rows: 12px auto 12px;
   align-items: center;
   justify-content: center;
-  margin: 0;
-  --inset-top: 12px; --inset-right: var(--ui-main-card-inset); --inset-bottom: 12px; --inset-left: var(--ui-main-card-inset);
   border-top: 1px solid var(--ui-border);
+}
+
+.catalog-pagination > * {
+  grid-row: 2;
 }
 
 /* 标题栏固定单行，控件宽度由全局内容适配模板负责，不再在页面中估算文案宽度。 */

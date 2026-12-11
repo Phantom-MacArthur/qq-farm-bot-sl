@@ -42,7 +42,7 @@ const filterOptions = computed(() => props.filters.map(entry => ({
         </div>
       </div>
     </span></div>
-    <div v-if="hasBody" class="book-card__body panel-scroll-body">
+    <div v-if="hasBody" class="book-card__body panel-scroll-body panel-end-space">
       <slot name="body" />
     </div>
   </section>
@@ -65,6 +65,7 @@ const filterOptions = computed(() => props.filters.map(entry => ({
 
 /* 分割线都贴卡片左右边缘：留白挪到概览和筛选行自身，标题栏只保留全局的底部分割线 */
 .book-toolbar {
+  --panel-titlebar-content-gap: 0px;
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: stretch;
@@ -96,15 +97,10 @@ const filterOptions = computed(() => props.filters.map(entry => ({
 
 .book-card__body {
   min-width: 0;
-  padding: var(--ui-main-card-inset);
+  padding: var(--ui-main-card-inset) var(--ui-main-card-inset) 0;
 }
 
 .book-card__body:has(> .offline-state) {
   padding: 0;
-}
-
-.book-card__body > :deep(.offline-state) {
-  /* 按钮离卡片外缘 12px，包含卡片底部描边。 */
-  padding-block-end: calc(12px - var(--book-card-border-width));
 }
 </style>

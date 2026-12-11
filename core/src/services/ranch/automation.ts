@@ -171,7 +171,6 @@ function bookDueAt(key: typeof BOOK_CHECKS[number][1]): number {
 function ranchRewardAt(auto: RanchAutomationConfig): number {
     if (cycleStartedAt) return Infinity;
     const nextAt = Math.min(
-        auto.ranch_task ? rewardDueAt(daily.getTaskRoutineState()) : Infinity,
         auto.ranch_share ? rewardDueAt(daily.getShareRoutineState()) : Infinity,
         auto.ranch_daily_benefit ? rewardDueAt(daily.getBenefitRoutineState()) : Infinity,
         ...(auto.ranch_illustrated ? BOOK_CHECKS.map(([, key]) => bookDueAt(key)) : []),
@@ -517,9 +516,6 @@ async function run(options: RoutineOptions = {}): Promise<void> {
             }
 
             async function claimDailyRewards(): Promise<void> {
-                if (enabled('ranch_task') && Date.now() >= rewardDueAt(daily.getTaskRoutineState())) {
-                    checkpoint(); await daily.claimTasks(); markStep();
-                }
                 if (enabled('ranch_share') && Date.now() >= rewardDueAt(daily.getShareRoutineState())) {
                     checkpoint(); await daily.claimShare(); markStep();
                 }
@@ -535,6 +531,19 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                 resetCycle();
                 return;
             }
+
+            await phase('daily-tasks', async () => {
+                if (!enabled('ranch_task') || daily.areDailyTasksDone()) return;
+                checkpoint();
+                await daily.claimTasks(() => enabled('ranch_task') && !shouldYield());
+                markStep();
+            });
+
+            await phase('growth-tasks', async () => {
+                checkpoint();
+                await daily.checkGrowthTasks(() => enabled('ranch_task') && !shouldYield());
+                markStep();
+            });
 
             await phase('harvest', async () => {
                 if (await act('ranch_harvest', 'harvest', { all: true })) completedPhases.delete('buy');

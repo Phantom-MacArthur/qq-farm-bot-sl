@@ -2,12 +2,17 @@
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import SaleDialog from '@/components/commerce/SaleDialog.vue'
 import { formatCount, formatDuration, formatRanchReward, useRanchActions } from '@/components/ranch/ranch-shared'
 import { useRanchStore } from '@/stores/ranch'
 
 const { pending, confirm, cancel } = useRanchActions()
 const { busy } = storeToRefs(useRanchStore())
 const quote = computed(() => pending.value?.quote)
+const saleQuote = computed(() => quote.value?.action === 'sell'
+  || (quote.value?.action === 'bagBatch' && pending.value?.input.operation === 'sell')
+  ? quote.value
+  : null)
 
 /** 罐头桶以秒计量：报价里给的是最多消耗的秒数。 */
 function costAmount(item: { id: number, count: string }) {
@@ -19,7 +24,18 @@ function costName(item: { id: number, name: string }) {
 </script>
 
 <template>
-  <ConfirmModal :show="!!pending" :title="quote?.label || '确认牧场操作'" message="" :loading="busy" :type="quote?.action === 'release' ? 'danger' : 'primary'" :confirm-text="quote?.action === 'release' ? '确认放生' : '确认'" @cancel="cancel" @confirm="confirm">
+  <SaleDialog
+    v-if="saleQuote"
+    :open="true"
+    :title="saleQuote.label"
+    :items="saleQuote.costItems"
+    :proceeds="saleQuote.rewards"
+    :message="saleQuote.message"
+    :pending="busy"
+    @close="cancel"
+    @confirm="confirm"
+  />
+  <ConfirmModal v-else :show="!!pending" :title="quote?.label || '确认牧场操作'" message="" :loading="busy" :type="quote?.action === 'release' ? 'danger' : 'primary'" :confirm-text="quote?.action === 'release' ? '确认放生' : '确认'" @cancel="cancel" @confirm="confirm">
     <div v-if="quote" class="quote" :class="{ 'quote--mall': ['buy', 'exchange', 'buyCan'].includes(quote.action) }">
       <p v-if="quote.action === 'feed' && pending?.input.all === true" class="quote__count">
         可喂养 <b>{{ quote.count }}</b> 只动物

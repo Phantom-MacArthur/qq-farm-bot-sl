@@ -29,7 +29,7 @@ const {
     selectDispatchIndex,
 } = require('./request-priority');
 const { getAmbientRequestClass } = require('./request-context');
-const { TRAFFIC_STATS_LOG_INTERVAL_MS, createTrafficMeter } = require('./traffic-meter');
+const { TRAFFIC_STATS_LOG_INTERVAL_MS, TRAFFIC_QUIET_REPORT_INTERVAL_MS, createTrafficMeter, isTrafficCongested, formatCompact, mergeWindowStats } = require('./traffic-meter');
 const { createStallProbe } = require('./stall-probe');
 const { readSocketQueues } = require('./tcp-queue');
 const { startAceRuntime, stopAceRuntime, getAceDiagnostics } = require('../services/ace');
@@ -1222,8 +1222,10 @@ function startHeartbeat(context: ConnectionContext): void {
     lastGatewayReplyMono = lastInboundMono;
     heartbeatMissCount = 0;
 
-    // 一分钟一条流量快照：只在真的有过请求时打，空闲连接不产生日志。
+    // 保留停顿探针的一分钟采样，正常流量合并为五分钟摘要。
     // 带 gid 是因为多个账号进程的日志写进同一个 combined.log，否则没法按账号统计。
+    const quietReportWindows = Math.ceil(TRAFFIC_QUIET_REPORT_INTERVAL_MS / TRAFFIC_STATS_LOG_INTERVAL_MS);
+    let quietWindows: Array<ReturnType<typeof trafficMeter.snapshot>> = [];
     networkScheduler.setIntervalTask('traffic_stats', TRAFFIC_STATS_LOG_INTERVAL_MS, () => {
         // 停顿探测放在最前面：连接掉到非 online、或者这一分钟没流量而提前返回时，
         // 恰恰是最需要知道进程有没有被卡住的时刻。
@@ -1233,11 +1235,25 @@ function startHeartbeat(context: ConnectionContext): void {
                 gid: userState.gid,
             });
         }
-        if (!isCurrentConnection(context) || context.phase !== 'online') return;
+        if (!isCurrentConnection(context) || context.phase !== 'online') {
+            quietWindows = [];
+            return;
+        }
         const stats = trafficMeter.snapshot(TRAFFIC_STATS_LOG_INTERVAL_MS);
-        if (stats.outbound + stats.responseIn + stats.pushIn === 0) return;
-        log('系统', `近 1 分钟网关流量：发送 ${stats.outbound}，回包 ${stats.responseIn}，推送 ${stats.pushIn}，`
-            + `单秒峰值 ${stats.peakRps}，在途 ${pendingCallbacks.size}，排队 ${requestQueue.length}`, { gid: userState.gid });
+        const pressure = { pending: pendingCallbacks.size, queued: requestQueue.length };
+        if (isTrafficCongested(stats, pressure)) {
+            quietWindows = [];
+            log('系统', `Gateway 流量: ${trafficMeter.formatWindow(TRAFFIC_STATS_LOG_INTERVAL_MS)}, `
+                + `在途=${pressure.pending}, 排队=${pressure.queued}, ${formatTcpSnapshot(context.socket)}`, { gid: userState.gid });
+            return;
+        }
+        quietWindows.push(stats);
+        if (quietWindows.length < quietReportWindows) return;
+        const merged = mergeWindowStats(quietWindows);
+        quietWindows = [];
+        if (merged.outbound + merged.responseIn + merged.pushIn === 0) return;
+        log('系统', `Gateway 流量: ${formatCompact(merged, '常态')}, `
+            + `在途=${pressure.pending}, 排队=${pressure.queued}`, { gid: userState.gid });
     }, { preventOverlap: true });
 
     networkScheduler.setIntervalTask('heartbeat_interval', CONFIG.heartbeatInterval, async () => {

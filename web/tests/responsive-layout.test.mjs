@@ -122,18 +122,19 @@ test('全局布局统一兜底宽度并拉伸页面，只有外壳承担整页�
   assert.match(layout, /'--app-min-width': `\$\{layoutMinWidth\}px`/)
   assert.match(layout, /\.liquid-layout\s*\{[^}]*min-width: var\(--app-min-width\)/)
   assert.match(layout, /\.liquid-layout\s*\{[^}]*min-height: 0/)
-  assert.match(layout, /\.page-scroll > :deep\(\*\)\s*\{[^}]*width: 100%;[^}]*min-width: 0;[^}]*max-width: none;/)
+  assert.match(layout, /class="page-view\b[^"\n]*\bmin-w-0\b[^"\n]*\bw-full\b/)
+  assert.match(layout, /\.page-scroll > \.page-view\s*\{[^}]*grid-area: 2 \/ 2;/)
   assert.match(styles, /\.app-shell\s*\{[^}]*height: 100dvh;[^}]*overflow-x: auto;[^}]*overflow-y: hidden;/)
   assert.doesNotMatch(styles, /--app-min-width: 780px/)
   assert.doesNotMatch(readSource('App.vue'), /class="app-shell[^"\n]*overflow-hidden/)
 })
 
-test('右侧16px包含滚动条占位，页头与正文共用同一补偿值', () => {
-  assert.match(layout, /--page-pad: 16px/)
+test('右侧12px包含滚动条占位，页头与正文共用同一补偿值', () => {
+  assert.match(layout, /--page-pad: 12px/)
   assert.match(layout, /\.app-content,\s*\.page-header-bar,\s*\.page-scroll\s*\{[^}]*transition-property: none;/)
   assert.match(layout, /--page-pad-end: max\(0px, calc\(var\(--page-pad\) - var\(--scrollbar-w, 0px\)\)\)/)
-  assert.match(layout, /\.page-header-bar\s*\{[^}]*padding: 10px var\(--page-pad-end\) 6px var\(--page-pad\)/)
-  assert.match(layout, /\.page-scroll\s*\{[^}]*padding: 0 var\(--page-pad-end\) var\(--page-pad-bottom, var\(--page-pad\)\) var\(--page-pad\)/)
+  assert.match(layout, /\.page-header-bar\s*\{[^}]*grid-template-columns: var\(--page-pad\) minmax\(0, 1fr\) calc\(var\(--page-pad-end\) \+ var\(--scrollbar-w, 0px\)\)/)
+  assert.match(layout, /\.page-scroll\s*\{[^}]*grid-template-columns: var\(--page-start-space, var\(--page-pad\)\) minmax\(0, 1fr\) var\(--page-end-space, var\(--page-pad-end\)\);[^}]*scrollbar-gutter: stable;/)
 })
 
 test('侧栏底部以视口高度为准，横向滚动条和折叠状态不改变底部图标的垂直位置', () => {
@@ -145,7 +146,7 @@ test('侧栏底部以视口高度为准，横向滚动条和折叠状态不改�
 
 test('固定标题栏面板按内容取高，底部留白包含外层横向滚动条', () => {
   const style = readSource('style.css')
-  assert.match(style, /\.page-scroll:has\(\.panel-scroll-layout\)\s*\{[^}]*--page-pad-bottom: max\(0px, calc\(var\(--page-pad, 16px\) - var\(--page-bottom-inset, 0px\)\)\)/)
+  assert.match(style, /\.page-scroll:has\(\.panel-scroll-layout\)\s*\{[^}]*--page-pad-bottom: max\(0px, calc\(var\(--page-pad, 12px\) - var\(--page-bottom-inset, 0px\)\)\)/)
   assert.match(style, /\.page-scroll > \.panel-scroll-layout\s*\{[^}]*flex: 0 1 auto;/)
 })
 

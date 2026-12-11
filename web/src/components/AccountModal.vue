@@ -918,18 +918,21 @@ onBeforeUnmount(() => {
   >
     <NCard
       class="account-modal-card"
-      :title="editData ? '编辑账号' : '添加账号'"
+      :class="{ 'account-modal-card--credentials': !!editData }"
+      :title="editData ? undefined : '添加账号'"
+      :aria-label="editData ? '账号凭据' : undefined"
+      :content-style="editData ? { padding: 0 } : undefined"
       :bordered="false"
-      :closable="!loading && !wxLoading && !qqLoading && !captureCompleting"
+      :closable="!editData && !loading && !wxLoading && !qqLoading && !captureCompleting"
       @close="close"
     >
-      <div class="account-modal-content dialog-scroll overflow-y-auto">
+      <div class="account-modal-content overflow-y-auto" :class="{ 'dialog-scroll': !editData }">
         <!-- 错误信息 -->
-        <div v-if="errorMessage" class="mb-3 rounded-xl p-3 text-sm" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
+        <div v-if="errorMessage" class="rounded-xl p-3 text-sm" :class="{ 'mb-3': !editData }" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
           {{ errorMessage }}
         </div>
 
-        <NTabs v-if="loginSettingsLoaded" v-model:value="activeLoginTab" class="mb-3" type="line">
+        <NTabs v-if="loginSettingsLoaded" v-model:value="activeLoginTab" :class="{ 'mb-3': !editData }" type="line">
           <NTab name="code">
             输入 Code 登录
           </NTab>
@@ -944,7 +947,7 @@ onBeforeUnmount(() => {
           </NTab>
         </NTabs>
 
-        <div v-if="activeLoginTab === 'code'" class="space-y-3">
+        <div v-if="activeLoginTab === 'code'" :class="editData ? 'account-credential-stack' : 'space-y-3'">
           <BaseInput
             v-if="!editData"
             v-model="form.name"
@@ -958,6 +961,7 @@ onBeforeUnmount(() => {
             label="Code"
             placeholder="请输入登录 Code"
             :rows="3"
+            :class="{ 'account-credential-code': editData }"
             class="farm-input"
           />
 
@@ -972,7 +976,7 @@ onBeforeUnmount(() => {
             </div>
           </NRadioGroup>
 
-          <div class="flex justify-end gap-2 pt-3">
+          <div class="flex justify-end" :class="editData ? 'gap-3' : 'gap-2 pt-3'">
             <BaseButton variant="primary" :loading="loading" @click="submitManual">
               {{ editData ? '保存' : '添加' }}
             </BaseButton>
@@ -981,7 +985,7 @@ onBeforeUnmount(() => {
             </BaseButton>
           </div>
         </div>
-        <div v-else-if="activeLoginTab === 'wx_qr'" class="space-y-3" role="tabpanel" aria-label="微信扫码登录">
+        <div v-else-if="activeLoginTab === 'wx_qr'" :class="editData ? 'account-credential-stack' : 'space-y-3'" role="tabpanel" aria-label="微信扫码登录">
           <BaseInput
             v-model="form.name"
             label="账号备注（可留空）"
@@ -1002,7 +1006,7 @@ onBeforeUnmount(() => {
               {{ wxError }}
             </p>
           </div>
-          <div class="flex justify-end gap-2">
+          <div class="flex justify-end" :class="editData ? 'gap-3' : 'gap-2'">
             <BaseButton variant="outline" @click="startWxLogin">
               刷新二维码
             </BaseButton>
@@ -1011,7 +1015,7 @@ onBeforeUnmount(() => {
             </BaseButton>
           </div>
         </div>
-        <div v-else-if="activeLoginTab === 'qq_qr'" class="space-y-3" role="tabpanel" aria-label="QQ扫码登录">
+        <div v-else-if="activeLoginTab === 'qq_qr'" :class="editData ? 'account-credential-stack' : 'space-y-3'" role="tabpanel" aria-label="QQ扫码登录">
           <BaseInput
             v-model="form.name"
             label="账号备注（可留空）"
@@ -1032,7 +1036,7 @@ onBeforeUnmount(() => {
               {{ qqError }}
             </p>
           </div>
-          <div class="flex justify-end gap-2">
+          <div class="flex justify-end" :class="editData ? 'gap-3' : 'gap-2'">
             <BaseButton variant="outline" :loading="qqLoading" @click="startQqLogin">
               刷新二维码
             </BaseButton>
@@ -1041,7 +1045,7 @@ onBeforeUnmount(() => {
             </BaseButton>
           </div>
         </div>
-        <div v-else-if="activeLoginTab === 'capture'" class="space-y-3" role="tabpanel" aria-label="抓包登录">
+        <div v-else-if="activeLoginTab === 'capture'" :class="editData ? 'account-credential-stack' : 'space-y-3'" role="tabpanel" aria-label="抓包登录">
           <BaseInput
             v-model="captureAccountName"
             label="账号备注（可选）"
@@ -1082,25 +1086,25 @@ onBeforeUnmount(() => {
           </div>
 
           <template v-else>
-            <div class="rounded-lg px-3 py-3 text-sm" style="background-color: color-mix(in srgb, var(--theme-primary) 10%, transparent); color: var(--theme-text);">
+            <div class="rounded-lg p-3 text-sm" :class="{ 'account-credential-stack': editData }" style="background-color: color-mix(in srgb, var(--theme-primary) 10%, transparent); color: var(--theme-text);">
               <div class="text-xs opacity-60">
                 当前步骤
               </div>
-              <div class="mt-1 break-words font-semibold">
+              <div class="break-words font-semibold" :class="{ 'mt-1': !editData }">
                 {{ captureCurrentStep }}
               </div>
-              <div class="mt-1 break-words text-xs opacity-70">
+              <div class="break-words text-xs opacity-70" :class="{ 'mt-1': !editData }">
                 下一步：{{ captureNextStep }}
               </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2 text-sm">
+            <div class="grid grid-cols-2 text-sm" :class="editData ? 'gap-3' : 'gap-2'">
               <div class="min-w-0 flex items-center justify-between gap-1 border border-gray-200 rounded-lg px-3 py-3 dark:border-gray-700">
-                <div class="min-w-0">
+                <div class="min-w-0" :class="{ 'account-credential-stack': editData }">
                   <div class="text-xs opacity-60">
                     代理服务器
                   </div>
-                  <div class="mt-1 break-all font-semibold" :style="{ color: 'var(--theme-text)' }">
+                  <div class="break-all font-semibold" :class="{ 'mt-1': !editData }" :style="{ color: 'var(--theme-text)' }">
                     {{ captureFlow.publicInfo.host || '-' }}
                   </div>
                 </div>
@@ -1109,11 +1113,11 @@ onBeforeUnmount(() => {
                 </BaseButton>
               </div>
               <div class="min-w-0 flex items-center justify-between gap-1 border border-gray-200 rounded-lg px-3 py-3 dark:border-gray-700">
-                <div class="min-w-0">
+                <div class="min-w-0" :class="{ 'account-credential-stack': editData }">
                   <div class="text-xs opacity-60">
                     代理端口
                   </div>
-                  <div class="mt-1 font-semibold" :style="{ color: 'var(--theme-text)' }">
+                  <div class="font-semibold" :class="{ 'mt-1': !editData }" :style="{ color: 'var(--theme-text)' }">
                     {{ captureFlow.publicInfo.mitmPort || '-' }}
                   </div>
                 </div>
@@ -1123,11 +1127,11 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div v-if="captureFlow.publicInfo.addresses?.length > 1" class="border border-gray-200 rounded-lg p-3 text-sm dark:border-gray-700">
-              <div class="mb-2 text-xs opacity-60">
+            <div v-if="captureFlow.publicInfo.addresses?.length > 1" class="border border-gray-200 rounded-lg p-3 text-sm dark:border-gray-700" :class="{ 'account-credential-stack': editData }">
+              <div class="text-xs opacity-60" :class="{ 'mb-2': !editData }">
                 全部可用地址（按当前网络环境选择，代理端口相同）
               </div>
-              <div class="space-y-1.5">
+              <div :class="editData ? 'account-credential-stack' : 'space-y-1.5'">
                 <div v-for="item in captureFlow.publicInfo.addresses" :key="item.address" class="flex items-center justify-between gap-2">
                   <span class="min-w-0 break-all text-xs font-mono" :style="{ color: 'var(--theme-text)' }">{{ item.address }}:{{ captureFlow.publicInfo.mitmPort }}</span>
                   <span class="flex-none rounded px-1.5 py-0.5 text-[10px] font-medium" :style="{ color: item.kind === 'tailscale' ? '#0ea5e9' : item.kind === 'lan' ? '#10b981' : 'var(--theme-text)', background: 'color-mix(in srgb, currentColor 10%, transparent)' }">
@@ -1137,22 +1141,22 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-800">
+            <div class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-800" :class="{ 'account-credential-stack': editData }">
               <div class="flex items-center justify-between gap-3">
                 <span>Code</span>
                 <span :class="captureFlow.codeCaptured ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400'">{{ captureFlow.codeCaptured ? '已获取' : '等待中' }}</span>
               </div>
-              <div v-if="captureFlow.platform === 'qq'" class="mt-2 flex items-center justify-between gap-3">
+              <div v-if="captureFlow.platform === 'qq'" class="flex items-center justify-between gap-3" :class="{ 'mt-2': !editData }">
                 <span>好友 GID</span>
                 <span :style="{ color: 'var(--theme-primary)' }">{{ captureFlow.friendCount }} 个</span>
               </div>
-              <div class="mt-2 flex items-center justify-between gap-3">
+              <div class="flex items-center justify-between gap-3" :class="{ 'mt-2': !editData }">
                 <span>剩余时间</span>
                 <span>{{ captureFlow.publicInfo.remainingSec }} 秒</span>
               </div>
             </div>
 
-            <div class="flex flex-wrap justify-end gap-2 pt-2">
+            <div class="flex flex-wrap justify-end" :class="editData ? 'gap-3' : 'gap-2 pt-2'">
               <BaseButton variant="secondary" size="sm" :href="captureFlow.publicInfo.certificateUrl">
                 <span class="i-carbon-certificate" /> 打开证书
               </BaseButton>
@@ -1241,5 +1245,27 @@ onBeforeUnmount(() => {
 
 .account-modal-content {
   max-height: calc(90vh - 100px);
+}
+
+.account-modal-card--credentials {
+  width: min(448px, calc(100vw - 24px));
+}
+
+.account-modal-card--credentials .account-modal-content {
+  max-height: calc(100dvh - 24px);
+  padding: 12px;
+}
+
+.account-modal-card--credentials .account-modal-content,
+.account-credential-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.account-modal-card--credentials :deep(.account-credential-code) {
+  --n-padding-vertical: 4px !important;
+  --n-padding-left: 8px !important;
+  --n-padding-right: 8px !important;
 }
 </style>

@@ -8,10 +8,11 @@ const HOUR_MS = 60 * 60_000;
 
 function harness() {
     const clock = { now: 1_000_000, date: '2026-12-01' };
-    const rules = { benefit: false, dailyTasksClaimed: false, claimable: false, completesDailyTasks: false };
+    const rules = { benefit: false, dailyTasksClaimed: false, claimable: false, completesDailyTasks: false, growthClaimed: false, claimError: null };
     const checks = new Map();
     const completions = new Map();
     const claimInputs = [];
+    const logs = [];
     const filename = require.resolve('../dist/services/ranch/daily');
     const realRequire = createRequire(filename);
     const modules = {
@@ -26,7 +27,13 @@ function harness() {
                 completions.set(ticket.key, ticket.date);
             },
         },
-        './transport': { isUnlocked: () => true },
+        './transport': { isUnlocked: () => true, inScene: async run => run() },
+        './state': {
+            readTaskSnapshot: async () => ({
+                updatedAt: clock.now,
+                tasks: [{ category: 'growth', canClaim: rules.claimable && !rules.growthClaimed, claimed: rules.growthClaimed }],
+            }),
+        },
         './daily-share': { getState: () => ({ dateKey: clock.date, claimed: false }) },
         './daily-benefit': { getCachedState: () => null, claim: async () => ({ claimed: rules.benefit, skipped: !rules.benefit }) },
         './actions': {
@@ -40,10 +47,12 @@ function harness() {
             operate: async (action, input) => {
                 assert.equal(action, 'claimTasks');
                 assert.equal(input.all, true);
+                if (rules.claimError) throw rules.claimError;
+                rules.growthClaimed = true;
                 return { completed: 1, dailyTasksClaimed: rules.completesDailyTasks, rewards: [] };
             },
         },
-        '../../utils/utils': { log() {} },
+        '../../utils/utils': { log: (_module, message) => logs.push(message) },
     };
     const module = { exports: {} };
     vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
@@ -51,31 +60,61 @@ function harness() {
         Date: class extends Date { static now() { return clock.now; } },
         require: key => Object.hasOwn(modules, key) ? modules[key] : realRequire(key),
     }, { filename });
-    return { clock, rules, claimInputs, routine: module.exports };
+    return { clock, rules, claimInputs, logs, routine: module.exports };
 }
 
-test('unfinished daily tasks stay eligible and growth-only checks continue after completion', async () => {
+test('each ranch patrol can refresh growth tasks without waiting for a cooldown', async () => {
     const { clock, rules, claimInputs, routine } = harness();
-    assert.equal(routine.getTaskRoutineState().nextCheckAt, 0);
+    rules.claimable = true;
+    await routine.checkGrowthTasks(() => false);
+    const before = routine.getCachedTaskSnapshot();
+    assert.equal(before.tasks[0].canClaim, true);
+    assert.equal(claimInputs.length, 0);
+
+    clock.now++;
+    await routine.checkGrowthTasks(() => true);
+    const after = routine.getCachedTaskSnapshot();
+    assert.equal(claimInputs.length, 1);
+    assert.equal(claimInputs[0].growthOnly, true);
+    assert.equal(after.tasks[0].claimed, true);
+    assert.equal(after.updatedAt, clock.now);
+    assert.equal(routine.areDailyTasksDone(), false);
+});
+
+test('growth patrol logs unconfirmed claims and reads progress without resending them', async () => {
+    const { clock, rules, claimInputs, logs, routine } = harness();
+    rules.claimable = true;
+    rules.claimError = Object.assign(new Error('结果待确认'), { code: 'RANCH_RESULT_UNKNOWN' });
+    await routine.checkGrowthTasks(() => true);
+    clock.now += 60_000;
+    await routine.checkGrowthTasks(() => true);
+    const current = routine.getCachedTaskSnapshot();
+    assert.equal(current.tasks[0].canClaim, true);
+    assert.equal(claimInputs.length, 1);
+    assert.match(logs[0], /结果待确认.*RANCH_RESULT_UNKNOWN/);
+});
+
+test('daily task checks can run on consecutive patrols and stop after daily completion', async () => {
+    const { clock, rules, claimInputs, routine } = harness();
+    assert.equal(routine.areDailyTasksDone(), false);
     await routine.claimTasks();
     assert.equal(routine.getOverview(true).gifts[1].doneToday, false);
-    assert.equal(routine.getTaskRoutineState().nextCheckAt, clock.now + HOUR_MS);
 
-    clock.now += HOUR_MS;
+    clock.now++;
     rules.claimable = true;
     rules.completesDailyTasks = true;
     await routine.claimTasks();
     assert.equal(routine.getOverview(true).gifts[1].doneToday, true);
-    assert.equal(routine.getTaskRoutineState().doneToday, false);
+    assert.equal(routine.areDailyTasksDone(), true);
 
-    clock.now += HOUR_MS;
+    clock.now++;
     rules.claimable = false;
     await routine.claimTasks();
-    assert.deepEqual(claimInputs.map(input => input.growthOnly), [false, false, true]);
+    assert.deepEqual(claimInputs.map(input => input.dailyOnly), [true, true]);
 
     clock.date = '2026-12-02';
     assert.equal(routine.getOverview(true).gifts[1].doneToday, false);
-    assert.equal(routine.getTaskRoutineState().nextCheckAt, clock.now + HOUR_MS);
+    assert.equal(routine.areDailyTasksDone(), false);
 });
 
 test('share failure and unavailable welfare return to the hourly cadence', async () => {
@@ -127,6 +166,7 @@ test('real claim quotes distinguish unfinished daily tasks and keep manual claim
     daily.canClaim = true;
     growth.canClaim = true;
     assert.equal((await prepareAction('claimTasks', { all: true, growthOnly: true })).count, 1);
+    assert.equal((await prepareAction('claimTasks', { all: true, dailyOnly: true })).count, 1);
     assert.equal((await prepareAction('claimTasks', { all: true })).count, 2);
 
     const quote = await prepareAction('claimTasks', { taskId: daily.id });

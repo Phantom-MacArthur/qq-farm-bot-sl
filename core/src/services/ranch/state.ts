@@ -215,6 +215,11 @@ function taskList(reply: any): any[] {
     return [...result.values()];
 }
 
+async function readTaskSnapshot() {
+    const tasks = taskList(await rpc('tasks', { global_scene_id: 2 }));
+    return { tasks, updatedAt: Date.now() };
+}
+
 async function catalog(raw: any, shopId: number): Promise<any> {
     if (![5, 6].includes(shopId)) throw error('INVALID_ARGUMENT', '不支持的牧场商店');
     const { getShopGoodsById } = require('../../config/gameConfig');
@@ -340,7 +345,9 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
         }
         if (view === 'mall') state.mall = await ranchMallCatalog(raw, Number(shopId ?? 6));
         if (view === 'tasks') {
-            state.tasks = taskList(await rpc('tasks', { global_scene_id: 2 }));
+            const taskSnapshot = await readTaskSnapshot();
+            state.tasks = taskSnapshot.tasks;
+            state.tasksUpdatedAt = taskSnapshot.updatedAt;
             // 每日首次分享状态随任务和活动页面返回。
             state.dailyShare = require('./daily-share').getState();
             state.dailyBenefit = await require('./daily-benefit').read();
@@ -378,4 +385,4 @@ async function resourceBalances(keys: string[]): Promise<any[]> {
     });
 }
 
-module.exports = { getState, getCachedDashboardState, loadBag, loadRaw, isPendingShed, shedAwaitingActivation, snapshot, balance, bagItems, inventory, salePrices, taskList, catalog, market, readMarketRotation, canCatalog, ranchMallCatalog, readRanchMallGoods, canLockRanchItem, ranchCareer, resourceBalance, isRanchResource, resourceBalances, animalDto };
+module.exports = { getState, getCachedDashboardState, loadBag, loadRaw, isPendingShed, shedAwaitingActivation, snapshot, balance, bagItems, inventory, salePrices, taskList, readTaskSnapshot, catalog, market, readMarketRotation, canCatalog, ranchMallCatalog, readRanchMallGoods, canLockRanchItem, ranchCareer, resourceBalance, isRanchResource, resourceBalances, animalDto };

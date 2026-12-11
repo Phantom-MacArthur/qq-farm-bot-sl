@@ -18,14 +18,20 @@ import { useStatusStore } from '@/stores/status'
 const SHARED_GIFTS = ['email_rewards', 'vip_daily_gift', 'month_card_gift']
 
 const statusStore = useStatusStore()
-const { dailyGifts, dailyGiftsLoading } = storeToRefs(statusStore)
+const { dailyGifts, dailyGiftsLoading, status } = storeToRefs(statusStore)
 const presence = useAccountPanelPresence()
 const isConnected = computed(() => presence.value === 'online')
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { state, loading } = storeToRefs(useRanchStore())
 const { refresh: refreshRanch } = useRanchLoader('tasks')
 
-const tasks = computed<any[]>(() => state.value?.tasks || [])
+const tasks = computed<any[]>(() => {
+  const live = String(status.value?.accountId || '') === String(currentAccountId.value || '')
+    ? status.value?.ranchGrowthTask : undefined
+  if (live && live.updatedAt > (state.value?.tasksUpdatedAt ?? 0))
+    return live.tasks
+  return state.value?.tasks || []
+})
 const dailyTasks = computed(() => tasks.value.filter(task => task.category === 'daily'))
 const growthTasks = computed(() => tasks.value.filter(task => task.category === 'growth'))
 const growthDone = computed(() => growthTasks.value.filter(task => task.claimed).length)
@@ -35,12 +41,15 @@ const overview = computed(() => {
   const shared = (key: string) => dailyGifts.value?.gifts?.find((gift: any) => gift.key === key)
   const daily = dailyTasks.value
   const claimed = daily.filter(task => task.claimed).length
+  const completed = daily.filter(task => task.claimed || (Number(task.total) > 0 && Number(task.progress) >= Number(task.total))).length
   const taskGift = {
     ...auto('task_claim'),
     key: 'task_claim',
     label: '每日任务',
-    doneToday: daily.length > 0 && claimed === daily.length,
-    completedCount: claimed,
+    doneToday: daily.length > 0 && completed === daily.length,
+    completedCount: completed,
+    claimedCount: claimed,
+    claimableCount: daily.filter(task => task.canClaim).length,
     totalCount: daily.length,
   }
   const shareAuto = auto('daily_share')
@@ -90,7 +99,7 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
 </script>
 
 <template>
-  <section class="ranch-reward-panel panel-fill page-card-surface panel-scroll-layout">
+  <section class="ranch-reward-panel page-card-surface panel-scroll-layout">
     <header class="panel-titlebar panel-titlebar--flush shrink-0">
       <div class="ranch-reward-toolbar page-toolbar__actions">
         <RewardHistory />
@@ -103,7 +112,7 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
       </div>
     </header>
 
-    <div class="panel-scroll-body">
+    <div class="panel-scroll-body panel-end-space">
       <RanchGate @retry="refreshRanch">
         <DailyOverview :daily-gifts="overview" plain-rewards />
       </RanchGate>
@@ -113,11 +122,7 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
 
 <style scoped>
 .ranch-reward-panel {
-  margin: 0;
   overflow: clip;
-}
-.ranch-reward-panel:has(> .panel-scroll-body > .offline-state) {
-  flex: 0 1 auto;
 }
 .ranch-reward-toolbar {
   justify-content: flex-end;

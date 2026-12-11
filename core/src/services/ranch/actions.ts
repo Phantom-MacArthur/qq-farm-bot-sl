@@ -306,7 +306,9 @@ async function planAction(action: string, input: any, raw: any, produceTargets?:
     } else if (action === 'claimTasks') {
         const tasks = taskList(await rpc('tasks', { global_scene_id: 2 }));
         const dailyTasks = tasks.filter((task: any) => task.category === 'daily');
-        const wanted = input.all === true ? tasks.filter((task: any) => task.canClaim && (input.growthOnly !== true || task.category === 'growth'))
+        const wanted = input.all === true ? tasks.filter((task: any) => task.canClaim
+            && (input.growthOnly !== true || task.category === 'growth')
+            && (input.dailyOnly !== true || task.category === 'daily'))
             : [tasks.find((task: any) => task.id === positiveId(input.taskId, '任务'))];
         if (wanted.some((task: any) => !task?.canClaim)) throw error('RANCH_TASK_UNAVAILABLE', '任务尚未完成或已领取');
         plan.tasks = wanted;

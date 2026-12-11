@@ -70,29 +70,6 @@ export interface AutomationConfig extends RanchAutomationConfig, Record<keyof ty
   solar_calendar_claim_events: boolean;
   solar_calendar_claim_seasons: boolean;
   solar_calendar_answer_quiz: boolean;
-  // 以薯换福：领种子 / 分享 / 自动按好友收购价卖薯，数值项控制比价频率与分摊风险。
-  yishu_claim_seed: boolean;
-  yishu_share: boolean;
-  yishu_auto_sell: boolean;
-  yishu_plant: boolean;
-  yishu_plant_maturity_limit: boolean;
-  yishu_harvest: boolean;
-  yishu_use_unshared_price: boolean;
-  /** 空值保留旧版 yishu_auto_sell 的保存值。 */
-  yishu_sell_mode: '' | 'off' | 'manual' | 'scan' | 'auto';
-  /** 小铺收购提成（好友把蜜薯卖进你的铺子产生）到账后自动领。 */
-  yishu_claim_commission: boolean;
-  /** 好友铺子当天都收满时，把剩下的卖给自己铺子（不浪费已收获的蜜薯）。 */
-  yishu_sell_fallback_own: boolean;
-  /** 每次比价扫描的好友数量上限，好友越多单轮读请求越多。 */
-  yishu_scan_friend_limit: number;
-  /** 两次比价之间的最小间隔（分钟），间隔内复用上一轮结果。 */
-  yishu_scan_interval_minutes: number;
-  /** 背包蜜薯达到这个数量才自动卖出。 */
-  yishu_sell_min_count: number;
-  yishu_sell_min_price: number;
-  /** 最早出售时间（北京时间 HH:MM），缺省为 12:00。 */
-  yishu_sell_after_time: string;
   // 密友自动化：对选定密友放农场级互动道具、领取互动/等级奖励；间隔由用户自定。
   close_friend_auto_enabled: boolean;
   close_friend_auto_interval_minutes: number;

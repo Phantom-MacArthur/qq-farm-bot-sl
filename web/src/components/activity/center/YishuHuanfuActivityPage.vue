@@ -11,7 +11,6 @@ import api, { getApiErrorMessage } from '@/api'
 import ActivityRulesDialog from '@/components/activity/ActivityRulesDialog.vue'
 import { YishuHuanfuTab } from '@/components/activity/gameplays/yishuhuanfu'
 import PageTabs from '@/components/PageTabs.vue'
-import YishuAutomationFields from '@/components/settings/YishuAutomationFields.vue'
 import '@/components/settings/settings-surface.css'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -20,8 +19,6 @@ import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountOffline, usePanelUnavailable } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useActivityCenterStore, type YishuHuanfuFriendShopDto } from '@/stores/activity-center'
-import { useSettingStore } from '@/stores/setting'
-import { yishuAutomationDraft, yishuSellMode } from '@/utils/account-feature-modules'
 import { useActivityClock } from './useActivityClock'
 import YishuHuanfuFarmStatus from './YishuHuanfuFarmStatus.vue'
 import YishuHuanfuHistory from './YishuHuanfuHistory.vue'
@@ -30,16 +27,9 @@ import { isYishuSaleTarget, yishuSaleQuota } from './yishu-huanfu-details'
 const emit = defineEmits<{ back: [] }>()
 const accountStore = useAccountStore()
 const activityStore = useActivityCenterStore()
-const settingsStore = useSettingStore()
 const offline = useAccountOffline()
 const panelUnavailable = usePanelUnavailable()
 const { currentAccountId } = storeToRefs(accountStore)
-const quoteMode = computed(() => {
-  if (settingsStore.loadedAccountId !== currentAccountId.value)
-    return null
-  const automation = settingsStore.settings.automation
-  return automation.activity_enabled === false ? 'off' : yishuSellMode(automation)
-})
 const {
   yishuHuanfu,
   loading,
@@ -88,9 +78,6 @@ const tab = ref<YishuHuanfuTabKey>('shop')
 const contentScroll = ref<HTMLElement | null>(null)
 const farmRefreshVersion = ref(0)
 const rulesOpen = ref(false)
-const settingsOpen = ref(false)
-const settingsBusy = ref(false)
-const draft = ref<Record<string, any>>({})
 const compareAt = yishuHuanfuFriendScanAt
 const compareShops = computed(() => {
   if (yishuHuanfuFriendQuoteDay.value !== null)
@@ -103,8 +90,7 @@ const compareStale = computed(() => {
   if (!compareAt.value)
     return false
   const quoteDay = new Date(compareAt.value + 8 * 3600 * 1000).toISOString().slice(0, 10)
-  const interval = Number(settingsStore.settings.automation.yishu_scan_interval_minutes) || 30
-  return quoteDay !== currentQuoteDay.value || serverNow.value - compareAt.value >= interval * 60 * 1000
+  return quoteDay !== currentQuoteDay.value || serverNow.value - compareAt.value >= 30 * 60 * 1000
 })
 const bestShop = computed(() => [...compareShops.value].filter(isYishuSaleTarget).sort((left, right) =>
   Number(right.totalPrice) - Number(left.totalPrice) || Number(right.own) - Number(left.own) || Number(right.quota) - Number(left.quota),
@@ -148,41 +134,6 @@ useIntervalFn(() => {
     void loadHistory()
 }, 20000)
 
-async function openAutomationSettings() {
-  const id = accountId()
-  if (!id || settingsBusy.value)
-    return
-  settingsBusy.value = true
-  try {
-    if (settingsStore.loadedAccountId !== id && !await settingsStore.fetchSettings(id))
-      throw new Error('读取账号设置失败')
-    if (id !== accountId())
-      return
-    draft.value = yishuAutomationDraft(settingsStore.settings.automation)
-    settingsOpen.value = true
-  } catch (cause) {
-    localMessage.value = getApiErrorMessage(cause, '读取账号设置失败')
-  } finally {
-    settingsBusy.value = false
-  }
-}
-
-async function saveAutomationSettings() {
-  const id = accountId()
-  settingsBusy.value = true
-  try {
-    const result = await settingsStore.saveSettings(id, { automation: draft.value as typeof settingsStore.settings.automation })
-    if (id !== accountId())
-      return
-    localMessage.value = result.ok ? '活动自动化已保存'
-      : result.saved ? '已保存，运行账号尚未确认应用' : result.error || '保存失败'
-    if (result.ok || result.saved)
-      settingsOpen.value = false
-  } finally {
-    settingsBusy.value = false
-  }
-}
-
 const numberFormatter = new Intl.NumberFormat('zh-CN')
 function formatNumber(value: string | number | null | undefined) {
   if (value === null || value === undefined)
@@ -216,7 +167,7 @@ async function refreshActivity() {
       farmRefreshVersion.value++
       await Promise.allSettled([
         activityStore.loadYishuHuanfuCatalog(id),
-        quoteMode.value && quoteMode.value !== 'off' ? activityStore.loadYishuHuanfuShop(id) : undefined,
+        activityStore.loadYishuHuanfuShop(id),
         loadHistory(),
       ])
     }
@@ -237,15 +188,14 @@ function loadCatalog() {
 
 function loadShopQuota() {
   const id = accountId()
-  if (!id || panelUnavailable.value || offline.value || !yishuHuanfu.value || yishuHuanfu.value.shop.quota !== null
-    || !['scan', 'auto'].includes(quoteMode.value ?? ''))
+  if (!id || panelUnavailable.value || offline.value || !yishuHuanfu.value || yishuHuanfu.value.shop.quota !== null)
     return
   activityStore.loadYishuHuanfuShop(id)
 }
 
 // 账号切换、或详情首次到位时补一次；已有值时不重复请求。
 watch(
-  () => [currentAccountId.value, quoteMode.value, yishuHuanfu.value?.activityId, yishuHuanfu.value?.catalogLoaded, yishuHuanfu.value?.shop.quota],
+  () => [currentAccountId.value, yishuHuanfu.value?.activityId, yishuHuanfu.value?.catalogLoaded, yishuHuanfu.value?.shop.quota],
   () => {
     loadCatalog()
     loadShopQuota()
@@ -397,14 +347,10 @@ watch(currentAccountId, () => {
   historyReadFailed.value = false
   sale.value = null
   saleBusy.value = false
-  settingsOpen.value = false
   rulesOpen.value = false
   localMessage.value = ''
   selectedDay.value = ''
   void loadHistory()
-  const id = accountId()
-  if (id && settingsStore.loadedAccountId !== id)
-    void settingsStore.fetchSettings(id).catch(() => false)
 }, { immediate: true, flush: 'sync' })
 
 watch(tab, (next) => {
@@ -421,7 +367,6 @@ watch(panelUnavailable, (unavailable) => {
   historyVersion++
   historyBusy.value = false
   rulesOpen.value = false
-  settingsOpen.value = false
   saleRevision++
   sale.value = null
   saleBusy.value = false
@@ -468,10 +413,6 @@ onBeforeUnmount(() => {
             <template #icon><span class="i-carbon-information" /></template>
             活动说明
           </NButton>
-          <BaseButton variant="secondary" :disabled="!currentAccountId || panelUnavailable" :loading="settingsBusy" @click="openAutomationSettings">
-            <template #icon><span class="i-carbon-settings-adjust" /></template>
-            自动化设置
-          </BaseButton>
           <RefreshButton
             :title="tab === 'records' ? '刷新活动日志' : '刷新活动数据'"
             :loading="refreshing || (tab === 'records' && historyBusy)"
@@ -563,7 +504,6 @@ onBeforeUnmount(() => {
               :friend-shops="compareShops"
               :friend-shops-loading="yishuHuanfuFriendShopsLoading"
               :manual-pending="yishuHuanfuManualPending"
-              :quote-mode="quoteMode"
               :friend-scan-note="yishuHuanfuFriendScanNote"
               :blocked-shops="yishuHuanfuBlockedShops"
               :pending-share-key="pendingActions.shareYishuHuanfuShop || pendingActions.editYishuHuanfuShareKey"
@@ -590,22 +530,6 @@ onBeforeUnmount(() => {
     </div></section>
 
     <ActivityRulesDialog :open="rulesOpen" :rules="currentActivity?.rules" title="以薯换福 · 活动说明" compact @close="rulesOpen = false" />
-    <NModal :show="settingsOpen" :mask-closable="!settingsBusy" @update:show="!$event && !settingsBusy && (settingsOpen = false)">
-      <div class="settings-dialog yshf-settings" role="dialog" aria-modal="true" aria-labelledby="yshf-settings-title">
-        <header class="settings-dialog__header">
-          <span class="yshf-settings__icon i-carbon-settings-adjust" aria-hidden="true" />
-          <h2 id="yshf-settings-title" class="settings-dialog__title">以薯换福自动化设置</h2>
-          <button type="button" class="ui-close-button settings-dialog__close" aria-label="关闭" :disabled="settingsBusy" @click="settingsOpen = false">
-            <span class="i-carbon-close text-lg" aria-hidden="true" />
-          </button>
-        </header>
-        <div class="settings-dialog__body modal-scroll"><YishuAutomationFields v-model="draft" /></div>
-        <footer class="settings-dialog__footer">
-          <BaseButton :loading="settingsBusy" @click="saveAutomationSettings">保存设置</BaseButton>
-          <BaseButton variant="secondary" :disabled="settingsBusy" @click="settingsOpen = false">取消</BaseButton>
-        </footer>
-      </div>
-    </NModal>
     <NModal :show="sale !== null" :mask-closable="!saleBusy" @update:show="!$event && !saleBusy && (sale = null)">
       <section v-if="sale" class="settings-dialog yshf-sale-dialog" role="dialog" aria-labelledby="yshf-sale-title">
         <header class="settings-dialog__header">
@@ -784,35 +708,7 @@ onBeforeUnmount(() => {
   margin: 2px 0 0;
   font-variant-numeric: tabular-nums;
 }
-.yshf-settings {
-  display: flex;
-  width: min(600px, calc(100vw - 28px));
-  max-height: calc(100dvh - 32px);
-  flex-direction: column;
-  border-color: var(--ui-border-strong);
-  box-shadow: 0 18px 64px rgb(0 0 0 / 35%);
-}
-
-.yshf-settings .settings-dialog__header,
-.yshf-settings .settings-dialog__footer {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 13px 20px;
-}
-
-.yshf-settings .settings-dialog__header {
-  border-bottom: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card) var(--ui-radius-card) 0 0;
-  background: var(--ui-surface-soft);
-}
-
-.yshf-settings .settings-dialog__title {
-  flex: 1;
-  margin: 0;
-}
-
-:is(.yshf-settings, .yshf-sale-dialog) .settings-dialog__title {
+.yshf-sale-dialog .settings-dialog__title {
   font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-500);
 }
@@ -871,31 +767,6 @@ onBeforeUnmount(() => {
 
 .yshf-sale-message {
   margin: 10px 0 0;
-}
-
-.yshf-settings :deep(.yishu-field-group h3),
-.yshf-settings :deep(.yishu-field-note) {
-  font-size: inherit;
-  font-weight: var(--fw-400);
-}
-
-.yshf-settings__icon {
-  flex: none;
-  color: var(--ui-primary);
-  font-size: 18px;
-}
-
-.yshf-settings .settings-dialog__body {
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 12px 20px;
-}
-
-.yshf-settings .settings-dialog__footer {
-  justify-content: flex-end;
-  border-top: 1px solid var(--ui-border);
-  border-radius: 0 0 var(--ui-radius-card) var(--ui-radius-card);
 }
 
 .yshf-loading {

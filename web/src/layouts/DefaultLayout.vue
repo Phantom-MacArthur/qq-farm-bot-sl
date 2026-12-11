@@ -70,12 +70,11 @@ onBeforeUnmount(() => {
         </div>
         <div
           ref="scrollEl"
-          class="page-scroll custom-scrollbar flex flex-1 flex-col"
+          class="page-scroll custom-scrollbar flex-1"
           :class="[
-            route.meta.fullBleed ? 'overflow-hidden p-0' : 'overflow-y-auto',
+            route.meta.fullBleed ? 'page-scroll--bleed overflow-hidden' : 'overflow-y-auto',
             {
               'page-scroll--fill': customActivityLayout,
-              'page-scroll--dashboard': route.name === 'dashboard',
             },
           ]"
           @scroll.passive="onPageScroll"
@@ -97,7 +96,7 @@ onBeforeUnmount(() => {
   flex: 1 1 0%;
   min-height: 0;
   /* 最小宽度包含侧栏；外层统一横向滚动，页头、侧栏与正文一起移动。 */
-  min-width: max(var(--app-min-width), var(--ranch-row-layout-width, 0px));
+  min-width: var(--app-min-width);
 }
 
 /* 滚动条补偿直接生效，不能被全局动效规则变成 padding/margin 过渡。 */
@@ -112,7 +111,6 @@ onBeforeUnmount(() => {
   --page-pad: 12px;
   /* 滚动条占位包含在右侧留白内。 */
   --page-pad-end: max(0px, calc(var(--page-pad) - var(--scrollbar-w, 0px)));
-  /* 吸顶偏移与 .page-scroll > * 的 margin-block-start 一致：吸顶后工具栏与子菜单保持原间距。 */
   --sticky-top: 12px;
 }
 
@@ -120,21 +118,18 @@ onBeforeUnmount(() => {
   position: relative;
   z-index: 20;
   flex-shrink: 0;
-  margin-right: var(--scrollbar-w, 0px);
-  /* 视觉上的「上边距」＝ padding + 账号胶囊比标题高出的居中补偿（约 10.5px）+ 行盒半 leading（约 3.5px），
-     所以 padding 取 10px，字形上缘落在 ≈24px 处（getBoundingClientRect 的 title.top 含 leading，为 20.5），观感即 24px；
-     底部从 12px 压到 6px，减少标题栏与下方卡片的间距。 */
-  padding: 10px var(--page-pad-end) 6px var(--page-pad);
+  display: grid;
+  grid-template-columns: var(--page-pad) minmax(0, 1fr) calc(var(--page-pad-end) + var(--scrollbar-w, 0px));
+  grid-template-rows: 10px auto var(--header-end-space, 6px);
   background: transparent;
 }
 
 .page-header-content {
-  width: 100%;
-  margin-inline: auto;
+  grid-area: 2 / 2;
 }
 
 .page-header-bar:has(.page-tabs) {
-  padding-bottom: 0;
+  --header-end-space: 0px;
 }
 
 .page-tabs-host:empty {
@@ -144,35 +139,29 @@ onBeforeUnmount(() => {
 .page-scroll {
   position: relative;
   z-index: 0;
+  display: grid;
   min-height: 0;
-  padding: 0 var(--page-pad-end) var(--page-pad-bottom, var(--page-pad)) var(--page-pad);
+  grid-template-columns: var(--page-start-space, var(--page-pad)) minmax(0, 1fr) var(--page-end-space, var(--page-pad-end));
+  grid-template-rows: var(--page-top-space, 12px) minmax(var(--page-content-min, min-content), 1fr) var(--page-tail-space, var(--page-pad-bottom, var(--page-pad)));
   isolation: isolate;
   scrollbar-gutter: stable;
 }
 
-.page-scroll > :deep(:where(:not(.panel-scroll-layout):not(:has(.panel-scroll-layout)))) {
-  flex: 0 0 auto;
+.page-scroll--bleed {
+  --page-start-space: 0px;
+  --page-end-space: 0px;
+  --page-top-space: 0px;
+  --page-tail-space: 0px;
+  --page-content-min: 0px;
 }
 
-.page-scroll > :deep(*) {
-  width: 100%;
-  min-width: 0;
-  max-width: none;
-  /* 首张卡片上缘对齐侧栏「概览」项的文字上缘（88px）：
-     标题栏 1 + 49 + 6 = 56，再加 12px 间距落在 68，与按钮行（top 80）视觉齐平。 */
-  margin-block-start: 12px;
-  margin-inline: auto;
-}
-
-.page-scroll--dashboard > :deep(.dashboard-page) {
-  flex: 1 0 auto;
+.page-scroll > .page-view {
+  grid-area: 2 / 2;
 }
 
 /* 活动详情隐藏通用页头；普通详情沿用页面滚动，游戏外壳保留内部滚动。 */
-.page-scroll--fill > :deep(*) {
-  margin-block-start: 0;
-  flex: 1 1 auto;
-  min-height: 0;
+.page-scroll--fill {
+  --page-top-space: 0px;
 }
 
 .page-scroll--fill :deep(.activity-shell) {

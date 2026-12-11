@@ -20,6 +20,7 @@ const RENEW_ICON_EXCEPTIONS = new Map([
   ['components/activity/gameplays/qixi/QixiActivityView.vue', '七夕页主题内的行内图标键（刷新好友）'],
   ['components/activity/center/AutumnActivityPage.vue', '空状态里的文字链「重新加载」'],
   ['components/PanelStatusBanner.vue', '新版就绪时重新载入面板'],
+  ['components/settings/SystemUpdatePanel.vue', '检查版本更新，首次读取失败时重试'],
   ['views/SolarCalendar.vue', '空状态里的加载中占位图标'],
 ])
 
@@ -89,6 +90,8 @@ test('every refresh button goes through the template', () => {
   assert.equal([...muge.matchAll(/<RefreshButton[^>]*title="刷新活动"[^>]*:disabled="busy \|\| !currentAccountId"[^>]*@click="refresh"/g)].length, 1)
   const update = readFileSync(new URL('components/PanelStatusBanner.vue', srcDir), 'utf8')
   assert.match(update, /@click="appUpdateStore\.applyPendingUpdate\(\)"[^]*?i-carbon-renew/)
+  const systemUpdate = readFileSync(new URL('components/settings/SystemUpdatePanel.vue', srcDir), 'utf8')
+  assert.match(systemUpdate, /@click="status \? runAction\('check'\) : loadStatus\(\)"[^]*?i-carbon-renew[^]*?检查更新/)
 })
 
 test('好友三个页签复用全局标题栏，统计行高与标题栏控件一致', () => {
@@ -123,8 +126,8 @@ test('访客筛选和刷新归入统一标题栏，保留原事件并防止不�
 test('搜索筛选排序与刷新复用标题栏 34px 和内容区 30px 的高度令牌', () => {
   assert.match(style, /:root\s*\{[^}]*--ui-content-titlebar-control-height-34: 34px;[^}]*--ui-content-item-control-height-30: 30px;/)
   const css = style.replace(/\s+/g, ' ')
-  assert.match(css, /:is\(\.panel-titlebar, \.book-toolbar, \.log-filters, \.toolbar-filters, \.toolbar-control, \.friends-toolbar\) :is\(\.n-button, \.n-input:not\(\.n-input--textarea\), \.n-base-selection\),[^{}]+\{ --n-height: var\(--ui-content-titlebar-control-height-34\) !important;/)
-  assert.match(css, /:is\(\.n-button:not\(\.bag-item__action-tiny\), \.n-input:not\(\.n-input--textarea\), \.n-base-selection\) \{ --n-height: var\(--ui-content-item-control-height-30\) !important;/)
+  assert.match(css, /:is\(\.panel-titlebar, \.book-toolbar, \.log-filters, \.toolbar-filters, \.toolbar-control, \.friends-toolbar\) :is\(\.n-button, \.n-input:not\(\.n-input--textarea\), \.n-base-selection\),[^{}]+\{ --n-height: var\(--number-field-height, var\(--ui-content-titlebar-control-height-34\)\) !important;/)
+  assert.match(css, /:is\(\.n-button:not\(\.bag-item__action-tiny\), \.n-input:not\(\.n-input--textarea\), \.n-base-selection\) \{ --n-height: var\(--number-field-height, var\(--ui-content-item-control-height-30\)\) !important;/)
   assert.doesNotMatch(css, /\.mall-filters__chips/, '已移除的筛选组不应留在高度规则中')
   assert.doesNotMatch(css, /\.(?:catalog-sort|panel-refresh)\s*\{[^}]*--n-height:/, '排序和刷新复用所处区域的高度')
 })
@@ -183,7 +186,7 @@ test('藏品页：所有藏品平铺在标题栏卡片里，不再显示系列�
 
 test('图鉴删除30px试用覆盖，不再单独调整普通操作按钮', () => {
   const source = readFileSync(new URL('views/Illustrated.vue', srcDir), 'utf8')
-  assert.match(source, /class="page-stack"/)
+  assert.match(source, /class="page-stack\b[^"]*"/)
   assert.doesNotMatch(source, /--illustrated-toolbar-control-height|--n-height|book-overview__actions/)
 })
 
@@ -226,7 +229,7 @@ test('背包离线时保留标题栏，只在内容区提示账号未运行', ()
   const template = bag.match(/<template>\s*<div class="panel-fill">([\s\S]*?)<div class="bag-toolbar/)?.[1]
   assert.ok(template, '应能定位到标题栏之前的模板片段')
   assert.doesNotMatch(template, /v-if|v-else|EmptyState/, '标题栏之前不能有状态分支把它整个替换掉')
-  assert.match(bag, /class="panel-scroll-body"[^]*?请先选择账号[^]*?<OfflineState v-else-if="isOffline" \/>\s*<OfflineState\s+v-else-if="firstReadFailed"/)
+  assert.match(bag, /class="[^"\n]*\bpanel-scroll-body\b[^"\n]*"[^]*?请先选择账号[^]*?<OfflineState v-else-if="isOffline" \/>\s*<OfflineState\s+v-else-if="firstReadFailed"[^>]*:retry="refreshBagOnDemand"/)
   assert.match(bag, /const firstReadFailed = computed\([\s\S]*?bagLoadedAccountId\.value !== currentAccountId\.value/)
 })
 
@@ -246,7 +249,7 @@ test('背包卡片精简：去掉编号/UID、等级与可否出售文案，底�
   assert.match(card, /\.bag-item__qty \{[^}]*margin-inline-start: auto;[^}]*font-size: var\(--ui-font-size-small-13\);/, '数量用 13px 并靠右')
   assert.match(card, /\.bag-item__name \{[^}]*font-size: var\(--ui-font-size-small-13\);/)
   assert.match(card, /\.bag-item :deep\(\*\) \{[^}]*font-weight: var\(--fw-400\)/)
-  assert.match(card, /\.bag-item-grid \{[^}]*minmax\(min\(100%, 112px\), 1fr\)/)
+  assert.match(card, /\.bag-item-grid \{[^}]*minmax\(min\(100%, var\(--bag-item-min-width, 112px\)\), 1fr\)/)
 })
 
 test('任务页：成长任务并入列表，一行一项并标出奖励与右侧状态，微信账号隐藏 QQ 专属任务', () => {
@@ -267,7 +270,7 @@ test('任务页：未选账号与明确离线分开显示，真实错误保留�
   const panel = readFileSync(new URL('components/farm/FarmTaskPanel.vue', srcDir), 'utf8')
   const overview = readFileSync(new URL('components/DailyOverview.vue', srcDir), 'utf8')
   assert.match(panel, /请先选择账号[^]*?<OfflineState v-else-if="isOffline" \/>/)
-  assert.match(panel, /<OfflineState v-else-if="dailyGiftsError && !displayedGifts" :retry="refresh" \/>/)
+  assert.match(panel, /<OfflineState v-else-if="dailyGiftsError && !displayedGifts" :title="dailyGiftsError" :retry="refresh" \/>/)
   assert.match(panel, /v-if="dailyGiftsError"[^]*?@click="refresh"/)
   assert.doesNotMatch(panel, /启动账号后读取任务|暂无任务详情|taskEmptyText|empty-text/)
   assert.doesNotMatch(overview, /EmptyState|emptyText/, '列表组件不再自带空状态')
@@ -292,9 +295,8 @@ test('宠物管理：可购买的未拥有宠物显示购买入口并刷新购�
   assert.match(pet, /90011: \{ id: 1005, count: 4800, name: '金豆', icon: '[^']+' \}/)
   assert.match(pet, /pet-row__price[^]*?formatCompactAmount\(petDisplayPrice\(pet\)!\.count\)/)
   const dialog = readFileSync(new URL('components/commerce/PurchaseDialog.vue', srcDir), 'utf8')
-  assert.match(dialog, /v-if="!hideRewards"[^]*?每份包含/)
+  assert.match(dialog, /class="purchase-rewards[^"]*"[^]*?v-for="reward in goods\.rewards"/)
   assert.match(pet, /<PurchaseDialog[^]*?:show-currency-name="true"[^]*?@confirm="purchasePet"/)
-  assert.match(dialog, /showCurrencyName \? formatCompactAmount\(Number\(goods\.price\.count\)\) : fullAmount\(goods\.price\.count\)/)
   assert.match(dialog, /showCurrencyName \? formatCompactAmount\(Number\(totalCost\)\) : fullAmount\(totalCost\)/)
   assert.match(dialog, /<Teleport to="body">\s*<div v-if="open && goods" class="purchase-mask"/, '购买遮罩必须挂载到 body，避免被页面滚动遮罩裁切')
   assert.match(pet, /offer\.goods\.price\.id === expectedPrice\.id && offer\.goods\.price\.count === expectedPrice\.count/)
@@ -338,9 +340,12 @@ test('离线提示一律用 OfflineState，不再用 EmptyState 拼接', () => {
       && /connection-signal-off|账号未登录|title="账号未运行"/.test(source))
     .map(([rel]) => rel)
   assert.deepEqual(offenders, [])
-  const pages = ['components/farm/FarmPanel.vue', 'components/farm/FarmBagPanel.vue', 'components/PetPanel.vue', 'components/IllustratedPanel.vue', 'components/CollectionsPanel.vue', 'views/Friends.vue', 'views/SolarCalendar.vue', 'components/activity/center/ActivityCenterContent.vue']
+  const pages = ['components/farm/FarmPanel.vue', 'components/farm/FarmBagPanel.vue', 'components/PetPanel.vue', 'components/CloseFriendPanel.vue', 'components/IllustratedPanel.vue', 'components/CollectionsPanel.vue', 'views/Friends.vue', 'views/SolarCalendar.vue', 'components/activity/center/ActivityCenterContent.vue']
   for (const page of pages)
     assert.match(readFileSync(new URL(page, srcDir), 'utf8'), /<OfflineState\b/, `${page} 应使用 OfflineState`)
+  const closeFriend = readFileSync(new URL('components/CloseFriendPanel.vue', srcDir), 'utf8')
+  assert.match(closeFriend, /<OfflineState v-else-if="!currentAccountRunning" \/>/)
+  assert.match(closeFriend, /watch\(\[currentAccountId, currentAccountRunning\][^]*?if \(id && running\)\s*void load\(id === previousId\)/)
 })
 
 test('概览离线时在账号卡提供重连，农牧场进度仍然显示', () => {
@@ -378,8 +383,8 @@ test('重新上线：只在同一账号离线→在线时执行一次当前页�
 test('账号数据面板明确离线时显示提示，确认上线后重读不依赖旧错误', () => {
   for (const [page, reload] of [
     ['components/farm/FarmPanel.vue', /next === 'online'\)\s*void refreshFarmData\(\)/],
-    ['components/farm/FarmBagPanel.vue', /next === 'online'\) \{\s*imageErrors\.value = \{\}\s*void bagStore\.fetchBag\(id\)/],
-    ['components/farm/FarmTaskPanel.vue', /next === 'online'\)\s*void refresh\(\)/],
+    ['components/farm/FarmBagPanel.vue', /if \(visible && next === 'online'\) \{\s*imageErrors\.value = \{\}\s*void bagStore\.fetchBag\(id\)/],
+    ['components/farm/FarmTaskPanel.vue', /if \(visible && id && \(next === 'online' \|\| \(next === 'unknown' && !statusLoading\.value\)\)\)\s*void refresh\(\)/],
     ['components/PetPanel.vue', /next === 'online'\)\s*\{\s*void petStore\.fetchPetInfo\(id\)\s*void loadPetOffers\(id\)/],
     ['components/IllustratedPanel.vue', /watch\(\[currentAccountId, isConnected\][^]*?void refresh\(\)/],
     ['components/CollectionsPanel.vue', /watch\(\[currentAccountId, isConnected\][^]*?void refresh\(\)/],
@@ -413,7 +418,7 @@ test('土地和图鉴首次读取失败使用统一重试界面，后台轮询�
 test('商城：账号离线和首次读取失败使用统一提示，首次读取失败可重读当前列表', () => {
   for (const [panel, failure] of [
     ['MallCatalogPanel', '!mall && error'],
-    ['MysteryShopPanel', 'error && !mystery'],
+    ['MysteryShopPanel', '!mysteryLoading && error && !mystery'],
   ]) {
     const source = readFileSync(new URL(`components/commerce/${panel}.vue`, srcDir), 'utf8')
     assert.match(source, /presence\.value === 'offline'/)
@@ -422,9 +427,9 @@ test('商城：账号离线和首次读取失败使用统一提示，首次读�
     assert.ok(source.includes(`<OfflineState v-else-if="${failure}" :retry="load" />`), panel)
   }
   const mystery = readFileSync(new URL('components/commerce/MysteryShopPanel.vue', srcDir), 'utf8')
-  assert.match(mystery, /v-if="currentAccountId && presence === 'online' && \(mystery \|\| mysteryHistory\.length\)"[^]*?class="history-empty"[^]*?aria-label="购买历史"/)
+  assert.match(mystery, /v-if="currentAccountId && presence === 'online' && \(mysteryHistoryLoaded \|\| mysteryHistory\.length\)"[^]*?class="history-empty"[^]*?aria-label="购买历史"/)
   const page = readFileSync(new URL('views/GameMall.vue', srcDir), 'utf8')
-  assert.match(page, /<MysteryShopPanel v-if="activeTab === 'mystery'" \/>\s*<MallCatalogPanel v-else/)
+  assert.match(page, /<MysteryShopPanel v-if="activeTab === 'mystery'" \/>\s*<RareShopPanel v-else-if="activeTab === 'rare'" \/>\s*<MallCatalogPanel v-else/)
   assert.doesNotMatch(page, /<OfflineState/)
 })
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RanchItem } from '@/stores/ranch'
+import SaleDialog from '@/components/commerce/SaleDialog.vue'
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
@@ -175,7 +176,7 @@ watch(category, () => {
 </script>
 
 <template>
-  <section class="panel-fill page-card-surface panel-scroll-layout ranch-bag">
+  <section class="page-card-surface panel-scroll-layout ranch-bag">
     <header class="panel-titlebar panel-titlebar--flush shrink-0">
       <div class="bag-toolbar">
         <BaseInput v-model="keyword" type="search" clearable placeholder="输入名称搜索" />
@@ -189,7 +190,7 @@ watch(category, () => {
         </div>
       </div>
     </header>
-    <div class="panel-scroll-body">
+    <div class="ranch-bag-body panel-scroll-body panel-end-space">
       <RanchGate @retry="refresh">
         <div v-if="batchAction" class="bag-batch">
           <div class="farm-mode-switch" role="group" aria-label="多选操作类型">
@@ -220,7 +221,9 @@ watch(category, () => {
             :image-failed="failed[item.uid]"
             :locked="item.locked"
             :quantity="formatCount(item.count)"
+            :prices="item.sellPrices?.map((price: RanchItem) => ({ ...price, count: formatCount(price.count) }))"
             :actions="actionsFor(item)"
+            :inline-actions="!!item.animalId"
             :actions-disabled="disabled"
             :selecting="!!batchAction"
             :selectable="eligible(item)"
@@ -233,14 +236,25 @@ watch(category, () => {
             <template #meta>
               <span v-if="item.giantCub" class="is-giant">巨大</span>
               <span v-if="item.product?.weightX10" title="重量">{{ (item.product.weightX10 / 100).toFixed(2).replace(/\.?0+$/, '') }}kg</span>
-              <span v-if="item.sellPrices?.[0]" title="单价">{{ formatCount(item.sellPrices[0].count) }}{{ item.sellPrices[0].name }}</span>
             </template>
           </BagItemCard>
         </div>
       </RanchGate>
     </div>
 
+    <SaleDialog
+      v-if="activeAction?.key === 'sell' && activeItem"
+      :open="true"
+      :title="activeAction.title"
+      :items="[activeItem]"
+      :proceeds="activeItem.sellPrices || []"
+      :max="activeMax"
+      :confirm-text="activeAction.submit"
+      @close="active = null"
+      @confirm="submit"
+    />
     <RanchAmountDialog
+      v-else
       :show="!!active"
       :title="activeAction?.title || ''"
       :name="activeItem?.name || ''"
@@ -264,9 +278,6 @@ watch(category, () => {
 .ranch-bag {
   overflow: clip;
 }
-.ranch-bag:has(> .panel-scroll-body > .offline-state) {
-  flex: 0 1 auto;
-}
 .bag-toolbar {
   display: flex;
   align-items: center;
@@ -281,10 +292,29 @@ watch(category, () => {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 12px;
 }
-.bag-item-grid {
-  margin: 12px;
+
+.ranch-bag-body > .bag-item-grid {
+  --bag-item-min-width: 144px;
+}
+
+.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid)) {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  align-content: start;
+  row-gap: 12px;
+}
+
+.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid)) > *,
+.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid))::before,
+.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid))::after {
+  grid-column: 2;
+}
+
+.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid))::before,
+.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid))::after {
+  content: '';
+  block-size: 0;
 }
 
 .is-giant {

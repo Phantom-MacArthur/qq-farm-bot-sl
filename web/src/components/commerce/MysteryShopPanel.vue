@@ -152,7 +152,7 @@ onUnmounted(() => {
         />
       </span></div>
 
-      <div class="mystery-body panel-scroll-body panel-scroll-body--bleed">
+      <div class="mystery-body panel-scroll-body panel-scroll-body--bleed panel-end-space">
         <div v-if="!isOffline && ((error && mystery) || notice)" class="shop-message" :class="{ 'is-success': !!notice && !error }" role="status">
           <span>{{ error || notice }}</span>
           <RefreshButton v-if="error" label="重新读取" size="small" @click="commerceStore.fetchMystery(currentAccountId)" />
@@ -199,7 +199,7 @@ onUnmounted(() => {
           </p>
         </article>
 
-        <!-- 购买历史：商人未在访时占正文位置，在访时接在货品卡下方；超出高度在列表内部滚动。 -->
+        <!-- 在访时购买历史接在货品卡下方，两者共用正文滚动区。 -->
         <template v-if="currentAccountId && presence === 'online' && (mysteryHistoryLoaded || mysteryHistory.length)">
           <p v-if="!mysteryHistory.length" class="history-empty">
             暂无购买记录，手动和自动购买都会记录在这里。
@@ -284,6 +284,11 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 12px;
   min-height: 0;
+}
+
+.mystery-body::after {
+  block-size: 0;
+  flex-basis: 0;
 }
 
 .mystery-body > :not(.history-list) {
@@ -470,12 +475,13 @@ onUnmounted(() => {
     var(--ui-shadow-sm);
 }
 
-/* 购买历史铺满正文宽度，分割线走全局 .has-divider 模板，超出高度在列表内部滚动。 */
+/* 购买历史铺满正文宽度，分割线走全局 .has-divider 模板。 */
 .history-list {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  flex: none;
+}
+
+.history-row:last-child {
+  --inset-bottom: 0px;
 }
 
 .history-empty {
@@ -483,7 +489,7 @@ onUnmounted(() => {
   flex: 1 1 auto;
   min-height: 0;
   place-items: center;
-  margin-block: 12px;
+  margin-block: 12px 0;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
   text-align: center;
@@ -682,7 +688,7 @@ onUnmounted(() => {
 
 <style scoped>
 .purchase-dialog { width: 300px; max-width: 100%; padding: 0; }
-.dialog-intro { margin: 12px; text-align: center; font-weight: 400; }
+.dialog-intro { margin: 12px; text-align: center; font-weight: var(--fw-400); }
 .dialog-goods { margin: 12px; padding: 0; background: transparent; justify-content: center; }
 .dialog-summary { margin: 0; padding: 0; border-top: 1px solid var(--ui-border); }
 .dialog-summary > div { margin: 12px; }

@@ -464,7 +464,7 @@ watch([currentAccountId, presence], ([id, next]) => {
       </div>
     </span></div>
 
-    <div class="panel-scroll-body panel-scroll-body--bleed">
+    <div class="panel-scroll-body panel-scroll-body--bleed panel-end-space">
       <template v-if="activePetTab === 'details'">
       <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后查看宠物与狗粮" icon="i-carbon-dog-walker" />
       <OfflineState v-else-if="isOffline" />
@@ -561,10 +561,10 @@ watch([currentAccountId, presence], ([id, next]) => {
     </div>
 
     <PurchaseDialog
+      mall-typography
       :open="isConnected && !!selectedOffer"
       :goods="selectedOffer?.goods || null"
       :show-currency-name="true"
-      :hide-rewards="true"
       :pending="buyingPetId !== null"
       @close="selectedOffer = null"
       @confirm="purchasePet"
@@ -629,7 +629,7 @@ watch([currentAccountId, presence], ([id, next]) => {
   --panel-pad: var(--ui-main-card-inset);
   display: flex;
   flex-direction: column;
-  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: var(--panel-pad); --inset-left: var(--ui-main-card-inset);
+  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: 0px; --inset-left: var(--ui-main-card-inset);
 }
 
 .protect-log-panel {
@@ -988,6 +988,11 @@ p {
 
 .pet-row:first-child {
   --inset-top: 12px;
+}
+
+.pet-roster:last-child .pet-row:last-child,
+.protect-log-list .protect-log-row:last-child {
+  --inset-bottom: 0px;
 }
 
 /* 已上场的宠物不做背景区分，与其它行保持一致 */

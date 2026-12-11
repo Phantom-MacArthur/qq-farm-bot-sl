@@ -5,9 +5,9 @@ import taskCatalog from '../gameConfig/ranch/MCTask.json';
  */
 
 const { isAutomationOn } = require('../models/store');
-const { sendMsgAsync, networkEvents } = require('../utils/network');
+const { sendMsgAsync } = require('../utils/network');
 const { types } = require('../utils/proto');
-const { toLong, toNum, log, logWarn, sleep } = require('../utils/utils');
+const { toLong, toNum, log, logWarn, sleep, getSystemDateKey } = require('../utils/utils');
 const { describeRewardItems, mergeRewardItems } = require('../utils/reward-items');
 const { recordFarmReward } = require('./farm-reward-history');
 
@@ -16,24 +16,22 @@ const growthPlantingTasks = new Map(taskCatalog
     .map(task => [task.id, task.desc]));
 const GROWTH_CHECK_INTERVAL_MS = 60_000;
 let growthSnapshot: { tasks: any[]; at: number } | null = null;
-let nextGrowthClaimAt = 0;
+let dailySnapshot: ReturnType<typeof describeDailyTasks> | undefined;
+let nextGrowthCheckAt = 0;
 
-function invalidateGrowthTaskSnapshot(checkOnNextPatrol = false): void {
-    if (growthSnapshot) growthSnapshot.at = 0;
-    if (checkOnNextPatrol) nextGrowthClaimAt = 0;
-}
-
-async function getGrowthTasks(): Promise<any[]> {
-    if (!growthSnapshot || !growthSnapshot.at || Date.now() - growthSnapshot.at >= GROWTH_CHECK_INTERVAL_MS) {
-        const reply = await getTaskInfo();
-        if (!reply.task_info) throw new Error('成长任务状态未返回');
-        growthSnapshot = { tasks: normalizeTaskInfo(reply.task_info).growthTasks, at: Date.now() };
-    }
+async function readGrowthTasks(): Promise<any[]> {
+    const reply = await getTaskInfo();
+    if (!reply.task_info) throw new Error('成长任务状态未返回');
+    const normalized = normalizeTaskInfo(reply.task_info);
+    const at = Date.now();
+    growthSnapshot = { tasks: normalized.growthTasks, at };
+    dailySnapshot = describeDailyTasks(normalized.dailyTasks, at);
     return growthSnapshot.tasks;
 }
 
-async function getGrowthPlantingTarget(): Promise<{ taskId: number; cropName: string; remaining: number } | null> {
-    const current = (await getGrowthTasks()).find(task => task.is_unlocked && !task.is_claimed);
+function getGrowthPlantingTarget(): { taskId: number; cropName: string; remaining: number; updatedAt: number } | null {
+    if (!growthSnapshot?.at) return null;
+    const current = growthSnapshot.tasks.find(task => task.is_unlocked && !task.is_claimed);
     if (!current) return null;
     const taskId = toNum(current.id);
     const description = growthPlantingTasks.get(taskId);
@@ -42,7 +40,7 @@ async function getGrowthPlantingTarget(): Promise<{ taskId: number; cropName: st
     const total = toNum(current.total_progress);
     const progress = toNum(current.progress);
     if (!Number.isSafeInteger(progress) || progress < 0 || total !== Number(match[1]) || progress >= total) return null;
-    return { taskId, cropName: match[2], remaining: total - progress };
+    return { taskId, cropName: match[2], remaining: total - progress, updatedAt: growthSnapshot.at };
 }
 
 let checking: boolean = false;
@@ -50,25 +48,31 @@ let taskClaimLastAt: number = 0;
 
 /** 复用农场巡查节拍检查成长奖励。 */
 async function checkAndClaimGrowthTasks(canContinue: () => boolean): Promise<void> {
-    if (!canContinue() || !isAutomationOn('task') || checking || Date.now() < nextGrowthClaimAt) return;
+    if (!canContinue() || checking || Date.now() < nextGrowthCheckAt) return;
     checking = true;
-    nextGrowthClaimAt = Date.now() + GROWTH_CHECK_INTERVAL_MS;
+    nextGrowthCheckAt = Date.now() + GROWTH_CHECK_INTERVAL_MS;
     try {
-        const claimable = analyzeTaskList(await getGrowthTasks(), 'growth');
-        if (!claimable.length) {
-            nextGrowthClaimAt = 0;
-            return;
-        }
+        let tasks = await readGrowthTasks();
+        const canClaim = () => canContinue() && isAutomationOn('task');
+        if (!canClaim()) return;
+        if (await completeClientReportedTasks(tasks, canClaim) && canClaim()) tasks = await readGrowthTasks();
+        const claimable = analyzeTaskList(tasks, 'growth');
+        let needsReadback = false;
         for (const task of claimable) {
-            if (!canContinue() || !isAutomationOn('task') || !await doClaim(task)) return;
+            if (!canClaim() || !await doClaim(task)) break;
+            needsReadback ||= !growthSnapshot?.at;
         }
-        if (!analyzeTaskList(await getGrowthTasks(), 'growth').length) nextGrowthClaimAt = 0;
+        if (needsReadback && canContinue()) await readGrowthTasks();
     } catch (error: any) {
-        nextGrowthClaimAt = Date.now() + GROWTH_CHECK_INTERVAL_MS;
-        logWarn('任务', `成长任务检查失败：${error.message}`);
+        logWarn('任务', `成长任务检查失败：${errorDetail(error)}`);
     } finally {
         checking = false;
     }
+}
+
+function errorDetail(error: any): string {
+    const message = error?.errorMessage || error?.error_message || error?.message || String(error);
+    return error?.code ? `${message}（错误码 ${error.code}）` : message;
 }
 
 // ============ 任务 API ============
@@ -272,9 +276,10 @@ function pickClientReportedTasks(tasks: any[]): any[] {
     return picked;
 }
 
-async function completeClientReportedTasks(growthTasks: any[]): Promise<boolean> {
+async function completeClientReportedTasks(growthTasks: any[], canContinue: () => boolean): Promise<boolean> {
     let advanced: boolean = false;
     for (const task of pickClientReportedTasks(growthTasks)) {
+        if (!canContinue()) break;
         const taskId: number = toNum(task.id);
         const totalProgress: number = Math.max(1, toNum(task.total_progress));
         const desc: string = task.desc || `成长任务#${taskId}`;
@@ -293,7 +298,7 @@ async function completeClientReportedTasks(growthTasks: any[]): Promise<boolean>
                 });
             }
         } catch (e: any) {
-            logWarn('任务', `成长任务进度上报失败: ${desc} - ${e.message}`, {
+            logWarn('任务', `成长任务进度上报失败: ${desc} - ${errorDetail(e)}`, {
                 module: 'task', event: '上报成长任务', result: 'error', taskId
             });
         }
@@ -303,56 +308,44 @@ async function completeClientReportedTasks(growthTasks: any[]): Promise<boolean>
 
 // ============ 自动领取 ============
 
-async function checkAndClaimTasks(): Promise<void> {
-    if (checking) return;
-    if (!isAutomationOn('task')) return;
+async function checkAndClaimTasks(canContinue: () => boolean = () => true, scope: 'daily' | 'other' = 'daily'): Promise<void> {
+    const canClaim = () => canContinue() && isAutomationOn('task');
+    if (checking || !canClaim() || (scope === 'daily' && isDailyComplete('farm_task'))) return;
     checking = true;
     try {
         const dailyCheck = beginDailyCheck('farm_task');
         const reply: any = await getTaskInfo();
-        if (!reply.task_info) { checking = false; return; }
+        if (!reply.task_info || !canContinue()) return;
 
-        let normalized: NormalizedTaskInfo = normalizeTaskInfo(reply.task_info);
-
-        if (await completeClientReportedTasks(normalized.growthTasks)) {
-            const refreshed: any = await getTaskInfo();
-            if (refreshed && refreshed.task_info) normalized = normalizeTaskInfo(refreshed.task_info);
+        const normalized = normalizeTaskInfo(reply.task_info);
+        if (scope === 'other') {
+            for (const task of analyzeTaskList(normalized.otherTasks, 'main')) {
+                if (!canClaim()) return;
+                await doClaim(task);
+            }
+            if (canClaim()) await checkAndClaimActives(normalized.actives, dailyCheck);
+            return;
         }
-        growthSnapshot = { tasks: normalized.growthTasks, at: Date.now() };
+        dailySnapshot = describeDailyTasks(normalized.dailyTasks, Date.now());
 
-        const dailyClaimable: any[] = isDailyComplete('farm_task') ? [] : analyzeTaskList(normalized.dailyTasks, 'daily')
+        const dailyClaimable: any[] = analyzeTaskList(normalized.dailyTasks, 'daily')
             .filter(task => !isDailyComplete('farm_task', `task:${task.id}`));
-        const growthClaimable: any[] = analyzeTaskList(normalized.growthTasks, 'growth');
-        const mainClaimable: any[] = analyzeTaskList(normalized.otherTasks, 'main');
-        const claimable: any[] = [...dailyClaimable, ...growthClaimable, ...mainClaimable];
-        if (claimable.length > 0) {
-            log('任务', `发现 ${claimable.length} 个可领取任务`, {
-                module: 'task', event: '扫描任务', result: 'ok', count: claimable.length
-            });
-            if (dailyClaimable.length > 0) {
-                log('任务', `每日任务可领取: ${dailyClaimable.map((t: any) => t.desc).join('，')}`, {
-                    module: 'task', event: '扫描任务', result: 'ok', count: dailyClaimable.length, scope: 'daily'
-                });
-            }
-            let dailyClaimSuccess: number = 0;
-            for (const task of claimable) {
-                const ok: boolean = await doClaim(task);
-                if (task.category === 'daily' && ok) {
-                    dailyClaimSuccess += 1;
-                    recordDailyMark(dailyCheck, 'completed', { item: `task:${task.id}` });
-                }
-            }
-            if (dailyClaimable.length > 0 && dailyClaimSuccess === 0) {
-                log('任务', '每日任务本次未领取成功', {
-                    module: 'task', event: '领取任务', result: 'none', scope: 'daily'
-                });
+        const confirmed = new Set<number>();
+        for (const task of dailyClaimable) {
+            if (!canClaim()) break;
+            if (await doClaim(task)) {
+                confirmed.add(task.id);
+                recordDailyMark(dailyCheck, 'completed', { item: `task:${task.id}` });
             }
         }
         const dailyTasks = normalized.dailyTasks.filter(task => toNum(task.id) > 0);
         if (dailyTasks.length >= 3 && dailyTasks.every(task => task.is_claimed || isDailyComplete('farm_task', `task:${toNum(task.id)}`))) {
             recordDailyMark(dailyCheck, 'completed');
         }
-        await checkAndClaimActives(normalized.actives, dailyCheck);
+        if (confirmed.size) {
+            const updated = normalized.dailyTasks.map(task => confirmed.has(toNum(task.id)) ? { ...task, is_claimed: true } : task);
+            dailySnapshot = describeDailyTasks(updated, Date.now());
+        }
     } catch (e: any) {
         logWarn('任务', `检查任务失败: ${e.message}`, {
             module: 'task', event: '扫描任务', result: 'error'
@@ -382,12 +375,17 @@ async function doClaim(task: any): Promise<boolean> {
             // 领奖已确认，后续快照失败也不能把这笔领奖判为失败。
             if (claimReply.task_info)
                 growthSnapshot = { tasks: normalizeTaskInfo(claimReply.task_info).growthTasks, at: Date.now() };
-            else
-                invalidateGrowthTaskSnapshot();
+            else if (growthSnapshot)
+                growthSnapshot.at = 0;
         }
         return true;
-    } catch {
-        // 领取失败静默处理
+    } catch (error: any) {
+        if (task.category === 'growth' || task.category === 'daily') {
+            const categoryName = task.category === 'growth' ? '成长任务' : '每日任务';
+            logWarn('任务', `${categoryName}领奖失败：${task.desc} · ${errorDetail(error)}`, {
+                module: 'task', event: '领取任务', result: 'error', taskId: task.id, code: error?.code,
+            });
+        }
         return false;
     }
 }
@@ -395,19 +393,85 @@ async function doClaim(task: any): Promise<boolean> {
 function cleanupTaskSystem(): void {
     checking = false;
     growthSnapshot = null;
-    nextGrowthClaimAt = 0;
+    dailySnapshot = undefined;
+    nextGrowthCheckAt = 0;
 }
 
-networkEvents?.on('taskInfoNotify', (taskInfo: any, context: { globalSceneId: number }) => {
-    if (context.globalSceneId !== 1 || analyzeTaskList(growthSnapshot?.tasks || [], 'growth').length) return;
-    if (analyzeTaskList(normalizeTaskInfo(taskInfo).growthTasks, 'growth').length)
-        invalidateGrowthTaskSnapshot(true);
-});
+function describeGrowthTaskState(growthList: any[], updatedAt: number) {
+    const tasks: any[] = growthList.map((t: any) => {
+        const progress: number = Math.max(0, toNum(t && t.progress));
+        const totalProgress: number = Math.max(0, toNum(t && t.total_progress));
+        const isClaimed: boolean = !!(t && t.is_claimed);
+        const isUnlocked: boolean = !!(t && t.is_unlocked);
+        const isCompleted: boolean = totalProgress > 0 && progress >= totalProgress;
+        return {
+            id: toNum(t && t.id),
+            desc: (t && t.desc) || `成长任务#${toNum(t && t.id)}`,
+            progress,
+            totalProgress,
+            isClaimed,
+            isUnlocked,
+            isCompleted,
+            rewards: describeTaskRewards(t),
+        };
+    });
+    const activeTasks: any[] = tasks.filter((t: any) => t.isUnlocked && !t.isClaimed);
+    const currentTask: any | null = activeTasks[0] || tasks[0] || null;
+    return {
+        key: 'growth_task',
+        label: '成长任务',
+        updatedAt,
+        // Growth tasks are a chain, not a daily checklist. An empty server
+        // list means the chain is complete; a completed current task is
+        // claimable and will be replaced by the next task after claiming.
+        doneToday: false,
+        completedCount: currentTask ? Math.min(currentTask.progress, currentTask.totalProgress) : 0,
+        totalCount: currentTask ? currentTask.totalProgress : 0,
+        currentTask,
+        tasks,
+    };
+}
+
+function describeDailyTasks(tasks: any[], updatedAt: number) {
+    const dailyAll = tasks.map(task => !task.is_claimed && isDailyComplete('farm_task', `task:${toNum(task.id)}`)
+        ? { ...task, is_claimed: true } : task);
+    const completedDaily: any[] = dailyAll.filter((t: any) => {
+        const progress: number = toNum(t && t.progress);
+        const totalProgress: number = toNum(t && t.total_progress);
+        return !!t.is_claimed || totalProgress > 0 && progress >= totalProgress;
+    });
+    const completedCount: number = Math.min(3, completedDaily.length);
+    const pendingDaily: any[] = dailyAll.filter((t: any) => {
+        const isUnlocked: boolean = !!(t && t.is_unlocked);
+        const isClaimed: boolean = !!(t && t.is_claimed);
+        const totalProgress: number = toNum(t && t.total_progress);
+        return isUnlocked && !isClaimed && totalProgress > 0;
+    });
+    const dailyClaimable: any[] = analyzeTaskList(dailyAll, 'daily');
+    const claimedCount: number = dailyAll.filter((t: any) => !!(t && t.is_claimed)).length;
+    return {
+        key: 'task_claim',
+        label: '每日任务',
+        date: getSystemDateKey(),
+        updatedAt,
+        // 每日任务总数按 3 计算，完成口径为 progress >= total_progress
+        doneToday: completedCount >= 3,
+        lastClaimAt: taskClaimLastAt,
+        claimableCount: dailyClaimable.length,
+        pendingCount: pendingDaily.length,
+        claimedCount,
+        completedCount,
+        totalCount: 3,
+        // 当天全部每日任务的奖励合计
+        rewards: dailyAll.length ? mergeRewardItems(...dailyAll.map(describeTaskRewards)) : [],
+    };
+}
 
 module.exports = {
+    getCachedDailyTaskState: () => dailySnapshot && dailySnapshot.date === getSystemDateKey() ? dailySnapshot : undefined,
+    getCachedGrowthTaskState: () => growthSnapshot?.at ? describeGrowthTaskState(growthSnapshot.tasks, growthSnapshot.at) : undefined,
     checkAndClaimTasks,
     checkAndClaimGrowthTasks,
-    invalidateGrowthTaskSnapshot,
     cleanupTaskSystem,
     claimTaskReward,
     doClaim, // 供手动领取使用
@@ -424,33 +488,7 @@ module.exports = {
             const reply: any = await taskInfo;
             const ti: any = reply && reply.task_info ? reply.task_info : {};
             const dailyAll: any[] = normalizeTaskInfo(ti).dailyTasks;
-            const completedDaily: any[] = dailyAll.filter((t: any) => {
-                const progress: number = toNum(t && t.progress);
-                const totalProgress: number = toNum(t && t.total_progress);
-                return totalProgress > 0 && progress >= totalProgress;
-            });
-            const completedCount: number = Math.min(3, completedDaily.length);
-            const pendingDaily: any[] = dailyAll.filter((t: any) => {
-                const isUnlocked: boolean = !!(t && t.is_unlocked);
-                const isClaimed: boolean = !!(t && t.is_claimed);
-                const totalProgress: number = toNum(t && t.total_progress);
-                return isUnlocked && !isClaimed && totalProgress > 0;
-            });
-            const dailyClaimable: any[] = analyzeTaskList(dailyAll, 'daily');
-            const claimedCount: number = dailyAll.filter((t: any) => !!(t && t.is_claimed)).length;
-            return {
-                key: 'task_claim',
-                // 每日任务总数按 3 计算，完成口径为 progress >= total_progress
-                doneToday: completedCount >= 3,
-                lastClaimAt: taskClaimLastAt,
-                claimableCount: dailyClaimable.length,
-                pendingCount: pendingDaily.length,
-                claimedCount,
-                completedCount,
-                totalCount: 3,
-                // 当天全部每日任务的奖励合计
-                rewards: mergeRewardItems(...dailyAll.map(describeTaskRewards)),
-            };
+            return describeDailyTasks(dailyAll, Date.now());
         } catch (error) {
             if (propagateErrors) throw error;
             return {
@@ -471,36 +509,7 @@ module.exports = {
             const reply: any = await taskInfo;
             const ti: any = reply && reply.task_info ? reply.task_info : {};
             const growthList: any[] = normalizeTaskInfo(ti).growthTasks;
-            const tasks: any[] = growthList.map((t: any) => {
-                const progress: number = Math.max(0, toNum(t && t.progress));
-                const totalProgress: number = Math.max(0, toNum(t && t.total_progress));
-                const isClaimed: boolean = !!(t && t.is_claimed);
-                const isUnlocked: boolean = !!(t && t.is_unlocked);
-                const isCompleted: boolean = totalProgress > 0 && progress >= totalProgress;
-                return {
-                    id: toNum(t && t.id),
-                    desc: (t && t.desc) || `成长任务#${toNum(t && t.id)}`,
-                    progress,
-                    totalProgress,
-                    isClaimed,
-                    isUnlocked,
-                    isCompleted,
-                    rewards: describeTaskRewards(t),
-                };
-            });
-            const activeTasks: any[] = tasks.filter((t: any) => t.isUnlocked && !t.isClaimed);
-            const currentTask: any | null = activeTasks[0] || tasks[0] || null;
-            return {
-                key: 'growth_task',
-                // Growth tasks are a chain, not a daily checklist. An empty server
-                // list means the chain is complete; a completed current task is
-                // claimable and will be replaced by the next task after claiming.
-                doneToday: false,
-                completedCount: currentTask ? Math.min(currentTask.progress, currentTask.totalProgress) : 0,
-                totalCount: currentTask ? currentTask.totalProgress : 0,
-                currentTask,
-                tasks,
-            };
+            return describeGrowthTaskState(growthList, Date.now());
         } catch (error) {
             if (propagateErrors) throw error;
             return {

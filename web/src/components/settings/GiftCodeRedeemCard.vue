@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// 嵌入弹窗时由外层提供标题和容器。
-withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import api, { getApiErrorMessage } from '@/api'
@@ -8,6 +6,8 @@ import { useAccountStore } from '@/stores/account'
 import { getAccountRuntimeStatus, isAccountActive } from '@/utils/account-runtime'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
+
+const emit = defineEmits<{ cancel: [] }>()
 
 const accountStore = useAccountStore()
 const { accounts, currentAccountId } = storeToRefs(accountStore)
@@ -153,46 +153,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <section :class="embedded ? '' : 'farm-card rounded-lg p-3'">
-    <div v-if="!embedded" class="mb-3 flex items-start gap-3">
-      <div class="h-9 w-9 flex shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-900/25 dark:text-rose-400">
-        <span class="i-carbon-gift text-xl" />
-      </div>
-      <div>
-        <h4 class="text-base text-gray-900 font-bold dark:text-gray-100">
-          口令码兑换
-        </h4>
-        <p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-          向指定在线账号或全部在线账号发送游戏口令码 / 礼包码兑换请求
-        </p>
-      </div>
-    </div>
-
-    <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
-      <div class="min-w-0 flex-1">
-        <BaseInput
-          v-model="code"
-          label="口令码 / 礼包码"
-          type="text"
-          placeholder="粘贴或输入游戏内发放的口令码"
-          :disabled="submitting"
-          @keyup.enter="redeem"
-        />
-      </div>
-      <BaseButton
-        variant="primary"
-        size="sm"
-        class="shrink-0"
-        :loading="submitting"
-        :disabled="submitting || selectedCount === 0"
-        @click="redeem"
-      >
-        立即兑换（{{ selectedCount }} 个账号）
-      </BaseButton>
-    </div>
-
-    <div class="mt-3 rounded-lg border border-gray-100 p-3 dark:border-gray-700">
-      <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+  <section class="flex flex-col gap-3">
+    <div class="flex flex-col gap-2 rounded-lg border border-gray-100 p-3 dark:border-gray-700">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs text-gray-500 dark:text-gray-400">
           在线 {{ activeAccounts.length }} / 共 {{ accountList.length }} 个账号，已选 {{ selectedCount }} 个
           <span v-if="selectedCount > activeSelectedCount" class="text-amber-600 dark:text-amber-400">
@@ -240,18 +203,34 @@ onMounted(() => {
       </div>
     </div>
 
-    <p class="mt-2 text-xs text-gray-500 leading-relaxed dark:text-gray-400">
-      奖励通常以游戏内邮件或背包道具形式发放；同一口令码在同一个账号只能用一次，重复兑换会被服务端拒绝。
-    </p>
+    <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+      <BaseInput
+        v-model="code"
+        class="w-full"
+        aria-label="口令码"
+        type="text"
+        placeholder="粘贴或输入游戏内发放的口令码"
+        :disabled="submitting"
+        @keyup.enter="redeem"
+      />
+      <div class="flex shrink-0 justify-end gap-2">
+        <BaseButton variant="primary" size="sm" :loading="submitting" :disabled="submitting || selectedCount === 0" @click="redeem">
+          确定
+        </BaseButton>
+        <BaseButton variant="secondary" size="sm" :disabled="submitting" @click="emit('cancel')">
+          取消
+        </BaseButton>
+      </div>
+    </div>
 
-    <div v-if="summary" class="mt-3 rounded-md bg-green-50 px-3 py-2 text-xs text-green-700 dark:bg-green-900/20 dark:text-green-300">
+    <div v-if="summary" class="rounded-md bg-green-50 px-3 py-2 text-xs text-green-700 dark:bg-green-900/20 dark:text-green-300">
       {{ summary }}
     </div>
-    <div v-if="error" class="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-300">
+    <div v-if="error" class="rounded-md bg-red-50 px-3 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-300">
       {{ error }}
     </div>
 
-    <div v-if="results.length" class="mt-2 divide-y rounded-md border border-gray-100 dark:divide-gray-700 dark:border-gray-700">
+    <div v-if="results.length" class="divide-y rounded-md border border-gray-100 dark:divide-gray-700 dark:border-gray-700">
       <div v-for="item in results" :key="String(item.accountId)" class="flex items-start gap-2 px-3 py-1.5 text-xs">
         <span :class="resultTone(item).icon" class="mt-0.5 shrink-0">
           {{ item.ok ? '✔' : (item.outcomeUnknown ? '?' : '✘') }}

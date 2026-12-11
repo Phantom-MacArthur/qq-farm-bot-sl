@@ -130,7 +130,6 @@ function goodKey(good: RanchGood) {
   return `${good.shopId ?? good.slotType ?? ''}:${good.id}`
 }
 const active = computed(() => allGoods.value.find(good => goodKey(good) === activeId.value) ?? null)
-const activeVerb = computed(() => active.value?.free ? '领取' : VERB[props.tab])
 const dialogGoods = computed(() => {
   const good = active.value
   if (!good)
@@ -200,10 +199,10 @@ function submit(count: number) {
       <div class="mall-body panel-scroll-body">
         <div class="mall-content">
           <RanchGate @retry="refresh">
-            <EmptyState v-if="marketAbsent" title="仓鼠驿站当前未到访" icon="i-carbon-store" />
+            <EmptyState v-if="marketAbsent" class="mall-empty--market" title="仓鼠驿站当前未到访" icon="i-carbon-store" />
             <EmptyState
               v-else-if="!goods.length && !loading"
-              :class="{ 'mall-empty--compact': tab === 'cans' }"
+              :class="{ 'mall-empty--compact': tab === 'cans', 'mall-empty--market': tab === 'market' }"
               bare
               title="没有匹配的商品"
               description="换个分类或关键词试试"
@@ -265,7 +264,6 @@ function submit(count: number) {
       :open="!!active"
       :goods="dialogGoods"
       :quantity-cap="active ? maxCount(active) : 0"
-      :confirm-label="`确认${activeVerb}`"
       show-currency-name
       @close="activeId = null"
       @confirm="submit"
@@ -307,6 +305,10 @@ function submit(count: number) {
 
 .empty-state.mall-empty--compact {
   padding-block: 0;
+}
+
+.empty-state.mall-empty--market {
+  padding: 0;
 }
 
 .goods-card__content {

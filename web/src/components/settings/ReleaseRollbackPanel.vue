@@ -359,7 +359,7 @@ defineExpose({
             {{ item.commitSubject || item.releaseId }}
           </div>
           <div class="release-item__meta">
-            <code class="release-item__sha" :title="item.pairedWebReleaseId ? '含对应前端页面' : undefined">{{ item.shortCommit || 'local' }}</code>
+            <code class="release-item__sha text-xs font-mono" :title="item.pairedWebReleaseId ? '含对应前端页面' : undefined">{{ item.shortCommit || 'local' }}</code>
             <span>{{ formatReleaseTime(item.createdAt) }}</span>
             <span aria-hidden="true">·</span>
             <span>{{ formatBytes(item.sizeBytes) }}</span>
@@ -595,7 +595,6 @@ defineExpose({
 
 .release-item__sha {
   color: var(--ui-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-weight: var(--fw-600);
 }
 

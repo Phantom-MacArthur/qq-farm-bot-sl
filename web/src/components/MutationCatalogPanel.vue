@@ -55,7 +55,7 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
 </script>
 
 <template>
-  <div class="book-page panel-fill">
+  <div class="book-page mutation-page">
     <!-- 标题栏与列表合成一张卡片：列表放进 #body，用全宽分割线与标题栏隔开。 -->
     <BookToolbar v-model:filter="tab" v-model:query="query" class="mutation-book" :filters="tabs" label="变异宝典分类" placeholder="输入名称/效果搜索">
       <BaseSelect v-if="tab === 'collections'" v-model="seriesId" :options="seriesOptions" fit-width aria-label="藏品系列" />
@@ -122,7 +122,6 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
   min-width: 0;
   flex-direction: column;
   gap: 12px;
-  padding-bottom: 12px;
 }
 
 /* 列表行自带内边距，行间分割线要贴卡片左右边缘，去掉 #body 的默认留白 */
@@ -142,6 +141,10 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
   align-items: center;
   gap: 12px;
   padding: 12px var(--ui-main-card-inset);
+}
+
+.mutation-row:last-child {
+  padding-block-end: 0;
 }
 
 /* 藏品名称较短，收窄名称列，让获取条件紧跟名称并吃掉剩余宽度。 */
@@ -175,7 +178,7 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
   margin: 0;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-medium-14);
-  font-weight: 400;
+  font-weight: var(--fw-400);
   line-height: 20px;
 }
 

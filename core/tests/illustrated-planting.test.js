@@ -8,8 +8,7 @@ function harness({
     growing = [], failBook = false, uncertain = false, fallback = 'level',
     strategy = 'illustrated', stock = strategy === 'illustrated' ? [1] : [], rankedFallback = '',
     preferredSeed = strategy === 'preferred' ? 1 : 0, gold = 1000, confirmedGold = gold, purchaseError,
-    shopSeeds = [1, 2, 3, 4], shopUnitCounts = {}, activityEnd = 0, eligibleActivityLands = [], automaticRedPotatoes = false,
-    limitRedPotatoMaturity = true,
+    shopSeeds = [1, 2, 3, 4], shopUnitCounts = {}, activityEnd = 0, eligibleActivityLands = [],
     growthTarget = null,
     useTaskSeedFallback = !!growthTarget,
 } = {}) {
@@ -61,7 +60,7 @@ function harness({
         }) },
         '../yishuhuanfu-history': { appendYishuHistory() {} },
         '../../models/store': {
-            getAutomation: () => ({ task: !!growthTarget, yishu_plant: automaticRedPotatoes, yishu_plant_maturity_limit: limitRedPotatoMaturity }),
+            getAutomation: () => ({ task: !!growthTarget }),
             getPlantingStrategy: () => strategy, getBagSeedFallbackStrategy: () => fallback,
             getRankedSeedFallbackStrategy: () => rankedFallback,
             getBagSeedPriority: () => [], getBagSeedLandTypes: () => ({}), getBagSeedMultiLandReservationEnabled: () => false,
@@ -85,7 +84,6 @@ function harness({
         },
         '../task': {
             getGrowthPlantingTarget: async () => growthTarget,
-            invalidateGrowthTaskSnapshot: () => {},
         },
         './api': api,
         './land-analysis': {
@@ -301,7 +299,7 @@ test('selected red potatoes stay in the bag when the activity is inactive', asyn
 test('a preferred red potato fallback is used after the primary experience crop', async () => {
     const h = harness({
         strategy: 'max_exp', rankedFallback: 'preferred', preferredSeed: 20307,
-        gold: 11, stock: [20307], activityEnd: 200, eligibleActivityLands: [2], automaticRedPotatoes: true,
+        gold: 11, stock: [20307], activityEnd: 200, eligibleActivityLands: [2],
     });
     await h.run();
     assert.deepEqual(h.calls.map(({ kind, id, count }) => [kind, id, count]), [
@@ -335,17 +333,10 @@ test('a listed red potato seed is skipped when no land can meet the deadline', a
     assert.deepEqual(h.calls.map(({ kind, id, count }) => [kind, id, count]), [['buy', 1, 6], ['plant', 1, 6]]);
 });
 
-test('disabling the maturity limit allows red potato planting from activity stock, preferred stock and the shop', async () => {
-    const settings = { activityEnd: 200, limitRedPotatoMaturity: false };
-    const automatic = harness({ ...settings, strategy: 'max_exp', automaticRedPotatoes: true, stock: [20307] });
-    const preferred = { ...settings, strategy: 'preferred', preferredSeed: 20307, fallback: 'illustrated' };
-    const bag = harness({ ...preferred, stock: [20307] });
-    const shop = harness({ ...preferred, shopSeeds: [1, 2, 20307] });
-    for (const farm of [automatic, bag, shop]) await farm.run();
-    const planted = { kind: 'plant', id: 20307, count: 6 };
-    assert.deepEqual(automatic.calls, [planted]);
-    assert.deepEqual(bag.calls, [planted]);
-    assert.deepEqual(shop.calls, [{ kind: 'buy', id: 20307, count: 6 }, planted]);
+test('red potato stock does not take priority over the regular planting strategy', async () => {
+    const h = harness({ strategy: 'max_exp', stock: [20307], activityEnd: 200, eligibleActivityLands: [1, 2] });
+    await h.run();
+    assert.deepEqual(h.calls.map(({ kind, id, count }) => [kind, id, count]), [['buy', 1, 6], ['plant', 1, 6]]);
 });
 
 test('confirmed sold-out preferred seeds fall through to the next strategy', async () => {

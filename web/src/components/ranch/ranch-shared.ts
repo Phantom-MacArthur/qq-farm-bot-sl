@@ -23,7 +23,7 @@ export interface RanchPending {
 }
 
 type RanchItemAmount = Pick<RanchItem, 'id' | 'count'>
-type DirectRanchAction = 'feed' | 'produce' | 'harvest' | 'clean' | 'produceFriend'
+type DirectRanchAction = 'feed' | 'produce' | 'harvest' | 'clean' | 'produceFriend' | 'putMosquito'
 
 export interface RanchPurchaseTerms {
   costItems: RanchItemAmount[]
@@ -41,7 +41,7 @@ export interface RanchActions {
   pending: Ref<RanchPending | null>
   /** 读取、报价或执行中，或确认框打开时，所有写入按钮都不可用。 */
   disabled: ComputedRef<boolean>
-  request: (action: string, input?: Record<string, unknown>, acceptedTerms?: RanchPurchaseTerms) => Promise<void>
+  request: (action: string, input?: Record<string, unknown>, confirmation?: RanchPurchaseTerms | 'immediate') => Promise<void>
   requestDirect: (action: DirectRanchAction, input?: Record<string, unknown>) => Promise<void>
   confirm: () => Promise<void>
   cancel: () => void
@@ -99,14 +99,14 @@ export function provideRanchActions(): RanchActions {
         toast.success(message)
     }
     else {
-      const labels = { feed: '喂养完成', produce: '已开始生产', harvest: '收获完成', clean: '清理完成', produceFriend: '已帮好友开始生产' }
+      const labels = { feed: '喂养完成', produce: '已开始生产', harvest: '收获完成', clean: '清理完成', produceFriend: '已帮好友开始生产', putMosquito: '已放置蚊子' }
       toast.success(result.notice || labels[action])
     }
     if (result.refreshRequired)
       await ranch.reload(accountId)
   }
 
-  async function request(action: string, input: Record<string, unknown> = {}, acceptedTerms?: RanchPurchaseTerms) {
+  async function request(action: string, input: Record<string, unknown> = {}, confirmation?: RanchPurchaseTerms | 'immediate') {
     const accountId = String(currentAccountId.value || '')
     if (!accountId || disabled.value)
       return
@@ -119,11 +119,12 @@ export function provideRanchActions(): RanchActions {
       return
     }
     const chosen = { accountId, action, input, quote }
-    if (!acceptedTerms) {
+    if (!confirmation) {
       pending.value = chosen
       return
     }
-    if (itemTotals(quote.costItems) !== itemTotals(acceptedTerms.costItems) || itemTotals(quote.rewards) !== itemTotals(acceptedTerms.rewards)) {
+    if (confirmation !== 'immediate'
+      && (itemTotals(quote.costItems) !== itemTotals(confirmation.costItems) || itemTotals(quote.rewards) !== itemTotals(confirmation.rewards))) {
       toast.error('操作内容或消耗已变化，请重新选择')
       const hostGid = typeof input.hostGid === 'string' && input.hostGid ? input.hostGid : undefined
       await ranch.reload(accountId, hostGid ? { hostGid } : undefined)

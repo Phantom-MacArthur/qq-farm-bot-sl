@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import type { RanchItem } from '@/stores/ranch'
 import { NButton } from 'naive-ui/es/button'
+import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
-import { computed, onBeforeUnmount, ref, watch, watchPostEffect } from 'vue'
-import { BUCKETS, formatCount, formatHours, RANCH_IMAGE, useRanchActions, useRanchClock, useRanchLoader } from '@/components/ranch/ranch-shared'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { BUCKETS, formatCount, formatDuration, formatHours, RANCH_IMAGE, useRanchActions, useRanchClock, useRanchLoader } from '@/components/ranch/ranch-shared'
 import { formatCountdown } from '@/utils/format-countdown'
 import RanchAnimalCard from '@/components/ranch/RanchAnimalCard.vue'
 import { useAccountStore } from '@/stores/account'
@@ -21,31 +23,7 @@ const { state, loading } = storeToRefs(ranch)
 const { refresh } = useRanchLoader('animals')
 const { disabled, request, requestDirect } = useRanchActions()
 const { remainingSeconds } = useRanchClock()
-const animalRows = ref<HTMLElement[]>([])
-
-watchPostEffect((onCleanup) => {
-  const rows = animalRows.value.filter(Boolean)
-  const layout = rows[0]?.closest<HTMLElement>('.liquid-layout')
-  if (!layout) return
-
-  function updateWidth() {
-    if (!layout) return
-    const left = layout.getBoundingClientRect().left
-    const rowEnd = Math.max(...rows.map(row => row.getBoundingClientRect().right - left))
-    // 留出列表右侧外距、面板描边和页面右侧留白。
-    layout.style.setProperty('--ranch-row-layout-width', `${Math.ceil(rowEnd + 26)}px`)
-  }
-
-  const observer = new ResizeObserver(updateWidth)
-  rows.forEach(row => observer.observe(row))
-  const sidebar = layout.querySelector('.app-sidebar')
-  if (sidebar) observer.observe(sidebar)
-  updateWidth()
-  onCleanup(() => {
-    observer.disconnect()
-    layout.style.removeProperty('--ranch-row-layout-width')
-  })
-})
+const detailPenId = ref<string | null>(null)
 
 let ranchPanelMounted = true
 onBeforeUnmount(() => { ranchPanelMounted = false })
@@ -96,7 +74,7 @@ function toggleAnimal(animal: any) {
   const id = animalKey(animal)
   selectedIds.value = selectedIds.value.includes(id) ? selectedIds.value.filter(value => value !== id) : [...selectedIds.value, id]
 }
-watch(currentAccountId, () => { releaseConfirm.value = false; selecting.value = false; selectedIds.value = [] })
+watch(currentAccountId, () => { releaseConfirm.value = false; selecting.value = false; selectedIds.value = []; detailPenId.value = null })
 async function runToolbarAction(action: ToolbarAction) {
   if (operationHint(action))
     return
@@ -246,28 +224,62 @@ async function runToolbarAction(action: ToolbarAction) {
   }
 }
 const pens = computed<any[]>(() => (state.value?.facilities || []).filter((f: any) => f.ranch))
-const animals = computed(() => pens.value.flatMap(f => (f.ranch.animals || []).map((animal: any) => ({ animal, pen: f.name }))))
+const animals = computed(() => pens.value.flatMap(f => (f.ranch.animals || []).map((animal: any) => ({
+  animal, pen: f.name, penId: String(f.id), penType: Number(f.moduleType),
+}))))
+const detailPen = computed(() => pens.value.find(pen => String(pen.id) === detailPenId.value))
+const penUpgradeCosts = computed(() => (detailPen.value?.next?.costs || []).map((cost: RanchItem) => {
+  const currency = state.value?.currencies?.find((item: RanchItem) => Number(item.id) === Number(cost.id))
+  const available = currency ? BigInt(currency.count) - BigInt(currency.locked || '0') : null
+  return { ...cost, available, met: available === null ? null : available >= BigInt(cost.count) }
+}))
+
+function compactPenCost(count: bigint | string | null) {
+  if (count === null)
+    return '—'
+  const number = Number(count)
+  return Number.isSafeInteger(number) ? formatCompactAmount(number) : formatCount(count)
+}
+
+const penUpgradeRemaining = computed(() => {
+  const end = Number(detailPen.value?.upgradeEndTime) || 0
+  return end > 0 ? remainingSeconds(end) : 0
+})
+const penUpgradeAction = computed(() => {
+  const pen = detailPen.value
+  if (!pen?.active)
+    return null
+  if (pen.upgradeState) {
+    if (pen.upgradeState === 2 || (Number(pen.upgradeEndTime) > 0 && penUpgradeRemaining.value === 0))
+      return { action: 'completeUpgrade', label: '完成升级', available: true }
+    const seconds = Math.min(Number(state.value?.hourglassSeconds) || 0, penUpgradeRemaining.value)
+    return { action: 'speedUpUpgrade', label: '沙漏加速', available: seconds > 0, seconds }
+  }
+  return pen.next ? { action: 'upgrade', label: '升级', available: !!pen.next.available } : null
+})
+
+function submitPenUpgrade() {
+  const pen = detailPen.value
+  const upgrade = penUpgradeAction.value
+  if (!pen || !upgrade?.available || disabled.value || selectionBusy.value)
+    return
+  detailPenId.value = null
+  void request(upgrade.action, { facilityId: pen.id, ...(upgrade.seconds === undefined ? {} : { seconds: upgrade.seconds }) })
+}
 watch(eligibleIds, ids => {
   if (!selectionBusy.value) selectedIds.value = selectedIds.value.filter(id => ids.includes(id))
 })
 
 /**
- * 按设施分组：窝（6）在前、棚（7）在后。服务器返回的设施顺序不固定，
- * 组内再按栏位、实例编号排序，刷新后位置不变。
+ * 窝（6）在前、棚（7）在后，再按栏位和实例编号排序，刷新后位置不变。
  */
 const PEN_ORDER: Record<number, number> = { 6: 0, 7: 1 }
-const penGroups = computed(() => {
-  const groups = new Map<number, { type: number, name: string, animals: any[] }>()
-  for (const f of pens.value) {
-    const type = Number(f.moduleType)
-    const group = groups.get(type) || { type, name: f.name, animals: [] as any[] }
-    group.animals.push(...(f.ranch.animals || []))
-    groups.set(type, group)
-  }
-  return [...groups.values()]
-    .sort((a, b) => (PEN_ORDER[a.type] ?? 9) - (PEN_ORDER[b.type] ?? 9) || a.type - b.type)
-    .map(group => ({ ...group, animals: [...group.animals].sort((a, b) => (Number(a.slot) || 0) - (Number(b.slot) || 0) || Number(a.id) - Number(b.id)) }))
-})
+const displayedAnimals = computed(() => [...animals.value].sort((a, b) =>
+  (PEN_ORDER[a.penType] ?? 9) - (PEN_ORDER[b.penType] ?? 9)
+  || a.penType - b.penType
+  || (Number(a.animal.slot) || 0) - (Number(b.animal.slot) || 0)
+  || Number(a.animal.id) - Number(b.animal.id),
+))
 const shelves = computed(() => pens.value.flatMap(f => f.ranch.shelves.filter((s: any) => s.canCollect).map((s: any) => ({ ...s, pen: f.name, key: `${f.id}:${s.slot}` }))))
 const hazards = computed(() => pens.value.reduce((sum, f) => sum + (f.ranch.hazards?.length || 0), 0))
 
@@ -413,7 +425,7 @@ function target(animal: any) {
 
         </div>
 
-        <div class="ranch-card-content margin-shell"><span class="margin-content">
+        <div class="ranch-card-content margin-shell"><span class="margin-content panel-end-space">
           <div v-if="selecting" class="farm-selection-row">
             <div class="farm-mode-switch" role="group" aria-label="多选操作类型">
               <button v-for="option in selectionOptions" :key="option.key" type="button" :aria-pressed="selectionAction === option.key" :disabled="selectionBusy || disabled" @click="chooseSelectionAction(option.key)">
@@ -452,44 +464,46 @@ function target(animal: any) {
               去牧场商店
             </BaseButton>
           </div>
-          <template v-else-if="!selecting || !selectingFacilities">
-            <section v-for="group in penGroups" :key="group.type" class="ranch-pen" :aria-label="`${group.name}的动物`">
-              <div v-if="group.animals.length" ref="animalRows" class="ranch-grid">
-                <div
-                  v-for="animal in group.animals"
-                  :key="`${animal.ranchId}:${animal.id}`"
-                  class="ranch-selectable" :class="{ 'is-unavailable': selecting && !canSelectAnimal(animal) }"
-                  :role="selecting ? 'checkbox' : undefined" :aria-checked="selecting ? selectedIds.includes(animalKey(animal)) : undefined"
-                  :tabindex="selecting && canSelectAnimal(animal) ? 0 : undefined"
-                  @keydown.space.prevent="selecting && toggleAnimal(animal)" @keydown.enter.prevent="selecting && toggleAnimal(animal)"
-                  @click="selecting && toggleAnimal(animal)">
-                  <RanchAnimalCard
-                  :class="{ 'selection-card--selected': selecting && selectedIds.includes(animalKey(animal)) }"
-                  :animal="animal"
-                  :pen="group.name"
-                  crop-layout
-                  :selecting="selecting"
-                  :selected="selecting && selectedIds.includes(animalKey(animal))"
-                  :remaining="animalRemaining(animal)"
-                  :production-remaining-seconds="productionRemaining(animal)"
-                  :maturity-remaining="animal.matureAtMs ? formatCountdown(remainingSeconds(animal.matureAtMs)) : ''"
-                  :progress="animalProgress(animal)"
-                  :stage-remaining-seconds="animal.nextAtMs ? remainingSeconds(animal.nextAtMs) : null"
-                  :buckets="buckets"
-                  :actionable="!selecting"
-                  :disabled="disabled || selectionBusy"
-                  @produce="requestDirect('produce', target(animal))"
-                  @harvest="requestDirect('harvest', target(animal))"
-                  @feed="(bucketType, produceAfterFeed) => requestDirect('feed', { ...target(animal), bucketType, produceAfterFeed })"
-                  @release="request('release', target(animal))"
-                />
-                </div>
-              </div>
-              <p v-else class="ranch-pen__empty">
-                {{ group.name }}里还没有动物，可在背包放养或到牧场商店购买幼崽。
-              </p>
-            </section>
-          </template>
+          <section v-else-if="!selecting || !selectingFacilities" class="ranch-grid" aria-label="牧场动物">
+            <div
+              v-for="{ animal, pen, penId } in displayedAnimals"
+              :key="`${animal.ranchId}:${animal.id}`"
+              class="ranch-selectable" :class="{ 'is-unavailable': selecting && !canSelectAnimal(animal) }"
+              :role="selecting ? 'checkbox' : undefined" :aria-checked="selecting ? selectedIds.includes(animalKey(animal)) : undefined"
+              :tabindex="selecting && canSelectAnimal(animal) ? 0 : undefined"
+              @keydown.space.prevent="selecting && toggleAnimal(animal)" @keydown.enter.prevent="selecting && toggleAnimal(animal)"
+              @click="selecting && toggleAnimal(animal)">
+              <RanchAnimalCard
+                :class="{ 'selection-card--selected': selecting && selectedIds.includes(animalKey(animal)) }"
+                :animal="animal"
+                :pen="pen"
+                crop-layout
+                :selecting="selecting"
+                :selected="selecting && selectedIds.includes(animalKey(animal))"
+                :remaining="animalRemaining(animal)"
+                :production-remaining-seconds="productionRemaining(animal)"
+                :maturity-remaining="animal.matureAtMs ? formatCountdown(remainingSeconds(animal.matureAtMs)) : ''"
+                :progress="animalProgress(animal)"
+                :stage-remaining-seconds="animal.nextAtMs ? remainingSeconds(animal.nextAtMs) : null"
+                :buckets="buckets"
+                :actionable="!selecting"
+                :disabled="disabled || selectionBusy"
+                @produce="requestDirect('produce', target(animal))"
+                @harvest="requestDirect('harvest', target(animal))"
+                @feed="(bucketType, produceAfterFeed) => requestDirect('feed', { ...target(animal), bucketType, produceAfterFeed })"
+                @release="request('release', target(animal))"
+              >
+                <template #pen>
+                  <button v-if="!selecting" type="button" class="ranch-pen-detail-trigger ui-area-badge"
+                    :title="`查看${pen}详情`" :aria-label="`查看${pen}详情`"
+                    @click.stop="detailPenId = penId" @keydown.stop>
+                    {{ pen }}
+                  </button>
+                  <span v-else class="ui-area-badge">{{ pen }}</span>
+                </template>
+              </RanchAnimalCard>
+            </div>
+          </section>
 
           <section v-if="shelves.length" class="ranch-shelves" aria-label="待收产物">
             <h4><span class="i-carbon-box" aria-hidden="true" />待收产物</h4>
@@ -510,17 +524,143 @@ function target(animal: any) {
     :message="`确定放生所选的 ${selectedIds.length} 只动物吗？放生后动物将离开栏舍。`"
     @cancel="releaseConfirm = false" @confirm="releaseConfirm = false; runToolbarAction('release')" />
 
+  <NModal
+    :show="!!detailPen" preset="card" :aria-label="`${detailPen?.name || '栏舍'}升级详情`" :closable="false"
+    style="width: min(320px, calc(100vw - 24px))"
+    content-style="padding: 0"
+    @update:show="!$event && (detailPenId = null)"
+  >
+    <div v-if="detailPen" class="pen-upgrade-layout">
+      <div class="pen-upgrade-content">
+        <template v-if="detailPen.upgradeState">
+          <span>{{ penUpgradeAction?.action === 'completeUpgrade' ? '升级已完成，等待确认' : `升级剩余 ${formatDuration(penUpgradeRemaining)}` }}</span>
+          <NButton v-if="penUpgradeAction" type="primary" size="small"
+            :disabled="disabled || selectionBusy || !penUpgradeAction.available" @click="submitPenUpgrade">
+            {{ penUpgradeAction.label }}
+          </NButton>
+        </template>
+        <template v-else-if="detailPen.next">
+          <div class="pen-upgrade-levels">
+            <span>Lv.{{ detailPen.level }}</span>
+            <BaseButton
+              variant="secondary" class="control-fit-content" aria-label="升级栏舍"
+              :title="penUpgradeAction?.available ? '升级栏舍' : '当前暂不可升级'"
+              :disabled="disabled || selectionBusy || !penUpgradeAction?.available" @click="submitPenUpgrade"
+            >
+              <template #icon><span class="i-carbon-upgrade" aria-hidden="true" /></template>
+              <span>升级</span>
+            </BaseButton>
+            <span>Lv.{{ detailPen.next.level }}</span>
+          </div>
+          <section class="pen-upgrade-requirements" aria-label="升级条件">
+            <h3>升级条件</h3>
+            <div v-if="detailPen.next.requiredLevel" class="pen-upgrade-condition">
+              <span>牧场等级达到 {{ detailPen.next.requiredLevel }} 级</span>
+              <span :class="Number(state?.level) >= detailPen.next.requiredLevel ? 'is-met' : 'is-unmet'">
+                {{ state?.level ?? '—' }} / {{ detailPen.next.requiredLevel }}
+              </span>
+            </div>
+            <div v-for="cost in penUpgradeCosts" :key="cost.id" class="pen-upgrade-condition">
+              <span class="pen-upgrade-label">
+                <img v-if="cost.image" :src="cost.image" alt="" width="18" height="18">
+                {{ cost.name }}
+              </span>
+              <span :class="cost.met === null ? 'is-unknown' : cost.met ? 'is-met' : 'is-unmet'"
+                :title="`${cost.name}：${cost.available === null ? '—' : formatCount(cost.available)} / ${formatCount(cost.count)}`">
+                {{ compactPenCost(cost.available) }} / {{ compactPenCost(cost.count) }}
+              </span>
+            </div>
+            <div class="pen-upgrade-condition">
+              <span class="pen-upgrade-label"><span class="i-carbon-time" aria-hidden="true" />升级时间</span>
+              <span>{{ formatDuration(detailPen.next.durationSec) }}</span>
+            </div>
+          </section>
+        </template>
+        <span v-else>Lv.{{ detailPen.level }} · 已满级</span>
+      </div>
+    </div>
+  </NModal>
 </template>
 
 <style scoped>
-.ranch-card-content { --inset-top: var(--ui-main-card-inset); --inset-right: var(--ui-main-card-inset); --inset-bottom: var(--ui-main-card-inset); --inset-left: var(--ui-main-card-inset); }
+.pen-upgrade-layout {
+  display: grid;
+  grid-template: 12px auto 12px / 12px minmax(0, 1fr) 12px;
+}
+
+.pen-upgrade-layout > * {
+  grid-area: 2 / 2;
+}
+
+.pen-upgrade-content,
+.pen-upgrade-requirements {
+  display: grid;
+  gap: var(--ui-content-vertical-gap);
+  font-size: var(--ui-font-size-small-13);
+  font-weight: var(--fw-400);
+}
+
+.pen-upgrade-levels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pen-upgrade-requirements::before {
+  content: '';
+  block-size: 1px;
+  background: var(--ui-border);
+}
+
+.pen-upgrade-requirements h3 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.pen-upgrade-condition,
+.pen-upgrade-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pen-upgrade-condition {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.pen-upgrade-condition > :last-child {
+  flex: none;
+}
+
+.pen-upgrade-label img {
+  object-fit: contain;
+}
+
+.pen-upgrade-condition .is-met { color: var(--ui-primary); }
+.pen-upgrade-condition .is-unmet { color: var(--ui-warning); }
+.pen-upgrade-condition .is-unknown { color: var(--ui-muted); }
+
+.ranch-pen-detail-trigger:hover,
+.ranch-pen-detail-trigger:focus-visible {
+  outline: 1px solid var(--ui-area-badge-tint, var(--ui-primary));
+}
+
+.ranch-card-content { --inset-top: var(--ui-main-card-inset); --inset-right: var(--ui-main-card-inset); --inset-bottom: 0px; --inset-left: var(--ui-main-card-inset); }
 .farm-selection-row { margin-bottom: 12px; }
 .ranch-facility-selection { display: flex; flex-wrap: wrap; gap: 12px; }
 .ranch-facility-selection button { --inset-top: 12px; --inset-right: 12px; --inset-bottom: 12px; --inset-left: 12px; background: var(--ui-surface); }
 .ranch-facility-selection button:disabled, .ranch-selectable.is-unavailable { opacity: 0.55; }
 .ranch-animal-panel.farm-card { --inset-top: 0; --inset-right: 0; --inset-bottom: 0; --inset-left: 0; }
-.ranch-summary, .ranch-summary * { font-weight: 400; }
-.ranch-head { flex-direction: column; align-items: stretch; gap: 12px; }
+.ranch-summary, .ranch-summary * { font-weight: var(--fw-400); }
+.ranch-head {
+  --panel-titlebar-content-gap: 12px;
+  flex-direction: column;
+  align-items: stretch;
+}
 .ranch-actions {
   display: flex;
   align-items: center;
@@ -567,7 +707,7 @@ function target(animal: any) {
   background: color-mix(in srgb, var(--state-color) 12%, transparent);
   font-variant-numeric: tabular-nums;
 }
-.ranch-state b { color: inherit; font-weight: 400; }
+.ranch-state b { color: inherit; font-weight: var(--fw-400); }
 .ranch-state--harvest { --state-color: var(--ui-warning); }
 .ranch-state--produce { --state-color: var(--ui-primary); }
 .ranch-state--blocked { --state-color: #649cdb; }
@@ -597,29 +737,13 @@ function target(animal: any) {
 .ranch-summary__stock b {
   margin-left: 2px;
   color: var(--ui-primary);
-  font-weight: 400;
-}
-
-.ranch-pen + .ranch-pen {
-  margin-top: var(--ui-card-grid-gap);
-}
-
-/* 分组标题：与图鉴分组同一种色标 + 名称 + 计数。 */
-.ranch-pen__empty {
-  margin: 0;
-  padding: 14px;
-  border: 1px dashed var(--ui-border-strong);
-  border-radius: 12px;
-  color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-weight: var(--fw-400);
 }
 
 .ranch-grid {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(170px, max-content);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
   gap: var(--ui-card-grid-gap);
-  width: max-content;
 }
 
 .ranch-empty {
@@ -661,7 +785,7 @@ function target(animal: any) {
   margin: 0 0 10px;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-medium-14);
-  font-weight: 400;
+  font-weight: var(--fw-400);
 }
 
 .ranch-shelves__list {

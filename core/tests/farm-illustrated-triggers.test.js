@@ -115,6 +115,7 @@ test('farm task rewards skip already claimed daily tasks while growth can still 
     const task = (id, progress, task_type) => ({ id, progress, total_progress: 1, task_type, is_unlocked: true });
     let thirdProgress = 0;
     let growth = [];
+    let reads = 0;
     const codec = { create: value => value, encode: value => ({ finish: () => value }), decode: value => value };
     const taskService = load('services/task', {
         './daily-completion': {
@@ -125,10 +126,13 @@ test('farm task rewards skip already claimed daily tasks while growth can still 
         './farm-reward-history': { recordFarmReward: noop },
         '../models/store': { isAutomationOn: () => true },
         '../utils/network': { sendMsgAsync: async (_service, method, request) => {
-            if (method === 'TaskInfo') return { body: { task_info: {
-                daily_tasks: [task(1, 1, 2), task(2, 1, 2), task(3, thirdProgress, 2)],
-                growth_tasks: growth,
-            } } };
+            if (method === 'TaskInfo') {
+                reads++;
+                return { body: { task_info: {
+                    daily_tasks: [task(1, 1, 2), task(2, 1, 2), task(3, thirdProgress, 2)],
+                    growth_tasks: growth,
+                } } };
+            }
             assert.equal(method, 'ClaimTaskReward');
             claims.push(request.id);
             return { body: { items: [] } };
@@ -137,20 +141,29 @@ test('farm task rewards skip already claimed daily tasks while growth can still 
             TaskInfoRequest: codec, TaskInfoReply: codec,
             ClaimTaskRewardRequest: codec, ClaimTaskRewardReply: codec,
         } },
-        '../utils/reward-items': { describeRewardItems: value => value },
-        '../utils/utils': { toLong: value => value, toNum: Number, sleep: noop, log: noop, logWarn: (_tag, message) => assert.fail(message) },
+        '../utils/reward-items': { describeRewardItems: value => value ?? [], mergeRewardItems: (...lists) => lists.flat() },
+        '../utils/utils': { toLong: value => value, toNum: Number, sleep: noop, log: noop, getSystemDateKey: () => '2026-12-11', logWarn: (_tag, message) => assert.fail(message) },
     });
+    await taskService.checkAndClaimTasks(() => true, 'other');
+    assert.deepEqual(claims, []);
     await taskService.checkAndClaimTasks();
     assert.deepEqual(claims, [1, 2]);
+    assert.equal(taskService.getCachedDailyTaskState().claimedCount, 2);
+    assert.equal(taskService.getCachedDailyTaskState().doneToday, false);
     assert.equal(completed.has(''), false);
 
     thirdProgress = 1;
     await taskService.checkAndClaimTasks();
     assert.deepEqual(claims, [1, 2, 3]);
+    assert.equal(taskService.getCachedDailyTaskState().claimedCount, 3);
     assert.equal(completed.has(''), true);
 
     growth = [task(4, 1, 1)];
+    const readsAfterDailyCompletion = reads;
     await taskService.checkAndClaimTasks();
+    assert.equal(reads, readsAfterDailyCompletion);
+    assert.deepEqual(claims, [1, 2, 3]);
+    await taskService.checkAndClaimGrowthTasks(() => true);
     assert.deepEqual(claims, [1, 2, 3, 4]);
 });
 
@@ -172,9 +185,8 @@ test('farm patrol claims a completed growth task once and updates the task snaps
             ClaimTaskRewardRequest: codec, ClaimTaskRewardReply: codec,
         } },
         '../utils/reward-items': { describeRewardItems: value => value },
-        '../utils/utils': { toLong: value => value, toNum: Number, sleep: noop, log: noop, logWarn: (_tag, message) => assert.fail(message) },
+        '../utils/utils': { toLong: value => value, toNum: Number, sleep: noop, log: noop, getSystemDateKey: () => '2026-12-11', logWarn: (_tag, message) => assert.fail(message) },
     });
-    service.invalidateGrowthTaskSnapshot(true);
     await service.checkAndClaimGrowthTasks(() => true);
     await service.checkAndClaimGrowthTasks(() => true);
     assert.deepEqual(requests, [['TaskInfo', undefined], ['ClaimTaskReward', 100008]]);

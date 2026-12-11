@@ -11,7 +11,7 @@ export default defineConfig({
       display: '"Microsoft YaHei", "PingFang SC", ui-sans-serif, system-ui, sans-serif',
     },
   },
-  // 字重类走 style.css 的 --fw-* 令牌，深色主题统一减 40。
+  // 字重类沿用 style.css 的 --fw-* 令牌。
   rules: [
     [/^font-(light|normal|medium|semibold|bold|extrabold|black)$/, ([, name]) => ({
       'font-weight': `var(--fw-${FONT_WEIGHTS[name as keyof typeof FONT_WEIGHTS]})`,

@@ -372,7 +372,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <SettingsPanel fit-content class="settings-panel--solid resource-sync-panel" aria-label="资源同步">
+  <SettingsPanel class="settings-panel--solid resource-sync-panel" aria-label="资源同步" end-space>
     <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
       <span class="text-[var(--ui-muted)]">当前资源</span>
       <span v-if="status" class="inline-flex rounded-lg bg-[var(--ui-surface-soft)]"><span class="mx-2 my-1">{{ activeSourceLabel }}</span></span>
@@ -605,11 +605,6 @@ onBeforeUnmount(() => {
 .sync-workspace > :first-child,
 .resource-sync-panel :deep(.settings-panel__body) > p:first-child {
   margin-block-start: var(--ui-settings-space);
-}
-
-.sync-workspace > :last-child,
-.resource-sync-panel :deep(.settings-panel__body) > p:last-child {
-  margin-block-end: var(--ui-settings-space);
 }
 
 .sync-workspace {

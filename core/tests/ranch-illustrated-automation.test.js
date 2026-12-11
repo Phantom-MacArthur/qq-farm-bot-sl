@@ -6,19 +6,21 @@ const { createRequire } = require('node:module');
 const HOUR_MS = 60 * 60_000;
 
 function harness() {
-    const clock = { now: 1_000_000 };
+    const clock = { now: 1_000_000, sceneEntries: 0 };
     const auto = { ranch_illustrated: true, ranch_check_minutes: 30 };
     const quotes = [];
     const ownQuotes = [];
     const writes = [];
     const errors = [];
     const checks = new Map();
+    const growthChecks = [];
+    const dailyChecks = [];
     const raw = { cells: { facilities: [] }, bag: {} };
     const filename = require.resolve('../dist/services/ranch/automation');
     const realRequire = createRequire(filename);
     const modules = {
         '../../models/store': { getAutomation: () => auto },
-        './transport': { isUnlocked: () => true, inScene: fn => fn({}) },
+        './transport': { isUnlocked: () => true, inScene: fn => { clock.sceneEntries++; return fn({}); } },
         './state': { loadRaw: async () => raw, snapshot: () => ({ facilities: [], serverTime: clock.now }), inventory: () => [] },
         './actions': {
             prepareAction: async (action, input) => {
@@ -40,7 +42,13 @@ function harness() {
             },
         },
         './context': { getAmbientSendContext: () => null, runWithSendContext: (_context, fn) => fn() },
-        './daily': {},
+        './daily': {
+            areDailyTasksDone: () => !!clock.dailyTasksDone,
+            claimTasks: async canClaim => dailyChecks.push(canClaim()),
+            checkGrowthTasks: async canClaim => {
+                growthChecks.push(canClaim());
+            },
+        },
         '../daily-completion': {
             REWARD_CHECK_INTERVAL_MS: HOUR_MS,
             getLastRewardCheckAt: key => checks.get(key) || 0,
@@ -55,8 +63,56 @@ function harness() {
         Date: class extends Date { static now() { return clock.now; } },
         require: key => Object.hasOwn(modules, key) ? modules[key] : realRequire(key),
     }, { filename });
-    return { clock, auto, quotes, ownQuotes, writes, errors, routine: module.exports };
+    return { clock, auto, quotes, ownQuotes, writes, errors, growthChecks, dailyChecks, routine: module.exports };
 }
+
+test('growth tasks run once per normal patrol without scheduling ranch visits', async () => {
+    const h = harness();
+    h.auto.ranch_illustrated = false;
+    assert.equal(h.routine.getRoutineState().nextCheckAt, Infinity);
+    await h.routine.run();
+    assert.equal(h.clock.sceneEntries, 0);
+
+    h.auto.ranch_illustrated = true;
+    await h.routine.run();
+    assert.equal(h.clock.sceneEntries, 1);
+    assert.deepEqual(h.growthChecks, []);
+
+    h.auto.ranch_clean = true;
+    await h.routine.run();
+    assert.equal(h.clock.sceneEntries, 2);
+    assert.deepEqual(h.growthChecks, [false]);
+    h.clock.now += 60_000;
+    assert.ok(h.routine.getRoutineState().nextCheckAt > h.clock.now);
+    await h.routine.run();
+    assert.equal(h.clock.sceneEntries, 2);
+    h.clock.now = h.routine.getRoutineState().nextCheckAt;
+    await h.routine.run();
+    assert.equal(h.clock.sceneEntries, 3);
+    assert.deepEqual(h.growthChecks, [false, false]);
+});
+
+test('daily tasks only run on normal ranch patrols and skip after all rewards are claimed', async () => {
+    const h = harness();
+    h.auto.ranch_task = true;
+    h.auto.ranch_illustrated = false;
+    assert.equal(h.routine.getRoutineState().nextCheckAt, Infinity);
+    await h.routine.run();
+    assert.equal(h.clock.sceneEntries, 0);
+
+    h.auto.ranch_illustrated = true;
+    await h.routine.run();
+    assert.equal(h.clock.sceneEntries, 1);
+    assert.deepEqual(h.dailyChecks, []);
+
+    h.auto.ranch_clean = true;
+    await h.routine.run();
+    assert.deepEqual(h.dailyChecks, [true]);
+    h.clock.dailyTasksDone = true;
+    h.clock.now = h.routine.getRoutineState().nextCheckAt;
+    await h.routine.run();
+    assert.deepEqual(h.dailyChecks, [true]);
+});
 
 test('checks both ranch books on startup and hourly even after a claim', async () => {
     const h = harness();

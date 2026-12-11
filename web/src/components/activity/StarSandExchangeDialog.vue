@@ -303,7 +303,7 @@ onBeforeUnmount(() => unlockPage(false))
   border-radius: 50%;
   color: white;
   background: #326ca7;
-  font: 700 27px/30px Arial;
+  font: var(--fw-400) 27px/30px Arial;
   cursor: pointer;
 }
 .close-button:disabled {

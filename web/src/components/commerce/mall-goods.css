@@ -29,7 +29,7 @@
   text-overflow: ellipsis;
   text-align: center;
   font-size: 14px;
-  font-weight: 400;
+  font-weight: var(--fw-400);
 }
 .goods-card__rewards {
   display: flex;
@@ -65,7 +65,7 @@
   color: #634329;
   font-size: 8px;
   line-height: 10px;
-  font-weight: 400;
+  font-weight: var(--fw-400);
 }
 .goods-card__meta { margin-inline: 12px; min-height: 18px; text-align: center; font-size: 12px; }
 .goods-card__purchase {

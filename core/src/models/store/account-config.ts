@@ -133,6 +133,7 @@ function getConfigSnapshot(accountId?: unknown): AccountConfig & { ui: typeof gl
 }
 
 interface ApplyConfigSnapshotOptions {
+    ownGid?: unknown;
     persist?: boolean;
     accountId?: unknown;
 }
@@ -152,6 +153,10 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
             if ((next.automation as any)[k] === undefined) continue;
             (next.automation as any)[k] = normalizeAutomationValue(k, v, (next.automation as any)[k]);
         }
+    }
+    const ownGid = String(options.ownGid ?? '').trim();
+    if (ownGid) {
+        next.automation.close_friend_auto_gids = next.automation.close_friend_auto_gids.filter(gid => gid !== ownGid);
     }
 
     if (cfg.plantingStrategy && ALLOWED_PLANTING_STRATEGIES.includes(cfg.plantingStrategy)) {

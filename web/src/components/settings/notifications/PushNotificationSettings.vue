@@ -102,7 +102,7 @@ function applyDefault() {
 </script>
 
 <template>
-  <SettingsPanel class="settings-panel--solid">
+  <SettingsPanel class="settings-panel--solid" end-space>
     <BaseButton class="settings-panel__action" variant="secondary" :loading="pending === 'set-default'" :disabled="controlsDisabled || loadingDefault" @click="saveDefault">
       <span class="i-carbon-bookmark" />
       <span>设为默认设置</span>
@@ -123,16 +123,16 @@ function applyDefault() {
       <div v-if="draft" class="space-y-3">
         <OfflineReminderCard class="mx-3 mt-3" v-model:config="draft" :disabled="!!pending" />
         <NotificationFields
-          class="mx-3 mb-3"
+          class="mx-3"
           v-model:types="draft.notificationTypes"
           v-model:messages="messages"
           v-model:farm-activity-events="draft.farmActivityEvents"
           :disabled="!!pending"
         />
       </div>
-      <p v-else-if="!currentAccountId" class="m-3 text-sm text-gray-500" role="status">请先选择账号</p>
-      <p v-else-if="loading" class="m-3 text-sm text-gray-500" role="status">读取中…</p>
-      <BaseButton v-else class="m-3" variant="secondary" size="sm" @click="settingStore.fetchSettings(currentAccountId)">重新读取</BaseButton>
+      <p v-else-if="!currentAccountId" class="mx-3 mt-3 text-sm text-gray-500" role="status">请先选择账号</p>
+      <p v-else-if="loading" class="mx-3 mt-3 text-sm text-gray-500" role="status">读取中…</p>
+      <BaseButton v-else class="mx-3 mt-3" variant="secondary" size="sm" @click="settingStore.fetchSettings(currentAccountId)">重新读取</BaseButton>
     </template>
   </SettingsPanel>
 

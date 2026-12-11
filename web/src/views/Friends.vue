@@ -8,6 +8,7 @@ import { NModal } from 'naive-ui/es/modal'
 import { NPagination } from 'naive-ui/es/pagination'
 import { NSpin } from 'naive-ui/es/spin'
 import { NTab } from 'naive-ui/es/tabs'
+import { NTooltip } from 'naive-ui/es/tooltip'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
@@ -613,35 +614,35 @@ function toggleFriend(friendId: string) {
   }
 }
 
-async function handleOp(friendId: string, type: string, e: Event) {
+const runningFriendOps = new Set<string>()
+
+async function handleOp(friendId: string, type: 'steal' | 'farming' | 'bad', e: Event) {
   e.stopPropagation()
-  if (!currentAccountId.value)
+  const accountId = currentAccountId.value
+  if (!accountId)
     return
 
-  const opNames: Record<string, string> = {
+  const key = JSON.stringify([accountId, friendId, type])
+  if (runningFriendOps.has(key))
+    return
+  const opNames = {
     steal: '偷取',
     farming: '一键务农',
     bad: '捣乱',
   }
 
-  if (type === 'bad') {
-    confirmAction('确定对好友执行捣乱操作吗?', async () => {
+  runningFriendOps.add(key)
+  try {
+    if (type === 'bad')
       toast.info('已在捣乱中，间隔较长，请稍后返回好友土地查看')
-      friendStore.operate(currentAccountId.value!, friendId, type)
-      return { ok: true }
-    })
+    const result = await friendStore.operate(accountId, friendId, type)
+    if (!result?.ok)
+      toast.error(result?.message || `${opNames[type]}失败`)
+    else if (type !== 'bad')
+      toast.success(result.message || `${opNames[type]}完成`)
   }
-  else {
-    confirmAction(`确定对好友执行${opNames[type] || type}操作吗?`, async () => {
-      const result = await friendStore.operate(currentAccountId.value!, friendId, type)
-      if (result?.ok) {
-        toast.success(result.message || `${opNames[type] || type}完成`)
-      }
-      else {
-        toast.error(result?.message || `${opNames[type] || type}失败`)
-      }
-      return result
-    })
+  finally {
+    runningFriendOps.delete(key)
   }
 }
 
@@ -1029,7 +1030,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 </script>
 
 <template>
-  <div class="page-stack">
+  <div class="page-stack friends-page">
     <PageTabs :value="activeTab" @update:value="setActiveTab">
       <NTab v-for="tab in TABS" :key="tab.key" :name="tab.key">
         <span class="inline-flex items-center gap-2">
@@ -1048,7 +1049,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
         <span class="friends-head__summary text-sm text-gray-500">
           <template v-if="activeTab === 'friends'">共 {{ filteredFriends.length }}<template v-if="filteredFriends.length !== friends.length">/{{ friends.length }}</template> 名好友</template>
           <template v-else-if="activeTab === 'blacklist'">共 {{ blacklist.length }} 人</template>
-          <template v-else>共 {{ filteredInteractRecords.length }}<template v-if="filteredInteractRecords.length !== interactRecords.length">/{{ interactRecords.length }}</template> 条记录</template>
+          <template v-else>共 {{ visibleInteractRecords.length }} 条记录</template>
         </span>
         <div v-if="activeTab === 'friends'" class="page-toolbar__actions friends-toolbar">
           <BaseInput
@@ -1088,7 +1089,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
         </div>
       </span></header>
 
-      <div class="panel-scroll-body panel-scroll-body--bleed">
+      <div class="panel-scroll-body panel-scroll-body--bleed friend-list-body panel-end-space">
       <EmptyState v-if="!currentAccountId && !isRecordTab" class="friends-empty" title="请先选择账号" description="添加并选择账号后查看好友" icon="i-carbon-user-avatar" />
 
       <OfflineState v-else-if="isOffline || !currentAccountId" :disable-reload="isRecordTab" />
@@ -1181,21 +1182,33 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                   class="friend-row"
                   @click="onFriendRowClick($event, friend.gid)"
                 >
-                  <div class="friend-avatar">
-                    <img
-                      v-if="canShowFriendAvatar(friend)"
-                      :src="getFriendAvatar(friend)"
-                      alt=""
-                      loading="lazy"
-                      @error="handleFriendAvatarError(friend)"
-                    >
-                    <span v-else class="i-carbon-user" />
-                  </div>
+                  <NTooltip :disabled="!friendCareer[friend.gid]">
+                    <template #trigger>
+                      <div class="friend-avatar">
+                        <img
+                          v-if="canShowFriendAvatar(friend)"
+                          :src="getFriendAvatar(friend)"
+                          alt=""
+                          loading="lazy"
+                          @error="handleFriendAvatarError(friend)"
+                        >
+                        <span v-else class="i-carbon-user" />
+                      </div>
+                    </template>
+                    <CareerHarvestSteal :career="friendCareer[friend.gid]" variant="totals" />
+                  </NTooltip>
 
                   <div class="friend-main">
                     <div class="friend-name-row">
                       <span class="friend-name" :title="friend.name">{{ friend.name }}</span>
-                      <CareerHarvestSteal v-if="friendCareer[friend.gid]" :career="friendCareer[friend.gid]" />
+                      <NTooltip v-if="friendCareer[friend.gid]">
+                        <template #trigger>
+                          <span class="friend-career-ratio">
+                            <CareerHarvestSteal :career="friendCareer[friend.gid]" variant="ratio" />
+                          </span>
+                        </template>
+                        <CareerHarvestSteal :career="friendCareer[friend.gid]" variant="totals" />
+                      </NTooltip>
                       <span v-if="blacklistGidSet.has(Number(friend.gid))" class="f-tag f-tag--blocked">已屏蔽</span>
                     </div>
                     <div class="friend-tags">
@@ -1454,9 +1467,6 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
             </span></li>
           </ul>
 
-          <div v-if="filteredInteractRecords.length > visibleInteractRecords.length" class="text-center text-xs text-gray-400">
-            仅展示最近 {{ visibleInteractRecords.length }} 条
-          </div>
         </div>
       </template>
       </div>
@@ -1561,7 +1571,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   --panel-pad: var(--ui-main-card-inset);
   display: flex;
   flex-direction: column;
-  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: var(--panel-pad); --inset-left: var(--ui-main-card-inset);
+  --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: 0px; --inset-left: var(--ui-main-card-inset);
   overflow: clip;
 }
 
@@ -1580,14 +1590,6 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   margin-block-start: var(--panel-pad);
 }
 
-.friends-card:has(.blacklist-empty) {
-  --inset-bottom: 0;
-}
-
-.friends-card:has(.blacklist-list) {
-  --inset-bottom: 12px;
-}
-
 .blacklist-tab:has(> .blacklist-empty) {
   margin-block-start: 0;
 }
@@ -1596,7 +1598,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-block: 12px;
+  padding-block-start: 12px;
 }
 
 /* 三个页签只切换栏内内容，底色、圆角、留白和分隔线沿用全局标题栏模板。 */
@@ -1614,13 +1616,8 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   white-space: nowrap;
 }
 
-.friends-card:has(.friends-tab) {
-  --inset-bottom: 0px;
-}
-
 .friends-tab {
   display: flow-root;
-  margin-block-end: 12px;
 }
 
 .friend-list {
@@ -1682,6 +1679,10 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.friend-career-ratio {
+  flex: none;
 }
 
 .friend-tags {

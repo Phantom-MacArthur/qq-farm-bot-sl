@@ -100,22 +100,6 @@ export interface AutomationConfig {
   solar_calendar_claim_events?: boolean
   solar_calendar_claim_seasons?: boolean
   solar_calendar_answer_quiz?: boolean
-  yishu_claim_seed?: boolean
-  yishu_share?: boolean
-  yishu_auto_sell?: boolean
-  yishu_plant?: boolean
-  yishu_plant_maturity_limit?: boolean
-  yishu_harvest?: boolean
-  yishu_use_unshared_price?: boolean
-  yishu_sell_mode?: string
-  yishu_claim_commission?: boolean
-  yishu_sell_fallback_own?: boolean
-  yishu_scan_friend_limit?: number
-  yishu_scan_interval_minutes?: number
-  yishu_sell_min_count?: number
-  yishu_sell_min_price?: number
-  /** 到点之后才开始卖薯（"HH:MM"，空串 = 不限）。 */
-  yishu_sell_after_time?: string
   close_friend_auto_enabled?: boolean
   close_friend_auto_interval_minutes?: number
   close_friend_auto_gids?: string[]

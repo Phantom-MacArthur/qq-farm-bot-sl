@@ -5,6 +5,7 @@ import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import SaleDialog from '@/components/commerce/SaleDialog.vue'
 import BagItemCard from '@/components/ui/BagItemCard.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
@@ -130,6 +131,47 @@ const confirmModal = ref({
   selectedItems: [] as any[],
 })
 
+const isSaleConfirmation = computed(() => confirmModal.value.action === 'sell' || confirmModal.value.action === 'batchSell')
+const saleLines = computed(() => {
+  const { action, item, selectedItems } = confirmModal.value
+  if (action === 'sell' && item) {
+    const count = originalItems.value.filter(entry => itemKey(entry) === itemKey(item))
+      .reduce((sum, entry) => sum + (Number(entry.count) || 0), 0)
+    return [{ item, count }]
+  }
+  if (action !== 'batchSell')
+    return []
+
+  const lines = new Map<string, { item: any, count: number }>()
+  const catalog = new Map(items.value.map(item => [itemKey(item), item]))
+  for (const entry of selectedItems) {
+    const key = itemKey(entry)
+    const line = lines.get(key) ?? { item: catalog.get(key) ?? entry, count: 0 }
+    line.count += Number(entry.count) || 0
+    lines.set(key, line)
+  }
+  return [...lines.values()]
+})
+const saleItems = computed(() => saleLines.value.filter(line => line.count > 0).map(({ item, count }) => ({
+  id: itemKey(item),
+  name: item.name || `物品${item.id}`,
+  image: item.image,
+  count,
+})))
+const saleProceeds = computed(() => {
+  const totals = new Map<number, { id: number, name: string, image?: string, count: number }>()
+  for (const { item, count } of saleLines.value) {
+    const value = Number(item.price) * count
+    if (!Number.isFinite(value) || value <= 0)
+      continue
+    const id = Number(item.priceId) || 1001
+    const total = totals.get(id) ?? { ...saleCurrency(item), count: 0 }
+    total.count += value
+    totals.set(id, total)
+  }
+  return [...totals.values()]
+})
+
 const viewModal = ref({
   show: false,
   item: null as any,
@@ -188,8 +230,6 @@ const batchActionLabel = computed(() => {
 })
 
 const confirmButtonText = computed(() => {
-  if (confirmModal.value.action === 'sell' || confirmModal.value.action === 'batchSell')
-    return '确认出售'
   if (confirmModal.value.action === 'batchLock')
     return '确认锁定'
   if (confirmModal.value.action === 'batchUnlock')
@@ -212,13 +252,14 @@ function mutantTypeLabel(item: any) {
   return ids.join(' + ')
 }
 
-function getPriceClass(item: any) {
-  const priceId = Number(item?.priceId || 0)
-  if (priceId === 1005)
-    return 'text-amber-400 dark:text-amber-300'
-  if (priceId === 1002)
-    return 'text-sky-400 dark:text-sky-300'
-  return 'text-gray-400'
+function saleCurrency(item: { priceId?: number, priceUnit?: string }) {
+  const id = Number(item.priceId) || 1001
+  switch (id) {
+    case 1001: return { id, name: '金币', image: '/game-config/resource-icons/gold.png' }
+    case 1002: return { id, name: '点券', image: '/game-config/resource-icons/coupon.png' }
+    case 1005: return { id, name: '金豆豆', image: '/game-config/resource-icons/gold-bean.png' }
+    default: return { id, name: item.priceUnit || '货币' }
+  }
 }
 
 function canSell(item: any) {
@@ -329,19 +370,10 @@ function handleSellClick(item: any) {
     toggleBatchSelection(item)
     return
   }
-  const totalPrice = (Number(item.count) || 0) * (Number(item.price) || 0)
-  const priceUnit = item.priceUnit || '金'
-  const messages = [
-    `确定要出售全部${item.name || `物品${item.id}`}吗?`,
-    `数量：${item.count || 0}`,
-  ]
-  if (totalPrice > 0) {
-    messages.push(`售出总金币：${totalPrice}${priceUnit}`)
-  }
   confirmModal.value = {
     show: true,
-    title: '确认出售',
-    message: messages.join('\n'),
+    title: `出售全部“${item.name || `物品${item.id}`}”`,
+    message: '',
     type: 'danger',
     loading: false,
     action: 'sell',
@@ -605,37 +637,10 @@ function handleBatchSellClick() {
   const itemsToSell = originalItems.value
     .filter((it: any) => selectedList.includes(itemKey(it)))
 
-  let totalGold = 0
-  let totalGoldBean = 0
-  for (const it of itemsToSell) {
-    const item = filteredItems.value.find((f: any) => itemKey(f) === itemKey(it))
-    if (item) {
-      const price = Number(item.price) || 0
-      const count = Number(it.count) || 0
-      const priceId = Number(item.priceId) || 0
-      if (priceId === 1005) {
-        totalGoldBean += price * count
-      }
-      else {
-        totalGold += price * count
-      }
-    }
-  }
-
-  const messages = [
-    `确定要批量出售选中的 ${selectedList.length} 种物品吗?`,
-  ]
-  if (totalGold > 0) {
-    messages.push(`金币：${totalGold}`)
-  }
-  if (totalGoldBean > 0) {
-    messages.push(`金豆豆：${totalGoldBean}`)
-  }
-
   confirmModal.value = {
     show: true,
     title: '批量出售',
-    message: messages.join('\n'),
+    message: '',
     type: 'danger',
     loading: false,
     action: 'batchSell',
@@ -844,7 +849,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
         </div>
       </span></div>
 
-      <div class="panel-scroll-body">
+      <div class="bag-body panel-scroll-body panel-scroll-body--bleed panel-end-space">
         <EmptyState v-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
         <OfflineState v-else-if="isOffline" />
         <OfflineState
@@ -905,11 +910,12 @@ useIntervalFn(() => active && void loadBag(), 60000)
 
         <div :key="selectedCategory" role="region" aria-label="背包物品列表" tabindex="0">
           <EmptyState v-if="!filteredItems.length" bare :title="searchKeyword.trim() ? '没有匹配的物品' : '这个分类暂无物品'" icon="i-carbon-box" />
-          <div v-else class="bag-item-grid" :class="{ 'is-selecting': batchMode }">
+          <div v-else class="bag-item-grid">
             <BagItemCard
               v-for="item in filteredItems"
               :key="itemKey(item)"
               v-bind="CATEGORY_APPEARANCE[getItemCategory(item)]"
+              :prices="item.price > 0 ? [{ ...saleCurrency(item), count: Number(item.price).toLocaleString('zh-CN') }] : undefined"
               :name="item.name || `物品${item.id}`"
               :image="item.image"
               :image-failed="imageErrors[itemKey(item)]"
@@ -927,7 +933,6 @@ useIntervalFn(() => active && void loadBag(), 60000)
               @image-error="imageErrors[itemKey(item)] = true"
             >
               <template #meta>
-                <span v-if="item.price > 0" :class="getPriceClass(item)" title="单价">{{ item.price }}{{ item.priceUnit || '金' }}</span>
                 <span v-if="getSellStatusText(item)" :class="{ 'is-locked': item.locked }" :title="item.sellCondition || ''">
                   {{ getSellStatusText(item) }}
                 </span>
@@ -939,8 +944,17 @@ useIntervalFn(() => active && void loadBag(), 60000)
       </div>
     </span></div>
 
+    <SaleDialog
+      :open="confirmModal.show && isSaleConfirmation"
+      :title="confirmModal.title"
+      :items="saleItems"
+      :proceeds="saleProceeds"
+      :pending="confirmModal.loading"
+      @confirm="handleConfirm"
+      @close="handleCancel"
+    />
     <ConfirmModal
-      :show="confirmModal.show"
+      :show="confirmModal.show && !isSaleConfirmation"
       :title="confirmModal.title"
       :message="confirmModal.message"
       :type="confirmModal.type"
@@ -1012,11 +1026,19 @@ useIntervalFn(() => active && void loadBag(), 60000)
 
 .bag-panel-card {
   --bag-panel-pad: 12px;
-  --inset-top: var(--bag-panel-pad); --inset-right: var(--bag-panel-pad); --inset-bottom: var(--bag-panel-pad); --inset-left: var(--bag-panel-pad);
+  --inset-top: var(--bag-panel-pad); --inset-right: var(--bag-panel-pad); --inset-bottom: 0px; --inset-left: var(--bag-panel-pad);
 }
 
-.bag-item-grid.is-selecting {
-  padding-bottom: 8px;
+.bag-body {
+  display: grid;
+  grid-template-columns: var(--bag-panel-pad) minmax(0, 1fr) var(--bag-panel-pad);
+  align-content: start;
+}
+
+.bag-body > *,
+.bag-body::before,
+.bag-body::after {
+  grid-column: 2;
 }
 
 .farm-selection-setup {
@@ -1138,13 +1160,10 @@ useIntervalFn(() => active && void loadBag(), 60000)
   flex-wrap: nowrap;
 }
 
-/* 标题栏下方留白：原先由分类按钮行撑开，现在由紧邻的内容块自己补上。 */
-.bag-toolbar + * {
-  margin-top: 12px;
-}
-
-.bag-toolbar + .panel-scroll-body:has(> .offline-state) {
-  margin-top: 0;
+.bag-toolbar + .panel-scroll-body:not(:has(> .offline-state))::before {
+  content: '';
+  display: block;
+  block-size: 12px;
 }
 
 .bag-toolbar__actions {

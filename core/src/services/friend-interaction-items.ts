@@ -41,11 +41,11 @@ function isFarmPlacementItemMetadata(info: any): boolean {
     return /放置|放出/.test(text);
 }
 
-/** 自己农场也能放的农场级道具：描述里明确写了「自己农场」。 */
+/** 自己农场也能放的农场级道具：兼容物品表的两种自家农场表述。 */
 function isSelfFarmPlacementItemMetadata(info: any): boolean {
     if (!isFarmPlacementItemMetadata(info)) return false;
     const text = `${String(info.desc || '')} ${String(info.effectDesc || '')}`;
-    return /自己农场|我的农场/.test(text);
+    return /自己(?:或好友)?农场|我的农场/.test(text);
 }
 
 /**

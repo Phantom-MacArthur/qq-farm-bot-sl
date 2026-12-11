@@ -23,7 +23,7 @@ const currentTab = computed<BookTab>({
 </script>
 
 <template>
-  <div class="page-stack illustrated-page">
+  <div class="page-stack illustrated-page fixed-content-page">
     <PageTabs v-model:value="currentTab">
       <NTab name="seeds">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-sprout" />种子详情</span>
@@ -53,24 +53,6 @@ const currentTab = computed<BookTab>({
 </template>
 
 <style>
-.page-scroll:has(.illustrated-page) {
-  overflow: hidden;
-  padding-bottom: 12px;
-}
-
-.page-scroll > .page-view:has(.illustrated-page) {
-  flex: 1 1 0;
-  overflow: hidden;
-}
-
-.illustrated-page {
-  display: flex;
-  flex: 1 1 0;
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-}
-
 .illustrated-page > :is(.book-page, .catalog-panel),
 .illustrated-page .book-card,
 .illustrated-page .catalog-panel > .margin-content {
@@ -79,18 +61,25 @@ const currentTab = computed<BookTab>({
   overflow: hidden;
 }
 
+.illustrated-page > :is(.mutation-page, .collections-page),
+.illustrated-page > .seed-catalog,
+.illustrated-page :is(.mutation-page, .collections-page) > .book-card {
+  flex: 0 1 auto;
+}
+
 .illustrated-page .book-toolbar {
   position: relative;
   top: auto;
   flex: none;
 }
 
-.illustrated-page > .book-page {
-  padding-bottom: 0;
-}
-
 .illustrated-page .catalog-table-scroll {
   flex: 1 1 0;
   min-height: 0;
+}
+
+.illustrated-page .seed-catalog > .margin-content,
+.illustrated-page .seed-catalog .catalog-table-scroll {
+  flex-basis: auto;
 }
 </style>

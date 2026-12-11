@@ -6,6 +6,7 @@ const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
 const { setLogHook } = require('../dist/utils/utils');
+const { resetThrottle } = require('../dist/utils/log-throttle');
 
 const {
     MINI_PROGRAM_APP_IDS,
@@ -131,6 +132,8 @@ test('WeChat loads its audited WASM and reports unsupported host calls without u
 });
 
 test('missing WeChat environment diagnostics are reported once at info level', () => {
+    const throttleKey = 'tsdk_host:wx:integrity-functions:0';
+    resetThrottle(throttleKey);
     const runtime = new TsdkRuntime({ platform: 'wx' });
     const levels = [];
     setLogHook((_tag, _message, warning, meta) => {
@@ -143,6 +146,7 @@ test('missing WeChat environment diagnostics are reported once at info level', (
         assert.deepEqual(levels, [false]);
     } finally {
         setLogHook(null);
+        resetThrottle(throttleKey);
         runtime.destroy();
     }
 });

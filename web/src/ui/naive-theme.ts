@@ -2,9 +2,6 @@ import type { GlobalThemeOverrides } from 'naive-ui'
 
 /** 深色模式下的通用色，与 style.css 中 .dark 的 --ui-* 变量保持一致。 */
 const DARK_COMMON = {
-  // 深色下字重统一减 40，避免浅色字在深底上发胖。
-  fontWeight: '360',
-  fontWeightStrong: '560',
   primaryColor: '#3f9c6b',
   primaryColorHover: '#4aab78',
   primaryColorPressed: '#358a5d',
@@ -50,7 +47,6 @@ export function createNaiveThemeOverrides(dark = false): GlobalThemeOverrides {
     // Naive 深色主题的实心按钮默认用深色字；填充色已调深，统一用白字，与浅色模式一致。
     Button: {
       ...light.Button,
-      fontWeight: '560',
       colorWarning: '#b9813a',
       colorHoverWarning: '#c58d45',
       colorPressedWarning: '#a67331',
@@ -125,8 +121,8 @@ function createLightOverrides(): GlobalThemeOverrides {
       heightLarge: '30px',
       fontFamily: '"PingFang SC", "Microsoft YaHei", Inter, ui-sans-serif, system-ui, sans-serif',
       fontFamilyMono: '"Cascadia Mono", "SFMono-Regular", Consolas, monospace',
-      fontWeight: '400',
-      fontWeightStrong: '600',
+      fontWeight: 'var(--fw-400)',
+      fontWeightStrong: 'var(--fw-400)',
       boxShadow1: '0 2px 10px rgba(55, 75, 61, 0.06)',
       boxShadow2: '0 12px 32px rgba(55, 75, 61, 0.1)',
       boxShadow3: '0 24px 64px rgba(55, 75, 61, 0.14)',
@@ -141,7 +137,7 @@ function createLightOverrides(): GlobalThemeOverrides {
       fontSizeSmall: 'var(--ui-font-size-small-13)',
       fontSizeMedium: 'var(--ui-font-size-medium-14)',
       fontSizeLarge: 'var(--ui-font-size-large-15)',
-      fontWeight: '600',
+      fontWeight: 'var(--fw-400)',
     },
     Input: {
       heightSmall: 'var(--ui-content-item-control-height-30)',
@@ -158,13 +154,13 @@ function createLightOverrides(): GlobalThemeOverrides {
     },
     Card: {
       borderRadius: '8px',
-      titleFontWeight: '600',
+      titleFontWeight: 'var(--fw-400)',
       boxShadow: '0 10px 30px rgba(55, 75, 61, 0.08)',
     },
     Tabs: {
       tabColorSegment: 'rgba(232, 241, 233, 0.88)',
       tabBorderRadius: '10px',
-      tabFontWeightActive: '600',
+      tabFontWeightActive: 'var(--fw-400)',
     },
     DataTable: {
       borderColor: 'rgba(58, 86, 68, 0.1)',

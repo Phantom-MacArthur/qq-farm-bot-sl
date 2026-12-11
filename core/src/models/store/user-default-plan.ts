@@ -91,13 +91,13 @@ function resetDefaultPlan(): { exists: boolean } & UserDefaultPlan {
  * 将默认方案应用到指定账号：按字段合并到账号现有配置（保留好友列表等账号特有数据），
  * 落盘后返回该账号合并后的完整配置快照，供前端刷新与 worker 同步。
  */
-function applyDefaultPlan(accountId: unknown): any {
+function applyDefaultPlan(accountId: unknown, ownGid?: unknown): any {
     const plan = getDefaultPlan();
     if (!plan.exists) {
         throw new Error('尚未保存默认方案');
     }
     const accountConfig = require('./account-config');
-    return accountConfig.applyConfigSnapshot(plan.config, { accountId });
+    return accountConfig.applyConfigSnapshot(plan.config, { accountId, ownGid });
 }
 
 module.exports = {

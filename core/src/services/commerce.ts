@@ -218,13 +218,14 @@ async function purchaseMallProduct(goodsIdInput: unknown, countInput: unknown, s
         }
 
         const reply = await mallService.purchaseMallGoods(goodsId, count);
+        const rewards = (Array.isArray(reply?.reward_items) ? reply.reward_items : []).map((item: any) => itemDto(item));
         let catalog = null;
         try { catalog = await getMallCatalog(slotType, 0); } catch {}
         return {
             purchase: {
                 goodsId: Math.max(0, toNum(reply?.goods_id)),
                 count,
-                rewards: (Array.isArray(reply?.reward_items) ? reply.reward_items : []).map((item: any) => itemDto(item)),
+                rewards,
                 limit: limitDto(reply?.purchase_limit),
             },
             catalog,

@@ -393,8 +393,6 @@ watch([currentAccountId, isConnected], () => {
         :open="!isOffline && !!seedPurchaseGoods"
         :goods="seedPurchaseGoods"
         :pending="purchasingSeedId !== null"
-        quantity-label="购买批次"
-        confirm-label="确认购买"
         show-currency-name
         @close="selectedSeedItem = null"
         @confirm="purchaseSeed"
@@ -452,10 +450,6 @@ watch([currentAccountId, isConnected], () => {
   min-width: 0;
   flex-direction: column;
   gap: 12px;
-}
-
-.book-page:not(:has(> .offline-state)) {
-  padding-bottom: 12px;
 }
 
 .book-loading {

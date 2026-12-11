@@ -350,7 +350,6 @@ async function loadLogs(force = false) {
   }
 }
 function onLogFilterChange() { loadLogs(true) }
-function onLogSearchTrigger() { loadLogs(true) }
 
 watch(currentAccountId, async () => {
   filter.event = ''
@@ -433,15 +432,10 @@ function formatLogTime(timeStr: string) {
         <BaseSelect v-model="filter.submodule" fit-width :options="submoduleOptions" @change="onLogFilterChange" />
         <BaseSelect v-model="filter.event" fit-width :options="eventOptions" aria-label="筛选事件" />
         <BaseSelect v-model="filter.level" fit-width :options="levels" @change="onLogFilterChange" />
-        <BaseInput v-model="filter.keyword" type="search" placeholder="关键词" clearable @keyup.enter="onLogSearchTrigger" @clear="onLogSearchTrigger" />
-        <div class="run-log-filters__buttons">
-          <BaseButton variant="primary" class="run-log-filters__icon" title="搜索日志" aria-label="搜索日志" @click="onLogSearchTrigger">
-            <span class="i-carbon-search" />
-          </BaseButton>
-          <BaseButton variant="secondary" class="run-log-filters__icon" title="清空日志" aria-label="清空日志" :loading="clearingLogs" @click="clearLogs">
-            <template #icon><span class="i-carbon-trash-can" /></template>
-          </BaseButton>
-        </div>
+        <BaseInput v-model="filter.keyword" type="search" placeholder="关键词" clearable />
+        <BaseButton variant="secondary" class="run-log-filters__icon" title="清空日志" aria-label="清空日志" :loading="clearingLogs" @click="clearLogs">
+          <template #icon><span class="i-carbon-trash-can" /></template>
+        </BaseButton>
       </div>
     </span></div>
 
@@ -454,8 +448,8 @@ function formatLogTime(timeStr: string) {
     </div>
 
     <div class="run-log-list" :class="listClass">
-      <div ref="logContainer" class="run-log-scroll panel-scroll-body" @scroll="onLogScroll">
-        <div v-if="!allLogs.length" class="py-8 text-center text-gray-400">暂无日志</div>
+      <div ref="logContainer" class="run-log-scroll panel-scroll-body panel-end-space" @scroll="onLogScroll">
+        <div v-if="!allLogs.length" class="pt-8 text-center text-gray-400">暂无日志</div>
         <template v-for="(group, index) in logGroups" :key="group.uid">
           <div v-if="showDateDivider(index)" class="run-log-date">{{ dateLabel(group.dateKey) }}</div>
           <div class="log-row">
@@ -492,7 +486,6 @@ function formatLogTime(timeStr: string) {
 .run-log-header > .margin-content { flex-direction: row; flex-wrap: wrap; }
 .run-log-heading { margin: 0; color: var(--ui-ink); font-weight: var(--fw-600); }
 .run-log-filters { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
-.run-log-filters__buttons { display: flex; align-items: center; gap: 8px; }
 .run-log-filters__icon { width: var(--ui-content-titlebar-control-height-34); min-width: var(--ui-content-titlebar-control-height-34); padding: 0 !important; }
 @media (max-width: 640px) {
   .run-log-filters { width: 100%; margin-left: 0; }
@@ -500,11 +493,12 @@ function formatLogTime(timeStr: string) {
 .run-log-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px var(--ui-main-card-inset) 8px var(--ui-main-card-inset); border-bottom: 1px solid var(--ui-border); font-size: 12px; }
 .run-log-chip { border-radius: 9999px; padding: 3px 9px; font-size: 12px; background: color-mix(in srgb, var(--ui-primary) 12%, transparent); color: var(--ui-primary); }
 .run-log-chip-clear { margin-left: 4px; font-size: 12px; color: var(--ui-primary); }
-.run-log-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px; background: var(--ui-surface); font-size: var(--ui-content-item-font-height-tiny-12); line-height: 1.55; }
+.run-log-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 8px 0; background: var(--ui-surface); font-size: var(--ui-content-item-font-height-tiny-12); line-height: 1.55; }
 .run-log-list { position: relative; display: flex; flex: 1 1 0; flex-direction: column; min-height: 120px; overflow: clip; contain: size; }
-.run-log-date { padding: 6px 10px 4px; color: var(--ui-subtle); font-size: 11px; font-weight: 600; }
+.run-log-date { padding: 6px 10px 4px; color: var(--ui-subtle); font-size: 11px; font-weight: var(--fw-400); }
 .log-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 5px 8px 5px 10px; content-visibility: auto; contain-intrinsic-size: auto 28px; }
 .log-row + .log-row { margin-top: 2px; }
+.log-row:last-child, .run-log-expanded:last-child > .run-log-expanded__row:last-child { padding-block-end: 0; }
 .log-row__time { color: var(--ui-subtle); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; white-space: nowrap; user-select: none; }
 .log-row__tag { min-width: 2.5em; color: var(--ui-muted); font-size: 12px; font-weight: var(--fw-600); white-space: nowrap; }
 .log-row__body { min-width: 0; color: var(--ui-ink); overflow-wrap: anywhere; }

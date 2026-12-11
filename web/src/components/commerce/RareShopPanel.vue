@@ -67,7 +67,6 @@ function formatClock(ms: number) {
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日 ${hh}:${mm}`
 }
 
-/** 倒计时文案：服务端只给绝对时间，所以直接显示「几月几日 几点轮换」，剩余时长作补充。 */
 const status = computed(() => {
   if (!rare.value)
     return ''
@@ -75,13 +74,7 @@ const status = computed(() => {
     return '稀有货架 · 看广告可换一架'
   if (remainingMs.value <= 0)
     return `${formatClock(refreshAt.value)} 应已轮换 · 重新读取`
-  const totalMinutes = Math.floor(remainingMs.value / 60000)
-  const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
-  const left = hours >= 48
-    ? `剩 ${Math.floor(hours / 24)} 天`
-    : hours > 0 ? `剩 ${hours} 小时 ${minutes} 分` : `剩 ${minutes} 分`
-  return `${formatClock(refreshAt.value)} 轮换（${left}）`
+  return `${formatClock(refreshAt.value)} 轮换`
 })
 
 const maxCount = computed(() => {
@@ -196,7 +189,7 @@ onBeforeUnmount(() => {
     </CommerceShopBar>
 
     </div></header>
-    <div class="rare-content panel-scroll-body">
+    <div class="rare-content panel-scroll-body panel-end-space">
 
 
 
@@ -540,9 +533,10 @@ onBeforeUnmount(() => {
 .rare-heading > :deep(*) { flex: 1; min-width: 0; }
 .rare-content { display: flex; flex-direction: column; gap: 12px; }
 .rare-content > :is(.rare-toolbar, .rare-notes, .rare-grid) { margin: 12px; }
-.rare-content > .rare-grid { margin-top: 12px; }
+.rare-content > :is(.rare-toolbar, .rare-notes, .rare-grid):last-child { margin-block-end: 0; }
+.rare-content::after { block-size: 0; flex-basis: 0; }
 .rare-card { border-radius: var(--ui-radius-card); background: var(--ui-surface); box-shadow: none; }
-.rare-card__name { font-weight: 400; }
+.rare-card__name { font-weight: var(--fw-400); }
 </style>
 
 <style scoped>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { setTimeout as delay } from 'node:timers/promises'
 // eslint-disable-next-line test/no-import-node-test
 import test from 'node:test'
 
@@ -34,6 +35,7 @@ function makeLogHarness(t) {
     },
     '@/constants/log-filters': { LOG_CACHE_LIMIT: 500 },
     '@/stores/account': { useAccountStore: () => account },
+    '@/utils/log-buffer': loadSource('../src/utils/log-buffer.ts'),
     'socket.io-client': { io: () => ({ on: (event, handler) => handlers.set(event, handler), connect() {} }) },
   })
   const pinia = createPinia()
@@ -57,17 +59,31 @@ test('switching the selected account drops previous HTTP and socket logs before 
   const { account, logReads, handlers, status } = makeLogHarness(t)
   status.connectRealtime('a')
   handlers.get('log:new')({ accountId: 'a', msg: 'previous' })
-  assert.equal(status.logs.length, 1)
+  assert.equal(status.logs.length, 0)
   const previousRead = status.fetchLogs('a')
   account.currentAccountId = 'b'
   assert.equal(status.logs.length, 0)
   handlers.get('log:new')({ accountId: 'a', msg: 'late event' })
+  handlers.get('log:batch')({ accountId: 'a', logs: [{ msg: 'late batch' }] })
   handlers.get('logs:snapshot')({ accountId: 'all', logs: [{ msg: 'all accounts' }] })
   logReads[0]([{ msg: 'late response' }])
   await previousRead
   assert.equal(status.logs.length, 0)
   handlers.get('logs:snapshot')({ accountId: 'b', logs: [{ msg: 'new account' }] })
+  await delay(30)
   assert.deepEqual(status.logs.map(log => log.msg), ['new account'])
+})
+
+test('legacy single logs and batched logs flush together for the selected account', async (t) => {
+  const { handlers, status } = makeLogHarness(t)
+  status.connectRealtime('a')
+  const logs = status.logs
+  handlers.get('log:new')({ accountId: 'a', msg: 'legacy' })
+  handlers.get('log:batch')({ accountId: 'a', logs: [{ msg: 'batch 1' }, { msg: 'batch 2' }] })
+  assert.equal(logs.length, 0)
+  await delay(30)
+  assert.equal(status.logs, logs)
+  assert.deepEqual(logs.map(log => log.msg), ['legacy', 'batch 1', 'batch 2'])
 })
 
 function makePresenceHarness(t) {

@@ -12,7 +12,7 @@ export interface CareerHarvestSteal {
 
 const props = withDefaults(defineProps<{
   career: CareerHarvestSteal | null | undefined
-  variant?: 'inline' | 'tiles'
+  variant?: 'inline' | 'tiles' | 'ratio' | 'totals'
   compact?: boolean
 }>(), {
   variant: 'inline',
@@ -61,8 +61,22 @@ const ranchMetrics = computed(() => [
 </script>
 
 <template>
+  <span v-if="career && variant === 'ratio'" class="career-stat career-stat--ratio">
+    <span class="i-carbon-chart-relationship text-sky-600 dark:text-sky-400" aria-hidden="true" />
+    <span>收偷比</span>
+    <span class="career-stat__value">{{ ratioText }}</span>
+  </span>
+  <div v-else-if="career && variant === 'totals'" class="career-totals">
+    <template v-if="career.mature !== undefined">
+      <span v-for="stat in ranchMetrics.slice(0, -1)" :key="stat.label">{{ stat.label }} {{ stat.value }}</span>
+    </template>
+    <template v-else>
+      <span>生涯收获 {{ harvest.toLocaleString('zh-CN') }}</span>
+      <span>生涯偷菜 {{ steal.toLocaleString('zh-CN') }}</span>
+    </template>
+  </div>
   <dl
-    v-if="career?.mature !== undefined"
+    v-else-if="career?.mature !== undefined"
     :class="variant === 'tiles' ? 'career-tiles' : 'career-inline'"
     aria-label="牧场生涯"
   >
@@ -133,7 +147,7 @@ const ranchMetrics = computed(() => [
   gap: 2px 8px;
   color: var(--ui-muted);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: normal;
+  font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
 }
 
@@ -142,6 +156,21 @@ const ranchMetrics = computed(() => [
   align-items: center;
   gap: 5px;
   color: var(--ui-muted);
+}
+
+.career-stat--ratio {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.career-stat--ratio .career-stat__value {
+  font-weight: var(--fw-400);
+}
+
+.career-totals {
+  display: grid;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
 }
 
 .career-stat b,

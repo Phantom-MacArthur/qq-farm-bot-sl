@@ -89,7 +89,9 @@ function roundProgress(round: number) {
   <article class="pen grid-card selection-card margin-shell" :class="[status ? `pen--${status.kind}` : '', { 'pen--giant': giant, 'pen--crop-layout': cropLayout }]" :title="animal.name"><span class="margin-content">
     <header class="pen__top">
       <span v-if="cropLayout && animal.slot != null" class="pen__slot">#{{ animal.slot }}</span>
-      <span v-if="pen" :class="cropLayout ? 'ui-area-badge' : 'pen__chip'">{{ pen }}</span>
+      <slot name="pen">
+        <span v-if="pen" :class="cropLayout ? 'ui-area-badge' : 'pen__chip'">{{ pen }}</span>
+      </slot>
       <span v-if="giant" class="pen__giant ui-area-badge" :title="weight ? `巨大 · ${weight}` : '巨大'">巨大<template v-if="weight"> {{ weight }}</template></span>
       <span v-if="selecting" class="pen__check" :class="selected ? 'i-carbon-checkmark-filled' : 'i-carbon-circle-dash'" aria-hidden="true" />
     </header>

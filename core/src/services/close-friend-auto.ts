@@ -40,12 +40,13 @@ function isEnabled(automation: any): boolean {
         && (automation?.close_friend_auto_place_item === true || automation?.close_friend_auto_claim_reward === true);
 }
 
-function selectedGids(automation: any): string[] {
+function selectedGids(automation: any, ownGid?: unknown): string[] {
     const list = Array.isArray(automation?.close_friend_auto_gids) ? automation.close_friend_auto_gids : [];
     const seen = new Set<string>();
+    const self = String(ownGid ?? '').trim();
     for (const entry of list) {
         const gid = String(entry ?? '').trim();
-        if (/^[1-9]\d*$/.test(gid)) seen.add(gid);
+        if (gid !== self && /^[1-9]\d*$/.test(gid)) seen.add(gid);
     }
     return [...seen];
 }
@@ -87,6 +88,7 @@ async function runCloseFriendAutomation(automation: any, deps: any): Promise<any
         getFriendInteractionItems,
         claimReward,
         placeItem,
+        ownGid,
         isInteractionLimitError,
         log,
         sleep: pause = sleep,
@@ -137,7 +139,7 @@ async function runCloseFriendAutomation(automation: any, deps: any): Promise<any
 
     // 2) 放道具：只对选定好友、只放背包里可放置到好友农场的农场级道具。
     if (automation.close_friend_auto_place_item === true) {
-        const gids = selectedGids(automation);
+        const gids = selectedGids(automation, ownGid);
         if (gids.length === 0) {
             skipOnce(log, 'no-targets', '密友自动化未选定好友，跳过放道具');
         } else {
@@ -224,12 +226,14 @@ async function runCloseFriendTick(scheduler: any, isReady: () => boolean): Promi
     if (!closeFriendAutomation) {
         const closeFriend = require('./close-friend');
         const items = require('./friend-interaction-items');
+        const { getUserState } = require('../utils/network');
         closeFriendAutomation = (config: any) => runCloseFriendAutomation(config, {
             fetchInteractions: closeFriend.fetchInteractions,
             fetchWeeklyIntimacy: closeFriend.fetchWeeklyIntimacy,
             claimReward: closeFriend.claimCloseFriendReward,
             getFriendInteractionItems: items.getFriendInteractionItems,
             placeItem: items.useFriendFarmInteractionItem,
+            ownGid: getUserState()?.gid,
             isInteractionLimitError: items.isInteractionLimitError,
             log,
         });

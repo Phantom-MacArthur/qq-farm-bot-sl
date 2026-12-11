@@ -163,7 +163,7 @@ onMounted(load)
         </CommerceShopBar>
       </span></div>
 
-      <div class="mall-body panel-scroll-body">
+      <div class="mall-body panel-scroll-body panel-end-space">
         <div v-if="!isOffline && ((error && mall) || notice)" class="shop-message" :class="{ 'is-success': !!notice && !error }" role="status">
           <span>{{ error || notice }}</span>
           <RefreshButton v-if="error" label="重新读取" size="small" @click="load" />
@@ -248,7 +248,12 @@ onMounted(load)
 .mall-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+}
+
+.mall-body::after {
+  block-size: 0;
+  flex-basis: 0;
 }
 
 .shop-loading {
@@ -291,5 +296,5 @@ onMounted(load)
 
 <style scoped>
 .goods-card { padding: 0; }
-.mall-body .goods-grid { margin: 12px; }
+.mall-body .goods-grid { margin: 12px 12px 0; }
 </style>
