@@ -1,20 +1,15 @@
 <script setup lang="ts">
-/**
- * 设置页标签面板：与「账号管理」同构 —— 一张 page-card-surface 里上半部是动作工具栏，
- * 下半部是内容区，两者用表头底色（var(--ui-table-head)）区分，而不是靠卡片之间的留白。
- * 默认槽放标题栏操作，body 槽放正文。
- */
-defineProps<{ fitContent?: boolean }>()
+defineProps<{ endSpace?: boolean }>()
 </script>
 
 <template>
-  <div class="settings-panel page-card-surface rounded-2xl margin-shell" :class="fitContent ? 'settings-panel--fit-content' : 'panel-scroll-layout'"><div class="settings-panel__layout margin-content !m-0">
+  <div class="settings-panel page-card-surface rounded-2xl margin-shell panel-scroll-layout"><div class="settings-panel__layout margin-content !m-0">
     <div class="settings-panel__toolbar panel-titlebar panel-titlebar--flush margin-shell">
       <div class="settings-panel__actions">
         <slot />
       </div>
     </div>
-    <div class="settings-panel__body" :class="{ 'panel-scroll-body': !fitContent }">
+    <div class="settings-panel__body panel-scroll-body" :class="{ 'panel-end-space': endSpace }">
       <slot name="body" />
     </div>
   </div></div>
@@ -31,11 +26,6 @@ defineProps<{ fitContent?: boolean }>()
   flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
-}
-
-.settings-panel--fit-content,
-.settings-panel--fit-content > .settings-panel__layout {
-  flex: none;
 }
 
 .settings-panel--solid {

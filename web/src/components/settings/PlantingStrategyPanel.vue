@@ -314,6 +314,7 @@ watch([currentAccountId, currentAccountConnected], loadShopSeedIds)
           <NCheckbox
             v-model:checked="excludeUnsellable"
             size="small"
+            :theme-overrides="{ borderRadius: '50%' }"
             :disabled="!shopSeedReady"
           >
             排除不可售种子

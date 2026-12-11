@@ -17,6 +17,7 @@ import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
 import { formatNumber } from '@/utils/format-number'
+import { fitCardGridColumns } from '@/utils/card-grid'
 import { useFarmStore } from '@/stores/farm'
 import { useSettingStore } from '@/stores/setting'
 import { useStatusStore } from '@/stores/status'
@@ -601,22 +602,7 @@ useResizeObserver(gridEl, ([entry]) => {
     gridResizeFrame = 0
   })
 })
-const GRID_GAP = 12
-const CARD_MIN = 180
-const CARD_MAX = 250
-const gridColumns = computed(() => {
-  const width = gridWidth.value
-  const count = (lands.value || []).length
-  if (!width || !count)
-    return 2
-  const fits = (cols: number) => (width - GRID_GAP * (cols - 1)) / cols
-  const maxCols = Math.max(1, Math.floor((width + GRID_GAP) / (CARD_MIN + GRID_GAP)))
-  for (let cols = Math.min(maxCols, count); cols >= 2; cols--) {
-    if (count % cols === 0 && fits(cols) <= CARD_MAX)
-      return cols
-  }
-  return maxCols
-})
+const gridColumns = computed(() => fitCardGridColumns(gridWidth.value, lands.value?.length ?? 0))
 
 function isFertilizeCandidate(land: any) {
   return !!land?.unlocked
@@ -970,7 +956,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="farm-land-scroll panel-scroll-body">
+      <div class="farm-land-scroll panel-scroll-body panel-end-space">
         <!-- Grid -->
         <div class="min-w-0 flex flex-col farm-content" :class="{ 'farm-content--inset-block': !isOffline && !error }">
           <div v-if="loading || !currentAccountId || !currentAccountConnected || error || !loaded || !lands?.length" role="region" aria-label="土地状态" tabindex="0">
@@ -1134,7 +1120,7 @@ onUnmounted(() => {
   overscroll-behavior-y: contain;
 }
 
-.farm-action-summary, .farm-action-summary * { font-weight: 400; }
+.farm-action-summary, .farm-action-summary * { font-weight: var(--fw-400); }
 .farm-action-summary__stock > span {
   display: inline-flex;
   align-items: center;
@@ -1189,16 +1175,12 @@ onUnmounted(() => {
 }
 
 .farm-content--inset-block {
-  padding-block: var(--ui-main-card-inset);
+  padding-block-start: var(--ui-main-card-inset);
 }
 
 .farm-grid {
   display: grid;
   gap: var(--ui-card-grid-gap);
-}
-
-.farm-grid.is-selecting {
-  padding-bottom: 8px;
 }
 
 .farm-selection-setup {
@@ -1243,6 +1225,7 @@ onUnmounted(() => {
 /* 标题栏格式（底色/分隔线/圆角/留白）全部走全局 .panel-titlebar + --flush；
    这里只留农场工具栏自己的多行排布。 */
 .farm-head {
+  --panel-titlebar-content-gap: 12px;
   position: relative;
   top: auto;
   flex-direction: column;

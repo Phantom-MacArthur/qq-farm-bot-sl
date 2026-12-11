@@ -8,11 +8,12 @@ import { beginDailyCheck, getLastRewardCheckAt, isDailyComplete, recordDailyMark
 
 const { isUnlocked } = require('./transport');
 const { prepareAction, operate } = require('./actions');
+const { readTaskSnapshot } = require('./state');
 const dailyShare = require('./daily-share');
 const dailyBenefit = require('./daily-benefit');
 const { log } = require('../../utils/utils');
 const gameDate = () => dailyShare.getState().dateKey;
-function nextCheckAt(key: 'ranch_task' | 'ranch_share' | 'ranch_daily_benefit'): number {
+function nextCheckAt(key: 'ranch_share' | 'ranch_daily_benefit'): number {
     const lastAt = getLastRewardCheckAt(key);
     return lastAt ? lastAt + REWARD_CHECK_INTERVAL_MS : 0;
 }
@@ -32,6 +33,13 @@ function emptyState(): RoutineState {
 let share: RoutineState = emptyState();
 let tasks: RoutineState = emptyState();
 let benefit: RoutineState = emptyState();
+let taskSnapshot: { tasks: unknown[]; updatedAt: number } | undefined;
+let growthClaimBlockedOn = '';
+
+function taskErrorDetail(error: any): string {
+    const message = error?.errorMessage || error?.error_message || error?.message || String(error);
+    return error?.code ? `${message}（错误码 ${error.code}）` : message;
+}
 
 function today(state: RoutineState): RoutineState {
     return state.dateKey === gameDate() ? state : emptyState();
@@ -82,33 +90,29 @@ async function claimShare(): Promise<void> {
 /**
  * 牧场成长任务里由客户端上报进度完成的任务直接调用上报接口。
  */
-async function reportProgressTasks(): Promise<void> {
+async function reportProgressTasks(canClaim: () => boolean): Promise<boolean> {
     const quote = await prepareAction('reportEntry', { entry: 'friends' });
-    if (quote.skipped) return;
+    if (quote.skipped || !canClaim()) return false;
     const outcome = await operate('reportEntry', { entry: 'friends', expected: quote.expected });
     if (outcome.status === 'confirmed')
         log('牧场', `牧场成长任务进度已上报 ${quote.count} 项`, { module: 'ranch', event: 'ranch_task_report', result: 'ok', count: quote.count });
+    return outcome.status === 'confirmed';
 }
 
-async function claimTasks(): Promise<void> {
+async function claimTasks(canClaim: () => boolean = () => true): Promise<void> {
     tasks = today(tasks);
     if (!isUnlocked()) {
         tasks = { ...tasks, doneToday: true, result: 'locked', lastError: '' };
         return;
     }
     const now = Date.now();
-    recordRewardCheck('ranch_task', now);
     const dailyCheck = beginDailyCheck('ranch_task');
-    const taskInput = { all: true, growthOnly: isDailyComplete('ranch_task') };
+    const taskInput = { all: true, dailyOnly: true };
     try {
-        try {
-            await reportProgressTasks();
-        } catch (error: any) {
-            log('牧场', `牧场成长任务进度上报失败：${String(error?.message || error)}`, { module: 'ranch', event: 'ranch_task_report', result: 'error' });
-        }
+        if (!canClaim() || tasks.doneToday || isDailyComplete('ranch_task')) return;
         const quote = await prepareAction('claimTasks', taskInput);
         if (quote.dailyTasksClaimed) recordDailyMark(dailyCheck, 'completed');
-        if (quote.skipped) {
+        if (quote.skipped || !canClaim()) {
             tasks = { ...tasks, result: tasks.result === 'error' ? 'none' : (tasks.result || 'none'), lastError: '' };
             return;
         }
@@ -117,9 +121,44 @@ async function claimTasks(): Promise<void> {
         tasks = { ...tasks, lastAt: Date.now(), result: 'ok', lastError: '' };
         log('牧场', `领取牧场任务奖励 ${outcome.completed ?? quote.count} 项：${rewardText(outcome.rewards)}`, { module: 'ranch', event: 'ranch_task_claim', result: 'ok' });
     } catch (error: any) {
+        if (error?.code === 'RANCH_PATROL_YIELD') throw error;
         const unknown = isUnknown(error);
-        tasks = { ...tasks, doneToday: unknown, lastAt: now, result: 'error', lastError: String(error?.message || error) };
+        tasks = { ...tasks, doneToday: unknown, lastAt: now, result: 'error', lastError: taskErrorDetail(error) };
         log('牧场', `牧场任务奖励领取失败：${tasks.lastError}`, { module: 'ranch', event: 'ranch_task_claim', result: 'error' });
+    }
+}
+
+async function checkGrowthTasks(canClaim: () => boolean): Promise<void> {
+    if (!isUnlocked()) return;
+    let rows: any[];
+    try {
+        const current = await readTaskSnapshot();
+        taskSnapshot = current;
+        rows = current.tasks;
+    } catch (error: any) {
+        if (error?.code === 'RANCH_PATROL_YIELD') throw error;
+        log('牧场', `牧场成长任务读取失败：${taskErrorDetail(error)}`, { module: 'ranch', event: 'ranch_task_check', result: 'error' });
+        return;
+    }
+    if (!canClaim() || growthClaimBlockedOn === gameDate()) return;
+    try {
+        if (rows.some(task => task.entry === 'friends' && task.unlocked && !task.claimed && !task.canClaim)
+            && await reportProgressTasks(canClaim)) {
+            const current = await readTaskSnapshot();
+            taskSnapshot = current;
+            rows = current.tasks;
+        }
+        if (!canClaim() || !rows.some(task => task.category === 'growth' && task.canClaim)) return;
+        const input = { all: true, growthOnly: true };
+        const quote = await prepareAction('claimTasks', input);
+        if (quote.skipped || !canClaim()) return;
+        const outcome = await operate('claimTasks', { ...input, expected: quote.expected });
+        log('牧场', `领取牧场成长任务奖励 ${outcome.completed ?? quote.count} 项：${rewardText(outcome.rewards)}`, { module: 'ranch', event: 'ranch_task_claim', result: 'ok' });
+        taskSnapshot = await readTaskSnapshot();
+    } catch (error: any) {
+        if (error?.code === 'RANCH_PATROL_YIELD') throw error;
+        if (isUnknown(error)) growthClaimBlockedOn = gameDate();
+        log('牧场', `牧场成长任务处理失败：${taskErrorDetail(error)}`, { module: 'ranch', event: 'ranch_task_claim', result: 'error' });
     }
 }
 
@@ -149,9 +188,9 @@ function getShareRoutineState(): { doneToday: boolean, nextCheckAt: number } {
     return { doneToday: share.doneToday || !isUnlocked() || shareClaimed(), nextCheckAt: nextCheckAt('ranch_share') };
 }
 
-function getTaskRoutineState(): { doneToday: boolean, nextCheckAt: number } {
+function areDailyTasksDone(): boolean {
     tasks = today(tasks);
-    return { doneToday: tasks.doneToday || !isUnlocked(), nextCheckAt: nextCheckAt('ranch_task') };
+    return tasks.doneToday || !isUnlocked() || isDailyComplete('ranch_task');
 }
 
 /** 每日礼包页的牧场部分：键名与农场一致，前端用同一套格子展示。 */
@@ -171,4 +210,7 @@ function getOverview(taskEnabled: boolean, shareEnabled = true, benefitEnabled =
     };
 }
 
-module.exports = { claimShare, claimTasks, claimBenefit, getBenefitRoutineState, getShareRoutineState, getTaskRoutineState, getOverview };
+module.exports = {
+    claimShare, claimTasks, checkGrowthTasks, claimBenefit, getBenefitRoutineState, getShareRoutineState, areDailyTasksDone, getOverview,
+    getCachedTaskSnapshot: () => taskSnapshot,
+};

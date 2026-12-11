@@ -230,9 +230,11 @@ test('worker unified scheduler checks mystery shop at due time and stops after d
         '../services/solar-calendar-auto': {
             SOLAR_CALENDAR_AUTOMATION_KEYS: require('../dist/services/solar-calendar-auto').SOLAR_CALENDAR_AUTOMATION_KEYS,
         },
-        '../services/yishuhuanfu-auto': {
-            YISHU_AUTOMATION_KEYS: require('../dist/services/yishuhuanfu-auto').YISHU_AUTOMATION_KEYS,
+        '../services/rare-shop-auto': {
+            isRareShopAutomationEnabled: () => false,
+            rareShopConfigChanged: () => false,
         },
+        '../services/close-friend-auto': { startCloseFriendTimer: noop },
         '../services/mystery-shop-auto': {
             isMysteryShopWatchEnabled: isMysteryShopWatchEnabled,
             mysteryShopConfigChanged,

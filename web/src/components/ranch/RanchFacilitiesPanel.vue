@@ -74,7 +74,7 @@ function submitGrass(count: number) {
         </div>
       </span></div>
 
-    <div class="panel-scroll-body">
+    <div class="panel-scroll-body panel-end-space">
       <RanchGate @retry="refresh">
       <div class="facility-list panel-list has-divider">
         <article v-for="f in facilities" :key="f.id" class="facility margin-shell"><span class="margin-content">
@@ -219,6 +219,10 @@ function submitGrass(count: number) {
 
 .facility > * {
   min-width: 0;
+}
+
+.facility:last-child {
+  --inset-bottom: 0px;
 }
 
 

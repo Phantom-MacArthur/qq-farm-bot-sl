@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import api, { confirmAccountConnection, getApiErrorMessage } from '@/api'
 import { LOG_CACHE_LIMIT } from '@/constants/log-filters'
 import { useAccountStore } from '@/stores/account'
+import { appendLogs, replaceLogs } from '@/utils/log-buffer'
 
 // Define interfaces for better type checking
 interface DailyGift {
@@ -13,6 +14,7 @@ interface DailyGift {
   enabled?: boolean
   doneToday: boolean
   lastAt?: number
+  updatedAt?: number
   completedCount?: number
   totalCount?: number
   tasks?: any[]
@@ -79,12 +81,33 @@ export const useStatusStore = defineStore('status', () => {
     return (input && typeof input === 'object') ? { ...input } : {}
   }
 
+  function newerTask(current: DailyGift, incoming?: DailyGift): DailyGift {
+    return incoming && (incoming.updatedAt ?? 0) > (current.updatedAt ?? 0) ? incoming : current
+  }
+
+  function mergeFarmTasks(overview: DailyGiftsResponse, incoming: { growth?: DailyGift, daily?: DailyGift }) {
+    const growth = newerTask(overview.growth, incoming.growth)
+    const daily = overview.gifts.find(gift => gift.key === 'task_claim')
+    const latestDaily = daily && newerTask(daily, incoming.daily)
+    if (growth === overview.growth && latestDaily === daily)
+      return overview
+    const gifts = latestDaily && latestDaily !== daily
+      ? overview.gifts.map(gift => gift === daily ? latestDaily : gift)
+      : overview.gifts
+    return { ...overview, growth, gifts }
+  }
+
+  const LOG_FLUSH_INTERVAL_MS = 16
+  const LOG_PENDING_LIMIT = LOG_CACHE_LIMIT * 2
+  let pendingLogs: any[] = []
+  let logFlushTimer: ReturnType<typeof setTimeout> | null = null
   let logRequestSequence = 0
   const selectedLogAccountId = computed(() => String(accountStore.currentAccountId || 'all'))
   // 首次订阅可能晚于历史日志请求，只有实际切换账号才清除日志。
   watch(selectedLogAccountId, () => {
     logRequestSequence++
-    logs.value = []
+    dropPendingLogs()
+    logs.value.splice(0)
   }, { flush: 'sync' })
 
   function normalizeLogEntry(input: any) {
@@ -97,11 +120,25 @@ export const useStatusStore = defineStore('status', () => {
     }
   }
 
-  function pushRealtimeLog(entry: any) {
-    const next = normalizeLogEntry(entry)
-    logs.value.push(next)
-    if (logs.value.length > LOG_CACHE_LIMIT)
-      logs.value = logs.value.slice(-LOG_CACHE_LIMIT)
+  function dropPendingLogs() {
+    if (logFlushTimer !== null)
+      clearTimeout(logFlushTimer)
+    logFlushTimer = null
+    pendingLogs = []
+  }
+
+  function queueRealtimeLogs(entries: any[]) {
+    if (!entries.length)
+      return
+    appendLogs(pendingLogs, entries, LOG_PENDING_LIMIT)
+    if (logFlushTimer === null) {
+      logFlushTimer = setTimeout(() => {
+        const batch = pendingLogs
+        pendingLogs = []
+        logFlushTimer = null
+        appendLogs(logs.value, batch.map(normalizeLogEntry), LOG_CACHE_LIMIT)
+      }, LOG_FLUSH_INTERVAL_MS)
+    }
   }
 
   function handleRealtimeStatus(payload: any) {
@@ -113,6 +150,12 @@ export const useStatusStore = defineStore('status', () => {
       statusRequestSequence++
       loading.value = false
       status.value = normalizeStatusPayload(body.status)
+      if (accountId === String(accountStore.currentAccountId || '') && dailyGifts.value) {
+        dailyGifts.value = mergeFarmTasks(dailyGifts.value, {
+          growth: status.value.farmGrowthTask,
+          daily: status.value.farmDailyTask,
+        })
+      }
       accountStore.applyRuntimeSnapshot(accountId, { runtime: body.status?.accountRuntime })
       confirmAccountConnection(accountId, !!status.value.connection?.connected)
       error.value = ''
@@ -122,7 +165,14 @@ export const useStatusStore = defineStore('status', () => {
   function handleRealtimeLog(payload: any) {
     if (!realtimeLogsEnabled.value || String(payload?.accountId || '') !== selectedLogAccountId.value)
       return
-    pushRealtimeLog(payload)
+    queueRealtimeLogs([payload])
+  }
+
+  function handleRealtimeLogBatch(payload: any) {
+    if (!realtimeLogsEnabled.value || String(payload?.accountId || '') !== selectedLogAccountId.value)
+      return
+    if (Array.isArray(payload.logs))
+      queueRealtimeLogs(payload.logs)
   }
 
   function handleRealtimeLogsSnapshot(payload: any) {
@@ -132,7 +182,8 @@ export const useStatusStore = defineStore('status', () => {
       return
     const body = (payload && typeof payload === 'object') ? payload : {}
     const list = Array.isArray(body.logs) ? body.logs : []
-    logs.value = list.slice(-LOG_CACHE_LIMIT).map(normalizeLogEntry)
+    dropPendingLogs()
+    replaceLogs(logs.value, list.slice(-LOG_CACHE_LIMIT).map(normalizeLogEntry), LOG_CACHE_LIMIT)
   }
 
   function clearReconnectDelayTimer() {
@@ -191,6 +242,7 @@ export const useStatusStore = defineStore('status', () => {
     })
 
     socket.on('disconnect', (reason: any) => {
+      dropPendingLogs()
       realtimeConnected.value = false
       if (hasRealtimeConnected && String(reason || '') !== 'io client disconnect' && !reconnectDelayTimer && !realtimeReconnecting.value) {
         reconnectDelayTimer = setTimeout(() => {
@@ -212,6 +264,7 @@ export const useStatusStore = defineStore('status', () => {
 
     socket.on('status:update', handleRealtimeStatus)
     socket.on('log:new', handleRealtimeLog)
+    socket.on('log:batch', handleRealtimeLogBatch)
     socket.on('logs:snapshot', handleRealtimeLogsSnapshot)
     ;(socket.io as any)?.on?.('reconnect_attempt', handleReconnectAttempt)
     return socket
@@ -244,6 +297,7 @@ export const useStatusStore = defineStore('status', () => {
 
   function disconnectRealtime() {
     clearReconnectDelayTimer()
+    dropPendingLogs()
     hasRealtimeConnected = false
     realtimeReconnecting.value = false
     if (!socket)
@@ -255,6 +309,7 @@ export const useStatusStore = defineStore('status', () => {
     socket.off('connect_error')
     socket.off('status:update', handleRealtimeStatus)
     socket.off('log:new', handleRealtimeLog)
+    socket.off('log:batch', handleRealtimeLogBatch)
     socket.off('logs:snapshot', handleRealtimeLogsSnapshot)
     ;(socket.io as any)?.off?.('reconnect_attempt', handleReconnectAttempt)
     socket.disconnect()
@@ -308,8 +363,10 @@ export const useStatusStore = defineStore('status', () => {
 
     try {
       const { data } = await api.get('/api/logs', { headers, params })
-      if (request === logRequestSequence && data.ok && Array.isArray(data.data))
-        logs.value = data.data.slice(-LOG_CACHE_LIMIT).map(normalizeLogEntry)
+      if (request === logRequestSequence && data.ok && Array.isArray(data.data)) {
+        dropPendingLogs()
+        replaceLogs(logs.value, data.data.slice(-LOG_CACHE_LIMIT).map(normalizeLogEntry), LOG_CACHE_LIMIT)
+      }
     }
     catch (e: any) {
       console.error(e)
@@ -350,7 +407,14 @@ export const useStatusStore = defineStore('status', () => {
       if (sequence !== dailyGiftsSequence)
         return
       if (data.ok) {
-        dailyGifts.value = data.data
+        const overview: DailyGiftsResponse = data.data
+        const current = mergeFarmTasks(overview, {
+          growth: dailyGifts.value?.growth,
+          daily: dailyGifts.value?.gifts.find(gift => gift.key === 'task_claim'),
+        })
+        dailyGifts.value = String(status.value?.accountId || '') === accountId
+          ? mergeFarmTasks(current, { growth: status.value.farmGrowthTask, daily: status.value.farmDailyTask })
+          : current
       }
       else {
         dailyGiftsError.value = getApiErrorMessage(data, '获取每日奖励失败')
@@ -370,6 +434,8 @@ export const useStatusStore = defineStore('status', () => {
     if (realtimeLogsEnabled.value !== enabled) {
       logRequestSequence++
       realtimeLogsEnabled.value = enabled
+      if (!enabled)
+        dropPendingLogs()
     }
   }
 

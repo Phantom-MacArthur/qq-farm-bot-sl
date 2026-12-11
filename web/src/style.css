@@ -130,16 +130,16 @@ textarea * {
   --glass-muted: var(--ui-muted);
   --glass-shadow: var(--ui-shadow-lg);
 
-  /* 字重令牌：组件统一写 var(--fw-600) 这类形式，深色主题整体减 40。 */
+  /* 页面统一使用常规字重，旧字重令牌沿用常规值。 */
   --fw-300: 300;
-  --fw-400: 400;
-  --fw-500: 500;
-  --fw-600: 600;
-  --fw-650: 650;
-  --fw-700: 700;
-  --fw-750: 750;
-  --fw-800: 800;
-  --fw-900: 900;
+  --fw-400: 360;
+  --fw-500: var(--fw-400);
+  --fw-600: var(--fw-400);
+  --fw-650: var(--fw-400);
+  --fw-700: var(--fw-400);
+  --fw-750: var(--fw-400);
+  --fw-800: var(--fw-400);
+  --fw-900: var(--fw-400);
 
   /* 弹簧缓动（质量 1）。拖拽类用过阻尼 k1200/c80：零回弹、咬死目标；
      点赞、对勾类用欠阻尼 k380/c18：约 19% 微弹。时长取收敛到 ±0.2% 的时间。 */
@@ -235,14 +235,6 @@ textarea * {
 
 .dark {
   --fw-300: 260;
-  --fw-400: 360;
-  --fw-500: 460;
-  --fw-600: 560;
-  --fw-650: 610;
-  --fw-700: 660;
-  --fw-750: 710;
-  --fw-800: 760;
-  --fw-900: 860;
 
   color-scheme: dark;
   /* 中性偏冷的深灰底，绿色只作为品牌点缀；层级靠明度区分，不靠饱和度。 */
@@ -427,11 +419,9 @@ body {
   font-weight: var(--fw-400);
 }
 
-/* 未单独设置字重的强调文字跟随令牌，深色下同样减 40。 */
-b,
-strong,
-th {
-  font-weight: var(--fw-700);
+/* 标题、表头和强调文字使用常规字重。 */
+:is(h1, h2, h3, h4, h5, h6, b, strong, th) {
+  font-weight: var(--fw-400);
 }
 
 /* 弹簧动效的通用落点：对勾、点赞类图标出现时微弹一下。 */
@@ -617,6 +607,8 @@ th {
 .base-field__stepper button > span {
   mask-position: center;
   mask-size: 112.5% 112.5%;
+  /* 图标比按钮高，溢出的部分不能拦截相邻按钮的指针事件。 */
+  pointer-events: none;
 }
 
 .base-field__stepper button:hover:not(:disabled) {
@@ -860,13 +852,13 @@ th {
 }
 
 .n-button:is(.panel-multiselect-toggle, .panel-multiselect-action) {
-  --ui-disabled-button-weight: 560;
-  --n-font-weight: 560 !important;
-  font-weight: 560;
+  --ui-disabled-button-weight: var(--fw-400);
+  --n-font-weight: var(--fw-400) !important;
+  font-weight: var(--fw-400);
 }
 
 :is(.panel-multiselect-toggle, .panel-multiselect-action) .n-button__content {
-  font-weight: 560;
+  font-weight: var(--fw-400);
   gap: 4px;
   white-space: nowrap;
 }
@@ -984,13 +976,27 @@ th {
   margin: 0;
 }
 
+.panel-titlebar--flush.margin-shell:has(> .margin-content:only-child) {
+  display: grid;
+  grid-template-columns: var(--inset-left) minmax(0, 1fr) var(--inset-right);
+  grid-template-rows: var(--inset-top) auto var(--inset-bottom);
+  gap: 0;
+}
+
+.panel-titlebar--flush.margin-shell > .margin-content:only-child {
+  display: flex;
+  grid-area: 2 / 2;
+  gap: var(--panel-titlebar-content-gap, 8px);
+  margin: 0;
+}
+
 /* 将普通标题栏原来由外壳承担的留白移到正文。 */
 .margin-content:has(> .panel-titlebar:not(.panel-titlebar--flush)) {
   margin-block-start: 0;
   margin-inline: 0;
 }
 
-:where(.margin-content:has(> .panel-titlebar:not(.panel-titlebar--flush))) > :not(.panel-titlebar, .panel-scroll-body--bleed) {
+:where(.margin-content:has(> .panel-titlebar:not(.panel-titlebar--flush))) > :not(.panel-titlebar, .panel-scroll-body--bleed, .panel-footer--bleed) {
   margin-inline: var(--ui-main-card-inset);
 }
 
@@ -1003,6 +1009,7 @@ th {
 /* 卡片内容区优先独立滚动；页面高度链不足时保留外层滚动作为兜底。 */
 .page-scroll:has(.panel-scroll-layout) {
   overflow-y: auto;
+  --page-content-min: 0px;
   /* 外层横向滚动条已占用的高度算入视口底部留白。 */
   --page-pad-bottom: max(0px, calc(var(--page-pad, 12px) - var(--page-bottom-inset, 0px)));
 }
@@ -1036,6 +1043,24 @@ th {
   min-width: 0;
   overflow-y: auto;
   border-radius: 0 0 var(--ui-radius-card) var(--ui-radius-card);
+}
+
+/* 内容区底部统一由 .panel-end-space 在正文或其末尾列表内占位 12px。
+   同一区域只使用一次，容器不加底部 margin，末行已有的底部留白归零。
+   原生元素和第三方控件的默认样式沿用原定义。 */
+.panel-end-space::after {
+  content: '';
+  display: block;
+  block-size: 12px;
+  flex: 0 0 12px;
+}
+
+:is(.panel-end-space.panel-list, .friend-list-body .panel-list.list-divider:last-child, .panel-end-space .task-list) > :last-child {
+  --inset-bottom: 0px;
+}
+
+.panel-end-space :is(.empty-state, .offline-state:not(.offline-state--inline)) {
+  padding-block-end: 0;
 }
 
 /* 内容区只有一张卡片时，省去内层卡片外壳，把内容直接放在内容区。
@@ -2044,7 +2069,7 @@ select:focus-visible {
    这里按导航实际高度（66px）加下边距和安全区再补 12px 空隙。 */
 @media (max-width: 1023px) {
   .app-main:has(+ .mobile-bottom-nav) .page-scroll {
-    padding-bottom: calc(66px + max(12px, env(safe-area-inset-bottom)) + 12px);
+    --page-tail-space: calc(66px + max(12px, env(safe-area-inset-bottom)) + 12px);
   }
 }
 
@@ -2119,7 +2144,7 @@ select:focus-visible {
 
 .farm-selectbar__info b {
   color: var(--ui-primary);
-  font-weight: 400;
+  font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2197,17 +2222,49 @@ select:focus-visible {
   mask-image: none;
 }
 
+.page-scroll:has(:is(.friends-page, .fixed-content-page)) {
+  --page-content-min: 0px;
+  --page-pad-bottom: 12px;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.page-scroll > .page-view:has(:is(.friends-page, .fixed-content-page)),
+.fixed-content-page,
+.ranch-page:has(> .friends-page),
+.friends-page {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+:is(.friends-page, .fixed-content-page) .panel-titlebar {
+  position: relative;
+  top: auto;
+  flex: none;
+}
+
+:is(.friends-page, .fixed-content-page) .panel-scroll-body {
+  overscroll-behavior-y: contain;
+}
+
+.fixed-content-page .panel-scroll-layout > .margin-content {
+  min-height: 0;
+}
+
 /* Disabled actions share the PetPanel unavailable secondary button appearance.
    Keep explicit colors so primary, secondary and native buttons render alike. */
 :root {
   --ui-disabled-button-text: rgb(51, 54, 57);
   --ui-disabled-button-bg: rgba(46, 51, 56, 0.05);
-  --ui-disabled-button-weight: 600;
+  --ui-disabled-button-weight: var(--fw-400);
 }
 .dark {
   --ui-disabled-button-text: rgba(255, 255, 255, 0.82);
   --ui-disabled-button-bg: rgba(255, 255, 255, 0.08);
-  --ui-disabled-button-weight: 560;
+  --ui-disabled-button-weight: var(--fw-400);
 }
 button:disabled,
 .n-button.n-button--disabled {
@@ -2372,17 +2429,17 @@ progress.ui-progress-track::-webkit-progress-bar {
 .mall-typography,
 .confirm-card:has(.quote--mall) {
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: normal;
+  font-weight: var(--fw-400);
   --ui-disabled-button-weight: 400;
 }
 
 .confirm-card:has(.quote--mall) :is(.n-card-header__main, .quote__count, .quote__plain, .quote__group h4, .quote b) {
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: normal;
+  font-weight: var(--fw-400);
 }
 
 .confirm-card:has(.quote--mall) .n-button {
-  font-weight: normal;
+  font-weight: var(--fw-400);
 }
 
 .mall-typography :is(
@@ -2397,7 +2454,7 @@ progress.ui-progress-track::-webkit-progress-bar {
   .purchase-total, .stepper input, .dialog-kicker, .dialog-summary dd
 ) {
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: normal;
+  font-weight: var(--fw-400);
 }
 
 .mall-typography :is(
@@ -2405,22 +2462,22 @@ progress.ui-progress-track::-webkit-progress-bar {
   .purchase-head h2, .purchase-rewards__name, .dialog-goods strong
 ) {
   font-size: var(--ui-font-size-small-13);
-  font-weight: normal;
+  font-weight: var(--fw-400);
 }
 
 .mall-typography.purchase-dialog > h2 {
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: normal;
+  font-weight: var(--fw-400);
 }
 
 .mall-typography :is(.panel-scroll-body, .purchase-foot, .dialog-actions) :is(button, .n-button):not(:where(.offline-state *)) {
   font-size: var(--ui-font-size-small-13);
-  font-weight: normal;
+  font-weight: var(--fw-400);
 }
 
 .mall-typography .panel-titlebar .n-button:not(:where(.rare-heading *)) {
   --n-font-size: var(--ui-content-item-font-height-tiny-12) !important;
-  font-weight: normal;
+  font-weight: var(--fw-400);
 }
 
 /* 活动列表卡片模板 */
@@ -2531,7 +2588,7 @@ progress.ui-progress-track::-webkit-progress-bar {
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 400;
+  font-weight: var(--fw-400);
 }
 
 .activity-entry--upcoming .activity-entry__icon,
@@ -2551,7 +2608,7 @@ progress.ui-progress-track::-webkit-progress-bar {
   overflow: hidden;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-large-15);
-  font-weight: 400;
+  font-weight: var(--fw-400);
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2589,7 +2646,7 @@ progress.ui-progress-track::-webkit-progress-bar {
   align-items: center;
   gap: 4px;
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 400;
+  font-weight: var(--fw-400);
 }
 
 .activity-entry--supported .activity-entry__hint > span {

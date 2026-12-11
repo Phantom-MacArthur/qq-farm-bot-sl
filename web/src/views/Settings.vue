@@ -135,6 +135,9 @@ const { accounts, loading: accountsLoading, currentAccountId, codeHealth, runtim
 const now = useNow({ interval: 1000 })
 const serverNow = computed(() => now.value.getTime() + runtimeClockOffset.value)
 const { status: runtimeStatus } = storeToRefs(statusStore)
+const currentAccountGid = computed(() => String(runtimeStatus.value?.accountId || '') === String(currentAccountId.value || '')
+  ? String(runtimeStatus.value?.status?.gid || '')
+  : '')
 const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const analyticsSortByMap: Record<string, string> = {
@@ -1436,7 +1439,7 @@ async function confirmDefaultPlanOperation() {
 </script>
 
 <template>
-  <div class="settings-page page-stack">
+  <div class="settings-page fixed-content-page page-stack">
     <div class="settings-content panel-fill">
       <PageTabs :value="activeTab" @update:value="setActiveTab">
         <NTab v-for="tab in tabs" :key="tab.key" :name="tab.key">
@@ -1449,7 +1452,7 @@ async function confirmDefaultPlanOperation() {
 
       <div class="settings-body panel-fill">
         <!-- 账号管理 -->
-        <SettingsPanel v-if="activeTab === 'account'">
+        <SettingsPanel v-if="activeTab === 'account'" end-space>
           <template #default>
             <template v-if="!selectionMode">
               <BaseButton
@@ -1535,12 +1538,12 @@ async function confirmDefaultPlanOperation() {
           </template>
 
           <template #body>
-            <div v-if="accountsLoading && accounts.length === 0" class="m-3 text-center text-gray-500">
+            <div v-if="accountsLoading && accounts.length === 0" class="mx-3 mt-3 text-center text-gray-500">
               <span class="i-svg-spinners-90-ring-with-bg mb-2 inline-block text-2xl" />
               <div>加载中...</div>
             </div>
 
-            <div v-else-if="accounts.length === 0" class="m-3 text-center">
+            <div v-else-if="accounts.length === 0" class="mx-3 mt-3 text-center">
               <span class="i-carbon-user-avatar mb-3 inline-block text-4xl text-gray-400" />
               <p class="mb-3 text-gray-500">
                 暂无账号
@@ -1554,7 +1557,7 @@ async function confirmDefaultPlanOperation() {
               </BaseButton>
             </div>
 
-            <div v-else class="account-grid m-3">
+            <div v-else class="account-grid mx-3 mt-3">
               <!-- 序号 0 固定是一张与账号卡同尺寸的“添加账号”占位卡，多选态也保留在同一个位置 -->
               <button
                 type="button"
@@ -1756,6 +1759,7 @@ async function confirmDefaultPlanOperation() {
                 v-else
                 :key="currentAccountId"
                 :account-id="currentAccountId"
+                :account-gid="currentAccountGid"
                 :connected="currentAccountConnected && !isOffline"
                 :ranch-animal-options="ranchAnimalOptions"
                 :ranch-animal-options-loading="ranchAnimalOptionsLoading"

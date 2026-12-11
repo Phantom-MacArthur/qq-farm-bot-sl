@@ -199,7 +199,7 @@ useIntervalFn(() => {
 </script>
 
 <template>
-  <div class="dashboard-page page-stack flex flex-col">
+  <div class="dashboard-page fixed-content-page page-stack">
     <div class="overview-grid">
       <section class="ov-card ov-account margin-shell"><span class="margin-content">
         <div v-if="isOffline" class="ov-account__head">
@@ -267,21 +267,25 @@ useIntervalFn(() => {
 
 <style scoped>
 .dashboard-page {
-  flex: 1 1 auto;
-  min-height: 0;
   gap: 12px;
-  /* 外层默认留白不足 12px 时补足日志底部间距。 */
-  padding-bottom: max(0px, calc(12px - var(--page-pad-bottom, var(--page-pad, 12px))));
 }
 
 .dashboard-log-card {
   flex: 1 1 120px;
-  min-height: 180px;
+  min-height: 0;
   overflow: clip;
   --inset-top: 0; --inset-right: 0; --inset-bottom: 0; --inset-left: 0;
 }
 
+.dashboard-log-card :deep(.run-log-list) {
+  min-height: 0;
+}
+
 .overview-grid {
+  flex: 0 0 auto;
+  max-block-size: 55%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   --ov-asset-columns: 4;
   --ov-font-size: var(--ui-content-item-font-height-tiny-12);
   display: grid;
@@ -351,14 +355,14 @@ useIntervalFn(() => {
 
 .overview-grid .ov-data {
   color: var(--ui-success, #258044);
-  font-weight: 400;
+  font-weight: var(--fw-400);
 }
 
 .ov-account,
 .ov-account :deep(*),
 .ov-assets,
 .ov-assets :deep(*) {
-  font-weight: 400;
+  font-weight: var(--fw-400);
 }
 
 .ov-exp__numbers {
@@ -497,7 +501,7 @@ useIntervalFn(() => {
 .ov-asset__value {
   color: var(--ui-ink);
   font-size: var(--ov-font-size);
-  font-weight: 400;
+  font-weight: var(--fw-400);
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

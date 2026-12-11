@@ -156,10 +156,17 @@ function interactionPlan(action: string, input: any, ranches: any[], host: strin
         return { action, route: 'clean', label: '清理好友牧场', payload, count: hazards.length, target: `ranch:cleanFriend:${host}`,
             hazardCounts, signature: JSON.stringify({ action, payload, hazards }) };
     }
-    const ranchId = positiveId(input.ranchId, '牧场设施');
-    const ranch = ranches.find(row => quantity(row.ranch_inst_id) === ranchId);
-    if (!ranch) throw error('RANCH_STATE_CHANGED', '好友栏舍已变化，请刷新');
     if (times[action] <= 0) throw error('RANCH_INTERACTION_LIMIT', '今日互动次数已用完');
+    const chooseFirst = isDirectMosquito(action, input);
+    const requestedId = chooseFirst ? null : positiveId(input.ranchId, '牧场设施');
+    const ranch = chooseFirst
+        ? ranches.find(row => mosquitoState(row).mosquitoRoom > 0)
+        : ranches.find(row => quantity(row.ranch_inst_id) === requestedId);
+    if (!ranch) {
+        if (chooseFirst) throw error('RANCH_HAZARD_FULL', '好友当前没有可放蚊子的栏舍');
+        throw error('RANCH_STATE_CHANGED', '好友栏舍已变化，请刷新');
+    }
+    const ranchId = quantity(ranch.ranch_inst_id);
     let payload: any; let label: string; let marker: any;
     if (action === 'stroke') {
         const animalId = positiveCount(input.animalId);
@@ -254,9 +261,13 @@ async function commitInteraction(plan: any, ranch?: any): Promise<any> {
     });
 }
 
+function isDirectMosquito(action: string, input: any): boolean {
+    return action === 'putMosquito' && input.direct === true && input.expected === undefined && input.ranchId === undefined;
+}
+
 async function interact(action: string, input: any): Promise<any> {
     return withInteractionPlan(action, input, plan => {
-        const direct = action === 'produceFriend' && input.direct === true && input.expected === undefined;
+        const direct = isDirectMosquito(action, input) || (action === 'produceFriend' && input.direct === true && input.expected === undefined);
         if (plan.count && !direct && input.expected?.signature !== plan.signature) throw error('RANCH_OFFER_CHANGED', '好友牧场状态已变化，请重新确认');
         return commitInteraction(plan);
     });

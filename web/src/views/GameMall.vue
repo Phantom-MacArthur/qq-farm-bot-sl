@@ -38,7 +38,7 @@ function selectTab(tab: MallTab) {
 </script>
 
 <template>
-  <div class="mall-page mall-typography page-stack">
+  <div class="mall-page mall-typography page-stack fixed-content-page">
     <PageTabs :value="activeTab" @update:value="selectTab">
       <NTab v-for="tab in tabs" :key="tab.key" :name="tab.key" :disabled="purchasing && activeTab !== tab.key">
         <span class="inline-flex items-center gap-2">
@@ -55,10 +55,6 @@ function selectTab(tab: MallTab) {
 </template>
 
 <style scoped>
-:global(.page-scroll:has(.mall-page)) {
-  overflow-y: hidden;
-}
-
 .page-stack.mall-page {
   display: flex;
   flex: 1 1 0;
@@ -67,7 +63,4 @@ function selectTab(tab: MallTab) {
   color: var(--ui-ink);
 }
 
-.mall-page :deep(:is(.mall-card, .rare-page, .mystery-card)) {
-  flex: 1 1 0;
-}
 </style>

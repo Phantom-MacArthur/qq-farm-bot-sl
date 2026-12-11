@@ -35,21 +35,22 @@ test('微信code定时刷新设置按全局接口读写，不依赖当前账号�
   }
   const store = loadSettingStore(api, pinia)
 
-  assert.deepEqual(store.autoCodeRefresh, { enabled: true, intervalMinutes: 2, maxRetries: 8 })
+  assert.deepEqual(store.autoCodeRefresh, { enabled: true, offlineDelaySeconds: 300, intervalMinutes: 2, maxRetries: 8 })
 
   assert.deepEqual(await store.fetchAutoCodeRefresh(), { ok: true })
   // 缺省字段必须回落到默认值，不能留下 undefined
-  assert.deepEqual(store.autoCodeRefresh, { enabled: false, intervalMinutes: 7, maxRetries: 8 })
+  assert.deepEqual(store.autoCodeRefresh, { enabled: false, offlineDelaySeconds: 300, intervalMinutes: 7, maxRetries: 8 })
   assert.equal(store.autoCodeRefreshLoading, false)
 
-  assert.deepEqual(await store.saveAutoCodeRefresh({ enabled: true, intervalMinutes: 7, maxRetries: 9 }), { ok: true })
+  const config = { enabled: true, offlineDelaySeconds: 420, intervalMinutes: 7, maxRetries: 9 }
+  assert.deepEqual(await store.saveAutoCodeRefresh(config), { ok: true })
   assert.deepEqual(calls[1], {
     method: 'post',
     url: '/api/settings/auto-code-refresh',
-    body: { enabled: true, intervalMinutes: 7, maxRetries: 9 },
+    body: config,
     headers: undefined,
   })
-  assert.deepEqual(store.autoCodeRefresh, { enabled: true, intervalMinutes: 7, maxRetries: 9 })
+  assert.deepEqual(store.autoCodeRefresh, config)
 })
 
 test('立即刷新只在服务端确认成功时报成功，且必须带账号头', async (t) => {

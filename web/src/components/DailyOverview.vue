@@ -220,7 +220,7 @@ function rewardTitle(reward: any) {
 <template>
   <!-- 离线提示由 TaskPanel 负责；已登录但没取到数据时只留错误条，不再放占位 -->
   <ul v-if="rows.length" class="task-list panel-list list-divider" aria-label="每日礼包与任务列表">
-    <li v-for="row in rows" :key="row.key" class="task-row margin-shell" :class="`is-${row.tone}`"><span class="margin-content">
+    <li v-for="row in rows" :key="row.key" class="task-row margin-shell"><span class="margin-content">
       <span class="task-row__icon" aria-hidden="true"><span :class="row.icon" /></span>
       <div class="task-row__info">
         <strong class="task-row__name">{{ row.label }}</strong>
@@ -257,7 +257,7 @@ function rewardTitle(reward: any) {
         </span>
         <span v-else class="task-row__no-reward">{{ row.rewardHint }}</span>
       </div>
-      <span class="task-row__status" :class="`is-${row.tone}`">
+      <span class="task-row__status">
         <span :class="STATUS_ICONS[row.tone]" aria-hidden="true" />{{ row.status }}
       </span>
     </span></li>
@@ -282,6 +282,12 @@ function rewardTitle(reward: any) {
   --inset-top: 12px;
 }
 
+.task-row__icon,
+.task-row__status {
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+}
+
 .task-row__icon {
   display: grid;
   width: 40px;
@@ -289,24 +295,7 @@ function rewardTitle(reward: any) {
   place-items: center;
   grid-area: icon;
   border-radius: 12px;
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
   font-size: var(--ui-font-size-large-15);
-}
-
-.task-row.is-done .task-row__icon {
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-}
-
-.task-row.is-claimable .task-row__icon {
-  color: var(--ui-warning);
-  background: var(--ui-warning-soft);
-}
-
-.task-row.is-error .task-row__icon {
-  color: var(--ui-danger);
-  background: var(--ui-danger-soft);
 }
 
 .task-row__info {
@@ -361,34 +350,9 @@ function rewardTitle(reward: any) {
   padding: 0 10px;
   grid-area: status;
   border-radius: 999px;
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
   font-size: var(--ui-content-item-font-height-tiny-12);
   font-weight: var(--fw-600);
   white-space: nowrap;
-}
-
-.task-row__status.is-done {
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-}
-
-.task-row__status.is-claimable {
-  color: var(--ui-warning);
-  background: var(--ui-warning-soft);
-}
-
-.task-row__status.is-progress {
-  color: var(--ui-ink);
-}
-
-.task-row__status.is-off {
-  color: var(--ui-subtle);
-}
-
-.task-row__status.is-error {
-  color: var(--ui-danger);
-  background: var(--ui-danger-soft);
 }
 
 /* 奖励：图标 + 数量，多项横排；额外奖励用虚线描边区分。 */

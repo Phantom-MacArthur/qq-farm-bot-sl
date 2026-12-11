@@ -1,6 +1,5 @@
 import type { LegacyAutoCodeRefreshConfig } from '../../types/config';
 import { ACTIVITY_AUTOMATION_DEFAULTS, AUTOMATION_MODULE_DEFAULTS, FARM_DAILY_DEFAULTS, MUGE_REWARD_DEFAULTS } from '../../config/automation-modules';
-import { normalizeYishuMinPrice, normalizeYishuSellAfterTime } from '../../config/yishuhuanfu';
 import type { AccountConfig, AutomationConfig, BagSeedFallbackStrategy, CaptureSettings, FertilizerLandType, FertilizerMode, FriendBlacklistProfile, GlobalConfig, IntervalConfig, LoginSettings, OfflineReminder, PlantingStrategy, QuietHoursConfig, RankedSeedFallbackStrategy } from '../../types/config';
 export {};
 
@@ -454,23 +453,6 @@ function normalizeAutomationValue(key: string, value: unknown, current: any): an
     if (key === 'fertilizer_smart_seconds') {
         return Math.max(30, Math.min(3600, Number(value) || 300));
     }
-    // 以薯换福的数值项：默认值是数字，这里必须显式夹取，否则会被下面的 `!!value` 折成 true。
-    if (key === 'yishu_scan_friend_limit') {
-        return Math.max(1, Math.min(200, Number.parseInt(String(value), 10) || 200));
-    }
-    if (key === 'yishu_scan_interval_minutes') {
-        return Math.max(5, Math.min(720, Number.parseInt(String(value), 10) || 30));
-    }
-    if (key === 'yishu_sell_min_count') {
-        return Math.max(1, Math.min(10000, Number.parseInt(String(value), 10) || 1));
-    }
-    if (key === 'yishu_sell_min_price') {
-        return normalizeYishuMinPrice(value);
-    }
-    // "HH:MM" 是字符串项，不夹取就会被折成 true，卖薯闸门直接失效。
-    if (key === 'yishu_sell_after_time') {
-        return normalizeYishuSellAfterTime(value);
-    }
     if (key === 'rare_shop_execute_time') {
         return normalizeAutomationTime(value);
     }
@@ -486,10 +468,6 @@ function normalizeAutomationValue(key: string, value: unknown, current: any): an
         return Array.isArray(value)
             ? [...new Set(value.map(gid => String(gid).trim()).filter(gid => /^[1-9]\d*$/.test(gid)))]
             : [];
-    }
-    if (key === 'yishu_sell_mode') {
-        if (value === 'confirm') return 'scan';
-        return ['', 'off', 'manual', 'scan', 'auto'].includes(String(value)) ? String(value) : current;
     }
     if (Object.hasOwn(ACTIVITY_AUTOMATION_DEFAULTS, key)) return value === true;
     return !!value;
@@ -790,6 +768,8 @@ function loadGlobalConfig(): void {
                         deviceId: String(srcDevice.deviceId || 'DESKTOP-PC<WPC>').trim(),
                         userAgent: String(srcDevice.userAgent || '').trim(),
                     },
+                    autoCodeRefresh: normalizeAutoCodeRefresh(data.systemConfig.autoCodeRefresh),
+                    autoStartAccounts: data.systemConfig.autoStartAccounts !== false,
                 };
                 systemConfigMigrated = savedTopVersion !== deviceClientVersion
                     || savedDeviceVersion !== deviceClientVersion

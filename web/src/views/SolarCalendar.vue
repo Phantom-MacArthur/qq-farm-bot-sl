@@ -18,6 +18,7 @@ import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useToastStore } from '@/stores/toast'
+import { visibleEvents } from '@/utils/solar-season'
 
 const { currentAccountId, currentAccount } = storeToRefs(useAccountStore())
 const running = computed(() => !!currentAccount.value?.running)
@@ -56,7 +57,7 @@ function ensureSeasonSelected() {
   if (!seasonTabs.value.some(v => v.id === seasonId.value))
     seasonId.value = seasonTabs.value[seasonTabs.value.length - 1]?.id || 0
 }
-const events = computed<any[]>(() => (calendarData.value?.events || []).filter((v: any) => !season.value || season.value.eventIds.includes(v.id)))
+const events = computed<any[]>(() => visibleEvents(calendarData.value?.events || [], season.value, calendarData.value?.seasons || []))
 const question = computed(() => calendarData.value?.events.find((v: any) => v.id === questionId.value))
 const nextBoundary = computed(() => {
   const snapshotTime = Number(calendarData.value?.serverTime || 0)
@@ -239,7 +240,7 @@ onUnmounted(() => sequence++)
 </script>
 
 <template>
-  <div class="solar">
+  <div class="solar fixed-content-page">
     <PageTabs v-model:value="seasonId" class="solar-tabs">
       <NTab v-for="entry in seasonTabs" :key="entry.id" :name="entry.id" :disabled="busy">
         <span class="inline-flex items-center gap-2">
@@ -254,12 +255,12 @@ onUnmounted(() => sequence++)
       </NTab>
     </PageTabs>
 
-    <div v-if="!currentAccountId" class="solar-empty">
+    <div v-if="!currentAccountId" class="solar-empty panel-scroll-body">
       <span class="i-carbon-calendar" />
       <strong>请先选择账号</strong>
       <small>节令进度按当前账号读取</small>
     </div>
-    <div v-else-if="!showOffline && !calendarData" class="solar-empty">
+    <div v-else-if="!showOffline && !calendarData" class="solar-empty panel-scroll-body">
       <span :class="busy ? 'i-carbon-renew animate-spin' : 'i-carbon-calendar'" />
       <strong>{{ error || (busy ? '正在读取节令日历' : '暂未获取到节令日历') }}</strong>
       <RefreshButton
@@ -301,7 +302,7 @@ onUnmounted(() => sequence++)
       <div v-if="showOffline" class="panel-scroll-body solar-content">
         <OfflineState :retry="firstReadFailed && !isOffline ? manualRefresh : undefined" />
       </div>
-      <div v-else class="panel-scroll-body solar-content">
+      <div v-else class="panel-scroll-body solar-content panel-end-space">
         <div v-if="season?.rewards.length" class="season-reward">
         <span class="line-label">集齐奖励</span>
         <span class="chips">
@@ -404,6 +405,7 @@ onUnmounted(() => sequence++)
 
 /* 页头 */
 .solar-empty {
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -501,6 +503,14 @@ onUnmounted(() => sequence++)
 }
 .term + .term {
   box-shadow: inset 0 1px var(--ui-border);
+}
+
+.term:last-child {
+  padding-block-end: 0;
+}
+
+.term:last-child .date-leaf {
+  margin-block-end: 0;
 }
 .term--open {
   background: var(--seal-soft);

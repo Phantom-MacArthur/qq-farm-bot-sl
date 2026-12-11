@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, watchEffect } from 'vue'
+import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import BaseButton from '@/components/ui/BaseButton.vue'
 
@@ -31,38 +31,6 @@ const emit = defineEmits<{
 
 const history = ref<GitHistory | null>(null)
 const action = ref<'read' | 'next' | null>(null)
-const historyCard = ref<HTMLElement | null>(null)
-const historyHeader = ref<HTMLElement | null>(null)
-const historyBody = ref<HTMLElement | null>(null)
-const historyList = ref<HTMLElement | null>(null)
-const minimumHistoryHeight = ref(0)
-
-watchEffect((onCleanup) => {
-  const card = historyCard.value
-  const header = historyHeader.value
-  const body = historyBody.value
-  const list = historyList.value
-  const rows = Array.from(list?.children ?? []).slice(0, 3)
-  const lastRow = rows[rows.length - 1]
-  if (!card || !header || !body || !list || !lastRow) {
-    minimumHistoryHeight.value = 0
-    return
-  }
-
-  const measure = () => {
-    minimumHistoryHeight.value = Math.ceil(
-      lastRow.getBoundingClientRect().bottom - card.getBoundingClientRect().top
-      + body.scrollTop + card.offsetHeight - card.clientHeight - card.clientTop,
-    )
-  }
-  const observer = new ResizeObserver(measure)
-  observer.observe(header)
-  observer.observe(list)
-  rows.forEach(row => observer.observe(row))
-  measure()
-  onCleanup(() => observer.disconnect())
-}, { flush: 'post' })
-
 let requestId = 0
 const error = ref('')
 const busy = computed(() => props.disabled || action.value !== null)
@@ -123,12 +91,10 @@ watch(() => props.revision, () => void loadHistory('read'), { immediate: true })
 
 <template>
   <section
-    ref="historyCard"
-    class="git-history-card page-card-surface panel-scroll-layout margin-shell"
-    :style="{ minHeight: `max(128px, ${minimumHistoryHeight}px)` }"
+    class="git-history-card page-card-surface margin-shell"
     aria-labelledby="git-history-title"
   >
-    <header ref="historyHeader" class="m-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
+    <header class="m-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
       <h2 id="git-history-title" class="text-sm font-semibold">
         Git 提交历史
       </h2>
@@ -137,11 +103,9 @@ watch(() => props.revision, () => void loadHistory('read'), { immediate: true })
 
     <div
       id="git-history-body"
-      ref="historyBody"
-      class="git-history-body panel-scroll-body"
+      class="git-history-body"
       role="region"
       aria-labelledby="git-history-title"
-      tabindex="0"
     >
       <p v-if="action === 'read'" role="status" class="text-sm text-[var(--ui-muted)]">
         正在读取提交历史…
@@ -153,7 +117,7 @@ watch(() => props.revision, () => void loadHistory('read'), { immediate: true })
         <p v-if="!history.commits.length" class="text-sm text-[var(--ui-muted)]">
           当前分支没有你的提交。
         </p>
-        <ul v-else ref="historyList" class="panel-list list-divider">
+        <ul v-else class="panel-list list-divider">
           <li v-for="item in history.commits" :key="item.commit" class="margin-shell">
             <div class="git-history-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
               <div class="min-w-0">
@@ -206,11 +170,6 @@ watch(() => props.revision, () => void loadHistory('read'), { immediate: true })
   flex: 1 1 auto;
 }
 
-.git-history-body {
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-
 .git-history-body > p,
 .git-history-more {
   margin: 12px 12px;
@@ -223,5 +182,10 @@ watch(() => props.revision, () => void loadHistory('read'), { immediate: true })
 
 .git-history-row {
   margin: 10px 12px;
+}
+
+.git-history-body > :last-child,
+.git-history-body > ul:last-child > li:last-child > .git-history-row {
+  margin-block-end: 0;
 }
 </style>

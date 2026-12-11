@@ -74,7 +74,7 @@ const route = useRoute()
   margin: 0;
   color: var(--ui-ink);
   font-size: 20px;
-  font-weight: 400;
+  font-weight: var(--fw-400);
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;

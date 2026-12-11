@@ -442,7 +442,7 @@ defineExpose({ open })
   margin: 0;
   overflow: hidden;
   font-size: var(--ui-font-size-large-15);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -489,7 +489,7 @@ defineExpose({ open })
   background: var(--ui-primary-soft, #e4f1e7);
   color: #2f6f4b;
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
 }
 
 .escort-error {
@@ -516,7 +516,7 @@ defineExpose({ open })
   background: #fff;
   color: var(--pet-ink-2);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   cursor: pointer;
 }
 
@@ -574,7 +574,7 @@ defineExpose({ open })
 .escort-time h3 {
   margin: 0;
   font-size: var(--ui-font-size-small-13);
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 .escort-time p {
@@ -591,7 +591,7 @@ defineExpose({ open })
 
 .escort-progress span {
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
   color: var(--pet-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -666,7 +666,7 @@ defineExpose({ open })
 .escort-list-heading h3 {
   margin: 0;
   font-size: var(--ui-font-size-medium-14);
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 .escort-rewards h3 span {
@@ -703,7 +703,7 @@ defineExpose({ open })
 .escort-charm-row strong {
   display: block;
   font-size: var(--ui-font-size-small-13);
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 .escort-charm-row p {
@@ -759,7 +759,7 @@ defineExpose({ open })
   background: var(--ui-primary-soft, #e4f1e7);
   color: var(--ui-primary, #438d63);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 .escort-current-ribbon {
@@ -803,7 +803,7 @@ defineExpose({ open })
   border-radius: 999px;
   background: #fff;
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
   color: var(--pet-ink-2);
 }
 
@@ -831,7 +831,7 @@ defineExpose({ open })
   background: #fff;
   color: var(--pet-ink);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   line-height: 1.2;
   cursor: pointer;
   transition:
@@ -871,7 +871,7 @@ defineExpose({ open })
   background: none;
   color: var(--ui-primary, #438d63);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   cursor: pointer;
 }
 
@@ -924,13 +924,13 @@ defineExpose({ open })
   border-radius: 12px;
   background: var(--pet-paper);
   font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: 700;
+  font-weight: var(--fw-400);
   color: var(--pet-muted);
 }
 
 .escort-counts b {
   font-size: var(--ui-font-size-large-15);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   color: var(--pet-accent-deep);
   font-variant-numeric: tabular-nums;
 }
@@ -963,7 +963,7 @@ defineExpose({ open })
   gap: 6px;
   color: var(--pet-ink);
   font-size: var(--ui-font-size-small-13);
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 .escort-head-icon {
@@ -997,7 +997,7 @@ defineExpose({ open })
 .escort-treasure-card dd {
   margin: 0;
   font-size: var(--ui-font-size-small-13);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1053,7 +1053,7 @@ defineExpose({ open })
 
 .escort-log-card summary {
   color: var(--ui-primary, #438d63);
-  font-weight: 800;
+  font-weight: var(--fw-400);
   cursor: pointer;
 }
 
@@ -1083,7 +1083,7 @@ defineExpose({ open })
   margin-top: 4px !important;
   color: var(--pet-ink) !important;
   font-size: var(--ui-font-size-small-13) !important;
-  font-weight: 800;
+  font-weight: var(--fw-400);
 }
 
 /* ---------- 页脚 ---------- */

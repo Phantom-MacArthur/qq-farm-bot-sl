@@ -829,17 +829,6 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
         ? getBagSeedFallbackStrategy() || 'level'
         : getRankedSeedFallbackStrategy();
     const preferredSeed = toNum(getPreferredSeed());
-    const usesYishuInStrategy = preferredSeed === YISHU_SEED_ID
-        && (accountStrategy === 'preferred' || secondStrategy === 'preferred');
-    const eventPlant = usesYishuInStrategy ? null : await plantYishuLands(latestLands, landsToPlant, pacing);
-    const eventLands = eventPlant?.plantedLandIds || [];
-    const used = new Set<number>(eventPlant?.reservedLandIds || eventLands);
-    landsToPlant = landsToPlant.filter(id => !used.has(id));
-    if (eventPlant?.uncertain || pacing.deferred || landsToPlant.length === 0) {
-        if (eventLands.length) await runFertilizerByConfig(eventLands, options);
-        return { plantedLands: eventLands };
-    }
-
     const finishPlanting = async (result: PlantingRoundResult): Promise<PlantingRoundResult> => {
         let fallback: PlantingRoundResult | null = null;
         if (!result.uncertain && !pacing.deferred && result.remainingLandIds.length > 0) {
@@ -849,7 +838,7 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
                 fallback = await plantFromShop(result.remainingLandIds, state, 'cheapest', { ...options, pacing });
             }
         }
-        const plantedLands = [...new Set([...eventLands, ...result.plantedLands, ...(fallback?.plantedLands || [])])];
+        const plantedLands = [...new Set([...result.plantedLands, ...(fallback?.plantedLands || [])])];
         if (plantedLands.length) await runFertilizerByConfig(plantedLands, options);
         return { ...result, ...(fallback || {}), plantedLands, deferredLandIds: result.deferredLandIds };
     };
@@ -883,7 +872,7 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
                 result: 'bag_load_error',
             });
             if (options.propagateErrors) throw e;
-            return { plantedLands: eventLands };
+            return { plantedLands: [] };
         }
 
         const result: PlantingRoundResult = {
@@ -999,18 +988,16 @@ function canPlantYishuOnLand(land: any): boolean {
     const now = getServerTimeSec();
     const end = getYishuActivityEnd(now);
     return !!land?.unlocked && end > now
-        && estimateYishuLand(land, now, end, getAutomation().yishu_plant_maturity_limit).eligible;
+        && estimateYishuLand(land, now, end).eligible;
 }
 
-async function plantYishuLands(lands: any[], empty: number[], pacing: PlantingPacing, mode: 'automatic' | 'preferred' = 'automatic') {
-    if (mode === 'automatic' && getAutomation().yishu_plant !== true) return null;
+async function plantPreferredYishuLands(lands: any[], empty: number[], pacing: PlantingPacing) {
     const now = getServerTimeSec();
     const end = getYishuActivityEnd(now);
     if (!end) return null;
     const candidates = lands.filter(land => land.unlocked && empty.includes(toNum(land.id)));
     if (!candidates.length) return null;
-    const limitMaturityTime = getAutomation().yishu_plant_maturity_limit;
-    const plans = candidates.map(land => estimateYishuLand(land, now, end, limitMaturityTime));
+    const plans = candidates.map(land => estimateYishuLand(land, now, end));
     const seeds = await getBagSeeds();
     const count = toNum(seeds.find((seed: any) => toNum(seed.seedId) === YISHU_SEED_ID)?.count);
     if (count <= 0) return null;
@@ -1020,8 +1007,7 @@ async function plantYishuLands(lands: any[], empty: number[], pacing: PlantingPa
         pacing,
         canPlant: id => {
             const land = candidates.find(item => toNum(item.id) === id);
-            const enabled = mode === 'preferred' ? toNum(getPreferredSeed()) === YISHU_SEED_ID : getAutomation().yishu_plant === true;
-            return enabled && canPlantYishuOnLand(land);
+            return toNum(getPreferredSeed()) === YISHU_SEED_ID && canPlantYishuOnLand(land);
         },
     });
     const deferred = plans.filter(plan => !plan.eligible);
@@ -1048,7 +1034,7 @@ async function plantPreferredSeedFromBag(
     if (seedId === YISHU_SEED_ID) {
         if (!getYishuActivityEnd(getServerTimeSec())) return null;
         const lands = knownLands?.length ? knownLands : (await getAllLands()).lands;
-        return plantYishuLands(lands, landsToPlant, pacing, 'preferred');
+        return plantPreferredYishuLands(lands, landsToPlant, pacing);
     }
 
     const bag = await getBagSeeds();
@@ -1061,22 +1047,25 @@ async function plantPreferredSeedFromBag(
     });
 }
 
+let growthPlantingBudget: { updatedAt: number; planted: number } | undefined;
+
 async function plantTaskSeedFallback(landIds: number[], state: any, pacing: PlantingPacing): Promise<PlantingRoundResult> {
     let result: PlantingRoundResult = { plantedLands: [], remainingLandIds: landIds, uncertain: false };
     let taskSeedId = 0;
-    const target = await require('../task').getGrowthPlantingTarget().catch((error: Error) => {
-        logWarn('任务', `成长任务读取失败，本轮跳过任务种子：${error.message}`);
-        return null;
-    });
+    const target = await require('../task').getGrowthPlantingTarget();
     if (target) {
+        // 两次巡查读取之间，只消费同一份任务快照中的剩余种植数量。
+        if (growthPlantingBudget?.updatedAt !== target.updatedAt || !growthPlantingBudget) {
+            growthPlantingBudget = { updatedAt: target.updatedAt, planted: 0 };
+        }
+        const remaining = target.remaining - growthPlantingBudget.planted;
         const seeds = getAllSeeds().filter((seed: any) => seed.name === target.cropName);
         const seedId = seeds.length === 1 ? toNum(seeds[0].seedId) : 0;
-        if (seedId > 0 && seedId !== YISHU_SEED_ID) {
+        if (remaining > 0 && seedId > 0 && seedId !== YISHU_SEED_ID) {
             taskSeedId = seedId;
-            result = await plantFallbackSeed(seedId, target.remaining, landIds, state, pacing);
+            result = await plantFallbackSeed(seedId, remaining, landIds, state, pacing);
             if (result.plantedLands.length) {
-                const completedPlanting = result.plantedLands.length >= target.remaining;
-                require('../task').invalidateGrowthTaskSnapshot(completedPlanting);
+                growthPlantingBudget.planted += result.plantedLands.length;
                 log('任务', `成长任务：已种植 ${result.plantedLands.length} 株${target.cropName}`, {
                     module: 'farm', event: '成长任务种植', taskId: target.taskId,
                 });
@@ -1560,6 +1549,7 @@ async function runFertilizerForScope(automation: FertilizerSettings, plantedLand
                 reason,
                 type: 'normal',
                 cause: 'container_empty',
+                throttle: { key: `fert_normal_empty:${reasonLabel}`, windowMs: 30 * 60 * 1000 },
             });
         } else if (normalTargets.length === 0) {
             log('施肥', `${reasonLabel}：普通化肥目标为空（传入 ${planted.length} 块，范围: ${selectedLandTypeNames.join('、')}），跳过普通施肥`, {
@@ -1697,7 +1687,6 @@ async function fertilizeOwnLand(landIdInput: unknown, fertilizerTypeInput: unkno
 }
 
 module.exports = {
-    plantYishuLands,
     getRemainingPlantDelayMs,
     getPlantSizeBySeedId,
     plantSeeds,

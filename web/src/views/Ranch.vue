@@ -65,7 +65,7 @@ function selectTab(key: string) {
 </script>
 
 <template>
-  <div class="page-stack ranch-page" :class="{ 'mall-typography': section === 'mall' }">
+  <div class="page-stack ranch-page" :class="{ 'mall-typography': section === 'mall', 'fixed-content-page': section === 'mall' || section === 'illustrated' || current.key === 'bag' || current.key === 'tasks' }">
     <PageTabs v-if="tabs.length > 1" :value="current.key" @update:value="selectTab">
       <NTab v-for="tab in tabs" :key="tab.key" :name="tab.key" :disabled="locked && tab.key !== current.key">
         <span class="inline-flex items-center gap-2"><span :class="tab.icon" />{{ tab.label }}</span>

@@ -467,7 +467,7 @@ function createDataProvider(options: DataProviderOptions) {
             }
 
             // One apply performs the only persistence for this save request.
-            store.applyConfigSnapshot(snapshot, { accountId });
+            store.applyConfigSnapshot(snapshot, { accountId, ownGid: workers[accountId]?.status?.status?.gid });
             const rev = nextConfigRevision();
             const config = buildConfigSnapshotForAccount(accountId);
             const { ui: _ui, ...savedConfig } = store.getConfigSnapshot(accountId);

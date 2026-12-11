@@ -157,7 +157,7 @@ async function refreshItems() {
     <div v-if="filtered.length === 0" class="catalog-empty">
       {{ searchKeyword || typeFilter ? '没有匹配的道具' : '暂无道具数据' }}
     </div>
-    <div v-else class="catalog-table-scroll item-table-scroll">
+    <div v-else class="catalog-table-scroll item-table-scroll panel-end-space">
       <table class="catalog-table item-table w-full table-auto whitespace-nowrap text-center text-sm">
         <colgroup>
           <col class="item-table__name-column">
@@ -213,6 +213,10 @@ async function refreshItems() {
 </template>
 
 <style scoped>
+.item-table > tbody > tr:last-child > td {
+  padding-block-end: 0;
+}
+
 .item-table {
   min-width: 0;
 }
@@ -240,7 +244,7 @@ async function refreshItems() {
 .item-table__name {
   white-space: nowrap;
   font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-weight: 400;
+  font-weight: var(--fw-400);
 }
 
 .item-table__description {
