@@ -17,6 +17,7 @@ export interface Account {
   accesstoken?: string;
   createdAt: number;
   updatedAt: number;
+  wxLoginProvider?: string;
   expires_in?: number;
   expires_at?: number;
   wxCredentialRefreshedAt?: number;

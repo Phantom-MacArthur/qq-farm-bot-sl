@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
+import PetTravelPanel from '@/components/pet/PetTravelPanel.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import type { MallCatalogDto, MallGoodsDto } from '@/stores/commerce'
 import type { DogFoodInfo, PetInfo } from '@/stores/pet'
@@ -47,7 +49,12 @@ const {
 } = storeToRefs(petStore)
 
 const selectedFoodCounts = reactive<Record<number, number>>({})
-const activePetTab = ref<'details' | 'protectLogs'>('details')
+const route = useRoute()
+const activePetTab = ref<'details' | 'travel' | 'protectLogs'>(route.query.tab === 'travel' ? 'travel' : 'details')
+watch(() => route.query.tab, (tab) => {
+  if (tab === 'travel')
+    activePetTab.value = 'travel'
+})
 const showFeedingModal = ref(false)
 /** 只有用户点击刷新才让图标转圈；页面/标签切换引起的自动加载不碰按钮，避免刷新图标闪烁。 */
 const manualRefreshing = ref(false)
@@ -396,7 +403,7 @@ watch([activePetTab, snapshot], ([tab, petSnapshot]) => {
     void loadProtectLogs()
 })
 watch(currentAccountId, () => {
-  activePetTab.value = 'details'
+  activePetTab.value = route.query.tab === 'travel' ? 'travel' : 'details'
   showFeedingModal.value = false
   selectedOffer.value = null
   petOffers.value = []
@@ -429,10 +436,13 @@ watch([currentAccountId, presence], ([id, next]) => {
       <NTab name="details">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-dog-walker" />宠物管理</span>
       </NTab>
+      <NTab name="travel">宠物旅行</NTab>
       <NTab name="protectLogs">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-security" />守护记录</span>
       </NTab>
     </PageTabs>
+    <PetTravelPanel v-if="activePetTab === 'travel'" />
+    <template v-else>
 
     <div class="pet-toolbar panel-titlebar shrink-0 margin-shell"><span class="margin-content">
       <h3 v-if="activePetTab === 'details'" id="pet-roster-title" class="pet-roster__title">
@@ -616,6 +626,7 @@ watch([currentAccountId, presence], ([id, next]) => {
         </p>
       </section>
     </NModal>
+    </template>
   </span></div>
 </template>
 

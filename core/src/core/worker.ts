@@ -33,6 +33,7 @@ const { resetSessionGains, initStatsWithPersistence, saveStats, recordOperation 
 const { initStatusBar, setStatusPlatform, statusData, updateStatusGold } = require('../services/status');
 const { isRareShopAutomationEnabled } = require('../services/rare-shop-auto');
 const { startCloseFriendTimer } = require('../services/close-friend-auto');
+const { startTravelTimer } = require('../services/travel-auto');
 const { setRecordGoldExpHook } = require('../services/status');
 const { cleanupTaskSystem, checkAndClaimTasks, checkAndClaimGrowthTasks, getTaskInfo, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp, getCachedGrowthTaskState, getCachedDailyTaskState } = require('../services/task');
 const {
@@ -647,6 +648,7 @@ function startBusinessLoops(): void {
     startRareShopTimer();
     startSolarCalendarTimer();
     startCloseFriendTimer(workerScheduler, isActivityAutomationReady);
+    startTravelTimer(workerScheduler, isActivityAutomationReady);
 }
 
 function isActivityAutomationReady(): boolean {
@@ -856,6 +858,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
                 });
             }
             startCloseFriendTimer(workerScheduler, isActivityAutomationReady);
+            startTravelTimer(workerScheduler, isActivityAutomationReady);
         }
         scheduleUnifiedNextTick();
     }
@@ -877,6 +880,7 @@ onMasterMessage(async (msg: any) => {
             applyRuntimeConfig(msg.config || {}, true);
         } else if (msg.type === 'yishu_shop_accounts') {
             require('../services/activity-center').setYishuOnlineShopAccounts(msg.accounts);
+            require('../services/travel-auto').setTravelOnlinePeers(msg.accounts);
         } else if (msg.type === 'reload_config') {
             if (typeof loadConfigs === 'function') loadConfigs();
             // 藏品表由 collections 模块单独缓存，不跟着 loadConfigs 走（热同步会更新它们）。
@@ -1303,6 +1307,60 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'forgetYishuHuanfuShareKey':
                     result = await require('../services/activity-center').forgetYishuHuanfuShareKey(args[0]);
+                    break;
+                // 川蜀纪行 · 宠物旅行（活动 2026122501）。服务端签名首参为 accountId 占位，worker 侧传 undefined。
+                case 'getTravelActivity':
+                    result = await require('../services/activity-center').getTravelActivity();
+                    break;
+                case 'getTravelMap':
+                    result = await require('../services/activity-center').getTravelMap();
+                    break;
+                case 'getTravelDiaries':
+                    result = await require('../services/activity-center').getTravelDiaries();
+                    break;
+                case 'getTravelPass':
+                    result = await require('../services/activity-center').getTravelPass();
+                    break;
+                case 'claimTravelPass':
+                    result = await require('../services/activity-center').claimTravelPass();
+                    break;
+                case 'placeTravelItem':
+                    result = await require('../services/activity-center').placeTravelItem(undefined, args[0]);
+                    break;
+                case 'sendTravelInvite':
+                    result = await require('../services/activity-center').sendTravelInvite(undefined, args[0]);
+                    break;
+                case 'acceptTravelInvite':
+                    result = await require('../services/activity-center').acceptTravelInvite(undefined, args[0]);
+                    break;
+                case 'refuseTravelInvite':
+                    result = await require('../services/activity-center').refuseTravelInvite(undefined, args[0]);
+                    break;
+                case 'claimTravelInitialItem':
+                    result = await require('../services/activity-center').claimTravelInitialItem();
+                    break;
+                case 'claimTravelLetter':
+                    result = await require('../services/activity-center').claimTravelLetter();
+                    break;
+                case 'claimTravelSettle':
+                    result = await require('../services/activity-center').claimTravelSettle();
+                    break;
+                case 'buyTravelFood':
+                    result = await require('../services/activity-center').buyTravelFood(undefined, args[0], args[1]);
+                    break;
+                case 'withdrawTravelDog':
+                    result = await require('../services/activity-center').withdrawTravelDog();
+                    break;
+                case 'deployTravelDog':
+                    // 服务层签名是 (accountId, dogId)，accountId 由 worker 持有，
+                    // 这里必须显式占位，否则 dogId 会被塞进 accountId 槽变成 undefined。
+                    result = await require('../services/activity-center').deployTravelDog(undefined, args[0]);
+                    break;
+                case 'unlockTravelCard':
+                    result = await require('../services/activity-center').unlockTravelCard(undefined, args[0]);
+                    break;
+                case 'getTravelCardHolders':
+                    result = await require('../services/activity-center').getTravelCardHolders(args[0]);
                     break;
                 case 'redeemGiftCode':
                     result = await require('../services/giftcode').redeemGiftCode(args[0]);

@@ -1,5 +1,5 @@
 import { WxLoginService } from './service';
-import type { WxCredentialRotatedError } from './service';
+import { getChannel } from './channels/registry';
 
 export {};
 
@@ -22,6 +22,7 @@ export interface PendingWxInfo {
     accountId?: string;
     wxid: string;
     loginBuffer: string;
+    wxLoginProvider?: string;
     refreshtoken: string;
     accesstoken: string;
     nickname: string;
@@ -55,8 +56,9 @@ function errorMessage(error: unknown): string {
 }
 
 /** 刷新接口可能已滚动 token 后才失败，凭证必须能顺着 error 回传给调用方落盘。 */
-function asRotatedCredentialError(error: unknown): WxCredentialRotatedError {
-    return error instanceof Error ? error : new Error(String(error));
+function asRotatedCredentialError(error: unknown) {
+    const tokens = asRecord(asRecord(error).rotated ?? error);
+    return { refreshtoken: tokens.refreshtoken, accesstoken: tokens.accesstoken, message: errorMessage(error) };
 }
 
 function findAccountByWxid(wxid: string, accountId = ''): any {
@@ -153,6 +155,9 @@ async function issueFarmCode(wxid: string, options: { accountId?: string | numbe
     try {
         const account = findAccountByWxid(targetWxid, String(options.accountId || ''));
         if (!account) return { Success: false, Message: '未找到对应的微信扫码账号' };
+        if (account.wxLoginProvider && !getChannel(account.wxLoginProvider).canRefresh) {
+            return { Success: false, Message: '请重新扫码登录' };
+        }
         let loginBuffer = String(account.loginBuffer || '');
         let refreshtoken = String(account.refreshtoken || '');
         let accesstoken = String(account.accesstoken || '');
@@ -170,7 +175,7 @@ async function issueFarmCode(wxid: string, options: { accountId?: string | numbe
             }
             try {
                 // 续期请求不依赖 OAuth 回调 cookie，Ual-Access 头负责鉴权。
-                const refreshed = await wxLogin.refreshLoginBuffer({ openid: targetWxid, refreshtoken, accesstoken, cookies: new Map() });
+                const refreshed = await wxLogin.refreshLoginBuffer({ openid: targetWxid, refreshtoken, accesstoken, provider: account.wxLoginProvider });
                 loginBuffer = refreshed.loginBuffer;
                 refreshtoken = refreshed.refreshtoken;
                 accesstoken = refreshed.accesstoken || accesstoken;
@@ -249,7 +254,7 @@ async function keepWxCredentialAlive(accountLike: any): Promise<AdapterResult> {
                 openid: String(latest.wxid),
                 refreshtoken: String(latest.refreshtoken),
                 accesstoken: String(latest.accesstoken || ''),
-                cookies: new Map(),
+                provider: latest.wxLoginProvider,
             });
             persistCredentialFields(latest.id, {
                 loginBuffer: refreshed.loginBuffer,

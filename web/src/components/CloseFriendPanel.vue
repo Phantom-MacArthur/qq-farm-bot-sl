@@ -256,21 +256,41 @@ function isClaimed(item: { gid: string; createdAt: number }) {
   return claimedKeys.value.has(interactionKey(item))
 }
 
-async function claimReward(item: { gid: string; createdAt: number; eventType: number }) {
+async function claimReward(item: { gid: string; createdAt: number; eventType: number; relationLevel?: number }) {
   const key = interactionKey(item)
   if (claimingKey.value || claimedKeys.value.has(key))
     return
   claimingKey.value = key
   try {
-    await closeFriendStore.claimReward(item.gid, item.eventType || 1)
+    // 必须带上要领取的关系等级：只发 1 级时 2 级以后的奖励会被服务端拒绝（抓包确认）。
+    await closeFriendStore.claimReward(item.gid, item.relationLevel || 1)
     claimedKeys.value = new Set(claimedKeys.value).add(key)
-    toast.success('奖励已领取')
+    toast.success(`已领取 ${item.relationLevel || 1} 级奖励`)
   }
   catch (cause: any) {
     toast.error(cause?.message || '领奖失败')
   }
   finally {
     claimingKey.value = ''
+  }
+}
+
+/** 关系等级高于「已领取等级」时，密友卡片上直接给一个领奖按钮。 */
+async function claimLevelReward(friend: CloseFriendDto) {
+  const level = friend.relationLevel || 1
+  if (!level || busyGid.value)
+    return
+  busyGid.value = friend.gid
+  try {
+    await closeFriendStore.claimReward(friend.gid, level, friend.claimedLevel)
+    toast.success(`${relationBase(friend)} ${level} 级奖励已领取`)
+    await load(true)
+  }
+  catch (cause: any) {
+    toast.error(cause?.message || '领奖失败')
+  }
+  finally {
+    busyGid.value = ''
   }
 }
 
@@ -465,6 +485,9 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
                 </div>
 
                 <div class="cf-friend__ops">
+                  <NButton v-if="friend.rewardClaimable" size="small" type="primary" :loading="busyGid === friend.gid" :disabled="!!busyGid" @click="claimLevelReward(friend)">
+                    领 {{ friend.relationLevel }} 级奖
+                  </NButton>
                   <NButton
                     size="small"
                     secondary

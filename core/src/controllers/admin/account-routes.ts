@@ -275,6 +275,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                     return res.status(400).json({ ok: false, error: '扫码会话已失效或与当前账号不匹配，请重新扫码后保存' });
                 }
                 payload.loginBuffer = boundWxInfo.loginBuffer;
+                payload.wxLoginProvider = boundWxInfo.wxLoginProvider;
                 payload.refreshtoken = boundWxInfo.refreshtoken;
                 payload.accesstoken = boundWxInfo.accesstoken;
                 payload.expires_in = boundWxInfo.expiresIn ?? 0;
