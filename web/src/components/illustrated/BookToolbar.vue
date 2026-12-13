@@ -100,7 +100,7 @@ const filterOptions = computed(() => props.filters.map(entry => ({
   padding: var(--ui-main-card-inset) var(--ui-main-card-inset) 0;
 }
 
-.book-card__body:has(> .offline-state) {
+.book-card__body:has(> :is(.offline-state, .empty-state):only-child) {
   padding: 0;
 }
 </style>

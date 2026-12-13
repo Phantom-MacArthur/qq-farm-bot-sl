@@ -821,19 +821,6 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
   grid-column: 2;
 }
 
-.cf-content > :deep(.empty-state) {
-  padding: 0;
-  row-gap: 12px;
-}
-
-.cf-content > :deep(.empty-state::before) {
-  content: '';
-}
-
-.cf-content > :deep(.empty-state .empty-state__badge) {
-  margin: 0;
-}
-
 .cf-content:has(> .cf-card)::before,
 .cf-content::after {
   content: '';

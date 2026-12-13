@@ -1170,11 +1170,11 @@ onUnmounted(() => {
 .farm-action-state--organic { --state-color: var(--ui-primary); }
 .farm-action-state--farming { --state-color: #a080cc; }
 
-.farm-content {
+.farm-content:not(:has(.empty-state)) {
   padding-inline: var(--ui-main-card-inset);
 }
 
-.farm-content--inset-block {
+.farm-content--inset-block:not(:has(.empty-state)) {
   padding-block-start: var(--ui-main-card-inset);
 }
 

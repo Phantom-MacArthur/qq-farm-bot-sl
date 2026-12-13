@@ -3,6 +3,7 @@ import type { ActivityTabKey } from '@/stores/activity-center'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { ChuanshuMapTab, ChuanshuMemoryTab, ChuanshuTripTab } from '@/components/activity/gameplays/chuanshu'
+import { usePanelFloatingScrollbars } from '@/composables/useFloatingScrollbar'
 import { useAccountStore } from '@/stores/account'
 import { useTravelStore } from '@/stores/travel'
 
@@ -25,14 +26,12 @@ const TABS: Array<{ key: TravelTab, label: string }> = [
 ]
 
 const activeTab = ref<TravelTab>('trip')
+const travelPanel = ref<HTMLElement | null>(null)
+usePanelFloatingScrollbars(travelPanel)
 
 function accountId() {
   return String(currentAccountId.value || '')
 }
-
-/** 旅行中「自己」的那张头像：账号资料里的头像与昵称 */
-const selfAvatar = computed(() => String(accountStore.currentAccount?.avatar || ''))
-const selfName = computed(() => String(accountStore.currentAccount?.nick || accountStore.currentAccount?.name || '我'))
 
 const pendingMap = computed<Record<string, boolean>>(() => pending.value ?? {})
 
@@ -41,6 +40,14 @@ async function refresh() {
   if (!id)
     return
   await travelStore.load(id, true)
+}
+
+async function checkDepartureStatus() {
+  const id = accountId()
+  const loaded = await travelStore.load(id, true)
+  if (id !== accountId() || activeTab.value !== 'trip')
+    return undefined
+  return loaded ? activity.value : null
 }
 
 refresh()
@@ -59,12 +66,15 @@ function place(input: { foodId: string, foodCount?: number, toyId: string, dogId
   }).catch(() => {})
 }
 /**
- * 出发前还有狗在看家：先收回再出发。
- * 守护与旅行互斥，服务端会直接拒绝带着守护狗出发，所以顺序必须是 WithdrawDog → PlaceItem。
+ * 出发前要收回看家的狗再出发。
+ * 守护与旅行只对**同一只狗**互斥（抓包「看护和收回.har」：另一只狗在旅行时
+ * 仍可对空闲狗 DeployDog），所以只有当选中的出游狗就是看家那只时才需要
+ * WithdrawDog → PlaceItem；否则直接出发，别把用户正在看家的狗收掉。
  */
 async function recallAndPlace(input: { foodId: string, foodCount?: number, toyId: string, dogId: string, companionUid?: string, inviteCode?: string }) {
   const id = accountId()
-  if (activity.value?.guardDogId) {
+  const guardId = String(activity.value?.guardDogId || '')
+  if (guardId && guardId === String(input.dogId)) {
     // mutate 失败返回 null（并已弹失败 toast），收回没成功就别继续出发
     const withdrawn = await travelStore.withdrawGuardDog(id)
     if (!withdrawn || id !== accountId())
@@ -127,7 +137,7 @@ function claimInitial() {
 </script>
 
 <template>
-  <div class="pet-travel">
+  <div ref="travelPanel" class="pet-travel">
     <nav class="pet-travel__tabs" role="tablist">
       <button
         v-for="tab in TABS"
@@ -156,16 +166,20 @@ function claimInitial() {
       </button>
     </div>
 
-    <div v-else class="pet-travel__body panel-scroll-body panel-end-space" tabindex="0" aria-label="宠物旅行内容">
+    <div
+      v-else
+      class="pet-travel__body panel-scroll-body panel-end-space"
+      tabindex="0"
+      aria-label="宠物旅行内容"
+    >
       <ChuanshuTripTab
         v-if="activeTab === 'trip' || activeTab === 'coop'"
         :section="activeTab === 'coop' ? 'coop' : 'main'"
         :activity="activity"
         :pending="pendingMap"
         :companion="companion"
-        :self-avatar="selfAvatar"
-        :self-name="selfName"
         :letter-log="travelStore.letterLog"
+        :check-departure-status="checkDepartureStatus"
         @place="place"
         @recall-place="recallAndPlace"
         @invite="invite"
@@ -269,7 +283,8 @@ function claimInitial() {
   cursor: pointer;
 }
 .pet-travel__body {
-  scrollbar-gutter: stable;
+  margin-inline-end: calc(-1 * var(--panel-pad, 12px));
+  padding-inline-end: var(--panel-pad, 12px);
   min-width: 0;
   flex-direction: column;
   gap: 12px;

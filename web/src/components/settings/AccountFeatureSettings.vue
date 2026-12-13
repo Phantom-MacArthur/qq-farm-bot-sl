@@ -746,10 +746,10 @@ async function saveRanchCubs() {
                             {{ dog.name }}
                           </NCheckbox>
                         </div>
-                        <p class="settings-note">从已勾选且空闲的宠物中，选旅行加成最高的一只。</p>
+                        <p class="settings-note">按旅行加成从高到低检查已勾选宠物。</p>
                       </template>
-                      <BaseSwitch v-else v-model="auto.travel_auto_guard_swap" label="固定宠物守护时允许换岗" />
-                      <p class="settings-note">未勾选宠物或当前账号没有所选宠物时，从已拥有的宠物中按加成选择，并允许换岗。</p>
+                      <BaseSwitch v-model="auto.travel_auto_guard_swap" label="允许收回守护犬出游并自动补看护" />
+                      <p class="settings-note">未勾选宠物或当前账号没有所选宠物时，从已拥有的宠物中按加成选择。</p>
                     </template>
                   </div>
                   <template v-if="auto.travel_auto_start_trip">

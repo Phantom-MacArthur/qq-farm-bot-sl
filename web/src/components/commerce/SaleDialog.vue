@@ -35,7 +35,11 @@ function setCount(value: unknown) {
   count.value = Math.max(1, Math.min(props.max ?? 1, Math.trunc(Number(value)) || 1))
 }
 
-watch(() => props.open, () => { count.value = 1 })
+// 共用出售模板：可改数量时默认填满可售上限，左右提供同高的最小和最大按钮。
+watch(() => props.open, (open) => {
+  if (open)
+    setCount(props.max ?? 1)
+}, { immediate: true })
 watch(() => props.max, () => setCount(count.value))
 
 function close() {
@@ -54,23 +58,30 @@ useEventListener('keydown', (event) => {
 <template>
   <Teleport to="body">
     <div v-if="open" class="purchase-mask" @click.self="close">
-      <section class="purchase-dialog mall-typography" role="dialog" aria-modal="true" :aria-label="title">
+      <section class="purchase-dialog mall-typography sale-dialog" role="dialog" aria-modal="true" :aria-label="title">
         <div class="purchase-body">
           <p class="purchase-intro">{{ title }}</p>
           <ul class="purchase-rewards dialog-scroll" :style="{ gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, items.length))}, minmax(0, 1fr))` }">
             <li v-for="(item, index) in items" :key="`${item.id}:${index}`" :title="item.name">
-              <CommerceItemImage :src="item.image || ''" :alt="item.name" size="sm" />
-              <b>×{{ (adjustable ? BigInt(count) : amount(item.count)).toLocaleString() }}</b>
+              <CommerceItemImage :src="item.image || ''" :alt="item.name" size="sm" fit-visible-pixels />
             </li>
           </ul>
 
           <div class="purchase-row">
             <div><span class="purchase-row__label">出售数量</span></div>
-            <BaseInput
-              v-if="adjustable" type="number" :model-value="count" :min="1" :max="max || 1" :precision="0"
-              :input-props="{ inputmode: 'numeric' }" aria-label="出售数量"
-              :disabled="pending || !max" @update:model-value="setCount"
-            />
+            <div v-if="adjustable" class="sale-quantity">
+              <NButton class="sale-quantity__limit" size="small" secondary :disabled="pending || !max || count === 1" @click="setCount(1)">
+                最小
+              </NButton>
+              <BaseInput
+                type="number" size="small" :model-value="count" :min="1" :max="max || 1" :precision="0"
+                :input-props="{ inputmode: 'numeric' }" aria-label="出售数量"
+                :disabled="pending || !max" @update:model-value="setCount"
+              />
+              <NButton class="sale-quantity__limit" size="small" secondary :disabled="pending || !max || count >= max" @click="setCount(max)">
+                最大
+              </NButton>
+            </div>
             <strong v-else class="purchase-row__label">{{ fixedCount.toLocaleString() }}</strong>
           </div>
 
@@ -100,6 +111,55 @@ useEventListener('keydown', (event) => {
 
 <style scoped src="./trade-dialog.css" />
 <style scoped>
+/* 物品预览紧贴标题和数量行，其余区块保留 12px 分隔。 */
+.sale-dialog .purchase-body {
+  --sale-spacing: 12px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--sale-spacing) var(--sale-spacing) 0;
+}
+.sale-dialog .purchase-body::before {
+  content: none;
+}
+.sale-dialog :is(.purchase-intro, .purchase-rewards) {
+  margin: 0;
+}
+.sale-dialog .purchase-rewards li :deep(.item-image--sm) {
+  width: 42px;
+  height: 42px;
+}
+.sale-dialog .purchase-body > .purchase-intro:not(:first-child),
+.sale-dialog .purchase-row--total {
+  padding-block-start: var(--sale-spacing);
+}
+.sale-dialog .purchase-row--total {
+  position: relative;
+  display: flex;
+  gap: var(--sale-spacing);
+  border: 0;
+}
+.sale-dialog .purchase-row--total::before {
+  content: '';
+  position: absolute;
+  inset-inline: calc(-1 * var(--sale-spacing));
+  inset-block-start: calc(var(--sale-spacing) / 2);
+  border-top: 1px solid var(--ui-border);
+}
+.sale-quantity {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+/* 数量快捷按钮对齐 BaseInput 的紧凑数字框，不继承普通弹窗按钮的 30px 高度。 */
+.sale-quantity .sale-quantity__limit {
+  --number-field-height: var(--ui-compact-field-height);
+  --number-field-font-size: var(--ui-font-size-small-13);
+  --n-border-radius: var(--ui-compact-field-radius) !important;
+  --n-padding: 0 6px !important;
+  flex: none;
+  height: var(--number-field-height) !important;
+  font-weight: var(--fw-400);
+}
 .sale-proceeds {
   display: grid;
   gap: 4px;

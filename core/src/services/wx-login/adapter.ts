@@ -23,6 +23,7 @@ export interface PendingWxInfo {
     wxid: string;
     loginBuffer: string;
     wxLoginProvider?: string;
+    wxLoginGuid?: string;
     refreshtoken: string;
     accesstoken: string;
     nickname: string;

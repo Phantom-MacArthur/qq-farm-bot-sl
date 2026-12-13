@@ -141,6 +141,7 @@ export interface TravelFoodDto extends TravelItemDto {
   travelMinutes: number
   tag: string
   effects: string
+  cityWeights?: Record<string, number>
   /** 配置里的食物说明（如「有概率去到成都或者都江堰」） */
   desc: string
   unlocked: boolean
@@ -215,8 +216,10 @@ export interface TravelInviteDto {
   nickname: string
   avatar: string
   level: number
-  /** 1=可邀请 3=好友旅行中 6=已同行 */
+  /** 1=可邀请 3=好友旅行中 4=疲劳中 6=已结伴 */
   state: number
+  /** 我已发出邀请、对方还没处理（与 state 无关：抓包实测待响应时 state 仍是 1） */
+  pending: boolean
   beginTime: number
   endTime: number
   /** 好友已旅行秒数（界面「旅行中 2时44分」= 该值，不是剩余时间） */
@@ -270,7 +273,7 @@ export interface TravelActivityDto {
   level: number
   exp: number
   nextLevelExp: number
-  /** 当前等级解锁的宠物特长 */
+  /** 达到当前等级后已解锁的全部游历特长 */
   levelSkills: TravelSkillDto[]
   /** 当前守护中的宠物犬 id；非空时对应狗要先收回才能出游 */
   guardDogId: string
@@ -301,6 +304,8 @@ export interface TravelActivityDto {
     inviteWindowSec: number
     inviteDeadline: number
     inviteOpen: boolean
+    /** 这次有邀请列表没读到（网关限流）：界面沿用上一次的名单，别把空当权威 */
+    degraded?: boolean
   }
 }
 
@@ -406,7 +411,18 @@ export const useTravelStore = defineStore('travel', () => {
       } as any)
       if (version !== sequence)
         return false
-      activity.value = payload<TravelActivityDto>(response)
+      const next = payload<TravelActivityDto>(response)
+      // 后台把邀请列表读失败时（网关限流，实测刚发完邀请紧接着刷新会整段读不到）
+      // next.invites 是空数组，直接覆盖会让「好友」瞬间清零、要点手工刷新才回来。
+      // 这种情况下同一个账号沿用上一次的名单，其它字段仍用新的。
+      const previous = activity.value
+      if (next.invites?.degraded && previous && loadedAccountId.value === id) {
+        if (!next.invites.sent.length)
+          next.invites.sent = previous.invites.sent
+        if (!next.invites.received.length)
+          next.invites.received = previous.invites.received
+      }
+      activity.value = next
       loadedAccountId.value = id
       letterLog.value = readLetterLog(id)
       return true
@@ -443,7 +459,7 @@ export const useTravelStore = defineStore('travel', () => {
     }
   }
 
-  async function mutate<T>(key: string, request: () => Promise<T>, reload: () => Promise<unknown>) {
+  async function mutate<T>(key: string, request: () => Promise<T>, reload: () => Promise<unknown>, onError?: (error: any) => void) {
     if (pending.value[key])
       return null
     mark(key, true)
@@ -455,6 +471,7 @@ export const useTravelStore = defineStore('travel', () => {
     catch (mutationError) {
       // 失败原因直接走 toast，描述清楚即可，不在页面里留常驻红条
       toast.error(failMessage(mutationError))
+      onError?.(mutationError)
       return null
     }
     finally {
@@ -480,9 +497,14 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
+      const result = payload<any>(response)
       const extra = input.foodCount && input.foodCount > 1 ? `（${input.foodCount} 份食物）` : ''
-      toast.success(input.companionUid ? `已与好友结伴出发${extra}` : `已出发，宠物开始旅行${extra}`)
-      return payload<any>(response)
+      // autoSettled：上一次被「当前不能调整行囊」挡住时，后端已自动补领上一趟游历结算并重发
+      if (result?.autoSettled)
+        toast.success(`已自动领取上一趟游历结算，宠物已出发${extra}`)
+      else
+        toast.success(input.companionUid ? `已与好友结伴出发${extra}` : `已出发，宠物开始旅行${extra}`)
+      return result
     }, () => load(id, true))
   }
 
@@ -493,8 +515,11 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ inviteCode: string, expireMinutes: number }>(response)
-      toast.success(result.inviteCode ? `邀请已发出，邀请码 ${result.inviteCode.slice(0, 8)}…` : '邀请已发出')
+      const result = payload<{ inviteCode: string, expireMinutes: number, note?: string }>(response)
+      if (result.note)
+        toast.success(result.note)
+      else
+        toast.success(result.inviteCode ? `邀请已发出，邀请码 ${result.inviteCode.slice(0, 8)}…` : '邀请已发出')
       return result
     }, () => load(id, true))
   }
@@ -570,10 +595,18 @@ export const useTravelStore = defineStore('travel', () => {
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
-      const result = payload<{ ok: boolean, trip: any }>(response)
-      toast.success('已领取游历结算奖励')
+      const result = payload<{ ok: boolean, trip: any, alreadyClaimed?: boolean }>(response)
+      // 服务端说这份结算已经领过时，别再提示「已领取奖励」，直接把状态刷掉即可
+      if (result?.alreadyClaimed)
+        toast.info('游历结算此前已领取，已刷新状态')
+      else
+        toast.success('已领取游历结算奖励')
       return result
-    }, () => load(id, true))
+    }, () => load(id, true), (error) => {
+      // 服务端说「没有可领取的结算」时，重读状态把可能已过期的结算卡片收起来
+      if (/1049013|没有可领取的结算/.test(failMessage(error)))
+        void load(id, true)
+    })
   }
 
   /** 领到的奖励写进本地记录：奖励 id/count 来自服务端回包，名字用待领信件里的对应项 */

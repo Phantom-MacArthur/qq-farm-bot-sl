@@ -19,8 +19,9 @@ const emit = defineEmits<{
 
 /** 旅行纪念两个分册：明信片册 / 文创藏品（游戏里就是这两个 tab） */
 const tab = ref<'cards' | 'collections'>('cards')
-const expanded = ref(false)
-const PREVIEW = 10
+const rewardsDialog = ref<HTMLDialogElement | null>(null)
+const fragmentsDialog = ref<HTMLDialogElement | null>(null)
+const rewards = computed(() => props.activity?.collection.rewards ?? [])
 /** 点开的明信片：只存 id，详情从最新 activity 里取，解锁成功后能立刻变成「已收录」 */
 const pickedCardId = ref('')
 /** 点开的藏品：详情弹层（描述 + 效果 + 获取途径） */
@@ -83,10 +84,6 @@ const cards = computed<TravelCardDto[]>(() => props.activity?.collection.cards ?
 const pickedCard = computed<TravelCardDto | null>(() => (
   pickedCardId.value ? cards.value.find(card => card.id === pickedCardId.value) ?? null : null
 ))
-const owned = computed(() => props.activity?.collection.owned ?? 0)
-const total = computed(() => props.activity?.collection.total ?? 0)
-const visibleCards = computed(() => (expanded.value ? cards.value : cards.value.slice(0, PREVIEW)))
-const hiddenCount = computed(() => Math.max(0, total.value - PREVIEW))
 const pickedDiary = computed<TravelDiaryDto | null>(() => diaries.value[diaryIndex.value] ?? null)
 /** 日记时间：服务端给 Unix 秒，按浏览器本地时区显示成 2026.12.11 18:20 */
 function diaryTime(ts: number) {
@@ -97,7 +94,6 @@ function diaryTime(ts: number) {
   return `${date.getFullYear()}.${pad(date.getMonth() + 1)}.${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 const collections = computed(() => props.activity?.collections ?? [])
-const ownedCollections = computed(() => collections.value.filter(item => item.owned).length)
 const cardChip = computed(() => props.activity?.cardChip ?? null)
 /** 每日赠送 / 索要剩余次数（GetDailyQuota：{giveLeft:3, askLeft:1}） */
 const quota = computed(() => props.activity?.cardQuota ?? null)
@@ -180,7 +176,7 @@ function stars(count: number) {
 <template>
   <div class="memory">
     <!-- 游历日记拆成独立 tab 后的专属视图；详情弹层在底部共用 -->
-    <div v-if="section === 'diary'" class="memory__body memory__body--single memory__diary">
+    <div v-if="section === 'diary'" class="memory__diary">
       <aside class="memory__side">
         <section class="panel">
           <header class="panel__head panel__head--tight">
@@ -197,9 +193,6 @@ function stars(count: number) {
               class="diary"
               @click="openDiary(index)"
             >
-              <span class="diary__icon">
-                <i class="diary__flap" />
-              </span>
               <span class="diary__body">
                 <span class="diary__title">{{ diary.text || `${diary.city || '川蜀'}的一页` }}</span>
                 <span class="diary__meta">
@@ -211,7 +204,6 @@ function stars(count: number) {
             </button>
           </div>
           <div v-else class="diary-empty">
-            <span class="diary-empty__mark">♪</span>
             <b>还没有日记</b>
             <p>宠物第一次归家后，旅行足迹会出现在这里。</p>
           </div>
@@ -220,63 +212,51 @@ function stars(count: number) {
     </div>
 
     <template v-if="section !== 'diary'">
-    <div class="memory__tabs" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="tab === 'cards'"
-        class="memory__tab"
-        :class="{ 'memory__tab--on': tab === 'cards' }"
-        @click="tab = 'cards'"
-      >
-        明信片册
-      </button>
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="tab === 'collections'"
-        class="memory__tab"
-        :class="{ 'memory__tab--on': tab === 'collections' }"
-        @click="tab = 'collections'"
-      >
-        文创藏品
-      </button>
+    <div class="memory__toolbar">
+      <div class="memory__tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="tab === 'cards'"
+          class="memory__tab"
+          :class="{ 'memory__tab--on': tab === 'cards' }"
+          @click="tab = 'cards'"
+        >
+          明信片册
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="tab === 'collections'"
+          class="memory__tab"
+          :class="{ 'memory__tab--on': tab === 'collections' }"
+          @click="tab = 'collections'"
+        >
+          文创藏品
+        </button>
+      </div>
+      <div class="memory__actions">
+        <button
+          type="button" class="memory__toolbar-button" aria-haspopup="dialog"
+          @click="rewardsDialog?.showModal()"
+        >
+          <span class="i-carbon-gift" aria-hidden="true" />
+          收集奖励
+        </button>
+        <button
+          type="button" class="memory__toolbar-button" aria-haspopup="dialog"
+          @click="fragmentsDialog?.showModal()"
+        >
+          <span class="i-carbon-inventory-management" aria-hidden="true" />
+          碎片管理
+        </button>
+      </div>
     </div>
 
-    <div v-if="tab === 'cards'" class="memory__body">
-    <div class="memory__main">
-      <section class="panel">
-        <header class="panel__head">
-          <div class="panel__title">
-            <h3>四川图鉴</h3>
-            <p>先看看旅途中可能遇见的明信片。</p>
-          </div>
-          <div class="panel__stat">
-            <b>{{ owned }}</b><i>/</i><span>{{ total }} 种</span>
-          </div>
-        </header>
-
-        <p v-if="quota" class="hint">
-          今日还可赠送 {{ quota.giveLeft }} · 索要 {{ quota.askLeft }}
-        </p>
-        <p v-else class="hint">
-          今日额度暂未取到，稍后刷新看看
-        </p>
-
-        <!-- 卡牌碎片·川蜀：用于兑换川蜀明信片卡牌，背包里 1010 的数量 -->
-        <div v-if="cardChip" class="chip">
-          <img v-if="cardChip.image" class="chip__art" :src="travelAsset(cardChip.image)" alt="">
-          <div class="chip__text">
-            <b>{{ cardChip.name }}</b>
-            <small>{{ cardChip.desc || '用于兑换川蜀获取的明信片卡牌。' }}</small>
-            <small v-if="costRange" class="chip__cost">解锁一张需 {{ costRange }} 碎片</small>
-          </div>
-          <span class="chip__count">持有 <b>{{ cardChip.count }}</b></span>
-        </div>
-
+    <section v-if="tab === 'cards'" class="panel">
         <div class="cards">
           <article
-            v-for="card in visibleCards"
+            v-for="card in cards"
             :key="card.id"
             class="card"
             :class="{ 'card--owned': card.owned }"
@@ -299,64 +279,22 @@ function stars(count: number) {
               <span class="card__stars">{{ stars(card.star) }}</span>
             </div>
             <div class="card__meta">
-              <b>{{ card.name }}</b>
-              <span class="card__line">
-                <span class="card__city">{{ card.city || '四川' }}</span>
-                <span class="card__stars-text">{{ stars(card.star) }}</span>
+              <b :title="card.name">{{ card.name }}</b>
+              <span class="card__city" :title="card.city || '四川'">{{ card.city || '四川' }}</span>
+              <span v-if="!card.owned" class="card__state">
+                <img v-if="cardChip?.image" :src="travelAsset(cardChip.image)" alt="">
+                <span>{{ card.cost }}</span>
               </span>
-              <span class="card__state">{{ card.owned ? '已收录' : `碎片 ${card.cost}` }}</span>
             </div>
           </article>
           <div v-if="!cards.length" class="empty">
             还没有拿到图鉴数据
           </div>
         </div>
+    </section>
 
-        <button v-if="hiddenCount" type="button" class="more" @click="expanded = !expanded">
-          <span>{{ expanded ? '收起图鉴' : `其余 ${hiddenCount} 张明信片` }}</span>
-          <i :class="{ 'more__arrow--open': expanded }" />
-        </button>
-      </section>
-    </div>
-
-    <aside class="memory__side">
-      <section class="panel">
-        <header class="panel__head panel__head--tight">
-          <div class="panel__title">
-            <h3>收集奖励</h3>
-            <p>这里只看门槛与领取状态。</p>
-          </div>
-        </header>
-        <ul class="rewards">
-          <li v-for="row in activity?.collection.rewards ?? []" :key="row.target" class="rewards__row">
-            <div class="rewards__text">
-              <TravelItemIcon :image="row.item.image" :name="row.item.name" />
-              <small>×{{ row.item.count }}</small>
-            </div>
-            <div class="rewards__need">
-              <b>{{ row.target }} 种</b>
-              <small>{{ row.state === 'claimable' ? '可领取' : '未达成' }}</small>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-    </aside>
-    </div>
-
-    <div v-else class="memory__body memory__body--single">
-      <section class="panel">
-        <header class="panel__head">
-          <div class="panel__title">
-            <h3>{{ collections[0]?.series || '文创藏品' }}</h3>
-            <p>川蜀纪行限定文创，全部收进珍藏室。</p>
-          </div>
-          <div class="panel__stat">
-            <b>{{ ownedCollections }}</b><i>/</i><span>{{ collections.length }} 件</span>
-          </div>
-        </header>
-
-        <div class="collects">
+    <section v-else class="panel panel--collections">
+        <div v-if="collections.length" class="collects">
           <article
             v-for="item in collections"
             :key="item.id"
@@ -376,16 +314,62 @@ function stars(count: number) {
             <b class="collect__name">{{ item.name }}</b>
             <small class="collect__state">{{ item.owned ? (item.count > 1 ? `已收录 ×${item.count}` : '已收录') : '未收集' }}</small>
           </article>
-          <div v-if="!collections.length" class="empty">
-            还没有藏品数据
+        </div>
+        <div v-else class="empty">
+          还没有藏品数据
+        </div>
+    </section>
+
+    <dialog
+      ref="rewardsDialog"
+      class="rewards-dialog"
+      aria-label="收集奖励"
+      @click.self="rewardsDialog?.close()"
+    >
+      <div class="rewards-dialog__body">
+        <ul v-if="rewards.length" class="rewards">
+          <li
+            v-for="row in rewards"
+            :key="row.target"
+            class="rewards__row"
+            :class="{ 'rewards__row--bear-reward': row.item.name === '熊有成竹' }"
+          >
+            <div class="rewards__text">
+              <TravelItemIcon :image="row.item.image" :name="row.item.name" />
+              <small>×{{ row.item.count }}</small>
+            </div>
+            <div class="rewards__need">
+              <b>{{ row.target }} 种</b>
+              <small>{{ row.state === 'claimable' ? '可领取' : '未达成' }}</small>
+            </div>
+          </li>
+        </ul>
+        <p v-else class="empty">暂无收集奖励</p>
+      </div>
+    </dialog>
+
+    <dialog
+      ref="fragmentsDialog" class="rewards-dialog fragments-dialog" aria-label="碎片管理"
+      @click.self="fragmentsDialog?.close()"
+    >
+      <div class="rewards-dialog__body fragments-dialog__body">
+        <div v-if="cardChip" class="chip">
+          <img v-if="cardChip.image" class="chip__art" :src="travelAsset(cardChip.image)" alt="">
+          <div class="chip__text">
+            <b>{{ cardChip.name }}</b>
+            <small>{{ cardChip.desc || '用于解锁川蜀明信片。' }}</small>
           </div>
         </div>
-
-        <p v-if="collections.length" class="collects__hint">
-          点击任意藏品查看描述与获取途径
-        </p>
-      </section>
-    </div>
+        <dl v-if="cardChip" class="fragments-dialog__details">
+          <div><dt>持有碎片</dt><dd>{{ fragmentCount }}</dd></div>
+          <div v-if="costRange"><dt>单张解锁所需</dt><dd>{{ costRange }}</dd></div>
+          <div v-if="quota"><dt>今日剩余赠送次数</dt><dd>{{ quota.giveLeft }}</dd></div>
+          <div v-if="quota"><dt>今日剩余索要次数</dt><dd>{{ quota.askLeft }}</dd></div>
+        </dl>
+        <p v-else>暂无碎片数据</p>
+        <p v-if="cardChip && !quota">今日额度暂未获取</p>
+      </div>
+    </dialog>
 
     <!-- 明信片详情：文案 / 碎片解锁 / 好友持卡 -->
     <Teleport to="body">
@@ -397,9 +381,6 @@ function stars(count: number) {
           aria-modal="true"
           :aria-label="pickedCard.name"
         >
-          <button type="button" class="sview__close" aria-label="关闭" @click="closeDetail">
-            ×
-          </button>
           <div class="sview__art sview__art--card" :class="{ 'is-locked': !pickedCard.owned }">
             <img
               v-if="pickedCard.image && !failedCards.has(pickedCard.id)"
@@ -408,7 +389,6 @@ function stars(count: number) {
               @error="markFailed(pickedCard.id)"
             >
             <span v-else class="collect__mark">片</span>
-            <span v-if="!pickedCard.owned" class="sview__locked">你还没有这张明信片哦</span>
             <span class="sview__star">{{ stars(pickedCard.star) }}</span>
           </div>
           <div class="sview__body">
@@ -421,11 +401,13 @@ function stars(count: number) {
               {{ pickedCard.desc || '这张明信片还没有配文案。' }}
             </p>
 
-            <!-- 碎片进度：解锁这张卡要多少、现在有多少 -->
-            <div class="frag">
+            <!-- 碎片进度：碎片是「卡牌碎片·川蜀」这一种通用道具，任意卡共用；
+                 所以每张卡看到的是同一个持有数，左边写清「解锁这张卡要多少」。
+                 已收录的卡不再显示这一块——否则「持有 1 / 解锁需 20」会被读成这张卡还差多少。 -->
+            <div v-if="!pickedCard.owned" class="frag">
               <div class="frag__head">
-                <span>卡牌碎片 · 川蜀</span>
-                <b>{{ fragmentCount }}<i>/{{ pickedCard.cost || '—' }}</i></b>
+                <span title="通用碎片，所有明信片共用">卡牌碎片 · 川蜀</span>
+                <span><b>持有 {{ fragmentCount }}</b> / 解锁需 {{ pickedCard.cost || '—' }}</span>
               </div>
               <div class="frag__bar">
                 <i :style="{ width: `${fragPercent(pickedCard)}%` }" :class="{ 'frag__fill--ok': canUnlock(pickedCard) }" />
@@ -453,7 +435,9 @@ function stars(count: number) {
               <small id="travel-card-ask-note">索要功能暂未开放</small>
             </div>
 
-            <!-- 好友持卡：谁有这张卡，索要前先看这里 -->
+            <!-- 好友持卡：谁有这张卡，索要前先看这里。
+                 2026-12-12 实测：40 张卡都返回同一批 23 人、每人 count 恒为 1，
+                 服务端明显没按卡区分「持有几张」，所以这里不再展示 ×N（会误导成「每人只有 1 张」）。 -->
             <div class="holders">
               <div class="holders__head">
                 <span>好友持卡</span>
@@ -464,7 +448,7 @@ function stars(count: number) {
                 <li v-for="row in holders" :key="row.uid" class="holders__row">
                   <span class="holders__avatar" :style="{ background: holderTone(row.uid) }">{{ holderName(row.uid).slice(0, 1) }}</span>
                   <span class="holders__name">{{ holderName(row.uid) }}</span>
-                  <span class="holders__count">×{{ row.count }}</span>
+                  <span class="holders__count">持卡</span>
                 </li>
               </ul>
               <p v-else-if="!holdersLoading" class="holders__empty">
@@ -533,7 +517,6 @@ function stars(count: number) {
             ×
           </button>
           <header class="dview__head">
-            <span class="dview__paw" aria-hidden="true" />
             <h3>游历日记</h3>
           </header>
           <div class="dview__meta">
@@ -595,10 +578,15 @@ function stars(count: number) {
   flex-direction: column;
   gap: 12px;
 }
+.memory__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
 .memory__tabs {
   display: inline-flex;
   gap: 4px;
-  align-self: flex-start;
   padding: 3px;
   border: 1px solid var(--ui-border);
   border-radius: 999px;
@@ -623,16 +611,33 @@ function stars(count: number) {
   background: var(--ui-surface-solid);
   box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
 }
-.memory__body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 16px;
-  align-items: start;
+.memory__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
 }
-.memory__body--single {
-  grid-template-columns: minmax(0, 1fr);
+.memory__toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  background: var(--ui-surface-solid);
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.memory__main,
+.memory__toolbar-button:hover {
+  border-color: var(--ui-border-strong);
+  color: var(--ui-ink);
+}
+.memory__toolbar-button > span {
+  flex: none;
+  font-size: 16px;
+}
 .memory__side {
   display: flex;
   flex-direction: column;
@@ -653,7 +658,11 @@ function stars(count: number) {
   gap: 12px;
 }
 .panel__head--tight {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+}
+.memory__diary .panel,
+.panel--collections {
+  padding: 12px;
 }
 .panel__title h3 {
   margin: 0;
@@ -661,14 +670,9 @@ function stars(count: number) {
   font-weight: 400;
   color: var(--ui-ink);
 }
-.panel__title p {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--ui-muted);
-}
 .panel__stat {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 3px;
   color: var(--ui-muted);
 }
@@ -686,16 +690,10 @@ function stars(count: number) {
   font-size: 12px;
   color: var(--ui-muted);
 }
-.hint {
-  margin: 10px 0 0;
-  font-size: 11px;
-  color: var(--ui-subtle);
-}
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 12px;
-  margin-top: 12px;
 }
 .card {
   overflow: hidden;
@@ -757,69 +755,77 @@ function stars(count: number) {
 }
 .card__meta {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  gap: 6px;
   padding: 9px 11px 11px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .card__meta b {
+  flex: none;
+  white-space: nowrap;
   font-size: 13px;
   color: var(--ui-ink);
 }
-.card__line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
 .card__city {
+  display: inline-flex;
+  align-items: flex-end;
+  min-height: 16px;
+  flex: none;
   font-size: 11px;
+  line-height: 16px;
   color: var(--ui-muted);
-}
-.card__stars-text {
-  font-size: 10px;
-  letter-spacing: 1px;
-  color: var(--ui-subtle);
 }
 .card__state {
-  font-size: 11px;
+  display: inline-flex;
+  align-items: flex-end;
+  min-height: 16px;
+  flex: none;
+  gap: 4px;
+  flex: none;
   color: var(--ui-subtle);
+  margin-inline-start: auto;
+  font-size: 11px;
+  line-height: 16px;
 }
-.card--owned .card__state {
-  color: var(--ui-primary);
+.card__state img {
+  display: block;
+  width: 1.2em;
+  height: 1.2em;
+  object-fit: contain;
 }
-.more {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  margin-top: 12px;
-  padding: 9px 12px;
+.card__state > span {
+  line-height: 16px;
+}
+.rewards-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(200px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  margin: 0;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 0;
   border: 1px solid var(--ui-border);
-  border-radius: 10px;
-  font-size: 12px;
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
-  cursor: pointer;
-}
-.more:hover {
+  border-radius: 18px;
   color: var(--ui-ink);
-  border-color: var(--ui-border-strong);
+  background: var(--ui-surface-solid);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 26%);
+  font-size: 12px;
 }
-.more i {
-  width: 7px;
-  height: 7px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg) translateY(-2px);
-  transition: transform 0.18s ease;
+.rewards-dialog__body {
+  padding: 12px;
 }
-.more__arrow--open {
-  transform: rotate(-135deg) translateY(-2px);
+.rewards-dialog::backdrop {
+  background: rgb(18 22 20 / 46%);
 }
 .rewards {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -828,42 +834,24 @@ function stars(count: number) {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 6px;
-  border-radius: 9px;
-}
-.rewards__row:hover {
-  background: var(--ui-surface-soft);
-}
-.rewards__icon {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  border: 1px solid var(--ui-border);
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
+  padding: 0;
 }
 .rewards__text {
   display: flex;
-  align-items: baseline;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
   flex: 1;
   min-width: 0;
 }
-.rewards__text b {
-  font-size: 12.5px;
-  font-weight: 400;
-  color: var(--ui-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.rewards__text .travel-item-icon {
+  flex: none;
+}
+.rewards__row--bear-reward .travel-item-icon {
+  width: auto;
+  height: 35px;
 }
 .rewards__text small {
-  font-size: 11px;
+  font-size: inherit;
   color: var(--ui-muted);
 }
 .rewards__need {
@@ -873,33 +861,19 @@ function stars(count: number) {
   gap: 1px;
   flex: none;
 }
-.rewards__need b {
-  font-size: 12px;
-  color: var(--ui-ink);
-}
 .rewards__need small {
-  font-size: 10.5px;
+  font-size: inherit;
   color: var(--ui-subtle);
 }
 .diary-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
-  padding: 22px 12px 14px;
+  gap: 12px;
+  padding: 12px;
   border: 1px dashed var(--ui-border-strong);
   border-radius: 11px;
   text-align: center;
-}
-.diary-empty__mark {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  font-size: 15px;
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
 }
 .diary-empty b {
   font-size: 12.5px;
@@ -921,74 +895,70 @@ function stars(count: number) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.fragments-dialog {
+  width: min(320px, calc(100% - 24px));
+}
+.fragments-dialog__body,
+.fragments-dialog__details {
+  display: grid;
+  gap: 12px;
+}
+.fragments-dialog__details,
+.fragments-dialog__details dd,
+.fragments-dialog__body p {
+  margin: 0;
+}
+.fragments-dialog__details > div,
 .chip {
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin: 0 0 12px;
-  padding: 8px 11px;
-  border: 1px dashed color-mix(in srgb, var(--chuanshu-accent) 32%, var(--ui-border));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--chuanshu-accent-soft) 40%, transparent);
+  gap: 8px;
+}
+.fragments-dialog__details > div {
+  justify-content: space-between;
+}
+.fragments-dialog__details dt,
+.fragments-dialog__body p,
+.chip__text small {
+  color: var(--ui-muted);
+}
+.fragments-dialog__details dd {
+  color: var(--ui-primary);
+  font-variant-numeric: tabular-nums;
 }
 .chip__art {
   width: 34px;
   height: 34px;
   flex: none;
-  border-radius: 8px;
   object-fit: contain;
-  background: var(--ui-surface-solid);
 }
 .chip__text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: 1;
+  display: grid;
+  gap: 4px;
   min-width: 0;
 }
-.chip__text b {
-  font-size: 12px;
-  color: var(--ui-ink);
-}
 .chip__text small {
-  font-size: 10.5px;
-  color: var(--ui-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.chip__count {
-  flex: none;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  color: var(--chuanshu-accent);
-  background: var(--ui-surface-solid);
-}
-.chip__count b {
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
+  font-size: inherit;
 }
 .collects {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(6, minmax(84px, 1fr));
   gap: 12px;
-  margin-top: 4px;
+  overflow-x: auto;
 }
 .collect {
   --collect-tone: var(--chuanshu-accent);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 12px 10px 10px;
+  gap: 12px;
+  padding: 12px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
   background: var(--ui-surface-soft);
-  transition: transform 0.15s ease, border-color 0.15s ease;
+  transition: border-color 0.15s ease;
 }
 .collect:hover {
-  transform: translateY(-1px);
   border-color: color-mix(in srgb, var(--collect-tone) 40%, var(--ui-border));
 }
 .collect__art {
@@ -998,9 +968,6 @@ function stars(count: number) {
   aspect-ratio: 1 / 1;
   border-radius: 10px;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 38%,
-    color-mix(in srgb, var(--collect-tone) 22%, transparent),
-    color-mix(in srgb, var(--collect-tone) 8%, transparent));
 }
 .collect__art img {
   width: 88%;
@@ -1036,13 +1003,7 @@ function stars(count: number) {
 }
 .collect:focus-visible {
   outline: 2px solid var(--collect-tone);
-  outline-offset: 2px;
-}
-.collects__hint {
-  margin: 10px 0 0;
-  font-size: 11px;
-  color: var(--ui-subtle);
-  text-align: center;
+  outline-offset: -2px;
 }
 /* 藏品详情弹层：Teleport 到 body，取不到页面的 --chuanshu-* 变量，这里直接给 fallback */
 .sview {
@@ -1210,17 +1171,26 @@ function stars(count: number) {
   outline: 2px solid var(--card-tone);
   outline-offset: 2px;
 }
-.chip__cost {
-  color: var(--chuanshu-accent);
-}
 .sview__card--card .sview__art {
   width: 232px;
-  aspect-ratio: 3 / 4;
-  height: auto;
-  /* 不要被 flex 拉伸：明信片按 3:4 贴左侧，右侧内容自己滚动 */
-  align-self: flex-start;
+  min-height: min(309px, calc(100dvh - 40px));
+}
+.sview__card--card .sview__body {
+  gap: 12px;
+  padding: 12px;
+  font-size: 11.5px;
+}
+.sview__card--card .sview__body h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.sview__card--card .sview__desc {
+  margin: 0;
+  font-size: inherit;
 }
 .sview__art--card img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1229,43 +1199,29 @@ function stars(count: number) {
 .sview__art--card.is-locked img {
   filter: grayscale(1) saturate(0.32) opacity(0.46);
 }
-.sview__locked {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 0 20px;
-  font-size: 12px;
-  line-height: 1.6;
-  text-align: center;
-  color: #8a7a5c;
-  text-shadow: 0 1px 2px rgb(255 255 255 / 55%);
-}
 .frag {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  margin-top: 2px;
+  justify-content: space-between;
+  flex: none;
+  height: 25px;
+  font-size: 10.5px;
 }
 .frag__head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  font-size: 11.5px;
+  gap: 4px;
   color: var(--ui-muted);
 }
 .frag__head b {
-  font-size: 13px;
+  font-size: inherit;
   font-variant-numeric: tabular-nums;
-  color: var(--ui-ink);
-}
-.frag__head i {
-  font-style: normal;
-  font-size: 11px;
-  color: var(--ui-subtle);
+  color: var(--ui-primary);
 }
 .frag__bar {
-  height: 6px;
+  flex: none;
+  height: 4px;
   border-radius: 999px;
   overflow: hidden;
   background: var(--ui-surface-soft);
@@ -1282,8 +1238,13 @@ function stars(count: number) {
 }
 .acts {
   display: flex;
-  gap: 8px;
-  margin-top: 2px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.acts small {
+  font-size: 10.5px;
+  color: var(--ui-muted);
 }
 .act {
   flex: 1;
@@ -1291,7 +1252,7 @@ function stars(count: number) {
   border: 1px solid transparent;
   border-radius: 10px;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 400;
   cursor: pointer;
   transition: filter 0.15s ease;
@@ -1319,7 +1280,6 @@ function stars(count: number) {
   cursor: not-allowed;
 }
 .holders {
-  margin-top: 2px;
   padding: 9px 11px;
   border: 1px solid var(--ui-border);
   border-radius: 11px;
@@ -1333,7 +1293,7 @@ function stars(count: number) {
   color: var(--ui-subtle);
 }
 .holders__head b {
-  font-size: 11.5px;
+  font-size: inherit;
   color: var(--ui-ink);
 }
 .holders__list {
@@ -1379,14 +1339,15 @@ function stars(count: number) {
   color: var(--ui-subtle);
 }
 .sview__quota {
-  margin: 2px 0 0;
+  margin: 0;
   font-size: 10.5px;
   color: var(--ui-subtle);
 }
 @media (max-width: 640px) {
   .sview__card--card .sview__art {
     width: 100%;
-    aspect-ratio: 16 / 10;
+    height: min(190px, 32dvh);
+    min-height: 0;
   }
 }
 
@@ -1403,61 +1364,35 @@ function stars(count: number) {
 
 /* ── 游历日记列表 ───────────────────────────────────────── */
 .diary-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 .diary {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  padding: 9px 11px;
-  border: 1px solid color-mix(in srgb, #d8b98a 34%, transparent);
+  padding: 12px;
+  border: 1px solid var(--ui-border);
   border-radius: 12px;
-  background: linear-gradient(180deg, #fffdf7, #fdf6e7);
+  background: transparent;
   text-align: left;
   cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+  transition: border-color 0.16s ease;
 }
 .diary:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, #b5854a 52%, transparent);
-  box-shadow: 0 6px 16px rgb(120 90 45 / 14%);
-}
-/* 紫色信封：游戏里日记条目的图标 */
-.diary__icon {
-  position: relative;
-  display: block;
-  width: 34px;
-  height: 34px;
-  flex: none;
-  border-radius: 9px;
-  background: linear-gradient(155deg, #a48ddb, #7f68bd);
-  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 12%);
-  overflow: hidden;
-}
-.diary__flap {
-  position: absolute;
-  left: 50%;
-  top: 46%;
-  width: 15px;
-  height: 15px;
-  border-left: 2px solid rgb(255 255 255 / 88%);
-  border-bottom: 2px solid rgb(255 255 255 / 88%);
-  transform: translate(-50%, -50%) rotate(-45deg);
+  border-color: var(--ui-border-strong);
 }
 .diary__body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 12px;
   min-width: 0;
   flex: 1;
 }
 .diary__title {
   font-size: 12.5px;
   font-weight: 400;
-  color: #4a3b2a;
+  color: var(--ui-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1465,9 +1400,9 @@ function stars(count: number) {
 .diary__meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 12px;
   font-size: 10.5px;
-  color: #9b8a72;
+  color: var(--ui-muted);
 }
 .diary__tag {
   padding: 1px 6px;
@@ -1495,16 +1430,18 @@ function stars(count: number) {
   z-index: 60;
   display: grid;
   place-items: center;
-  padding: 18px;
+  padding: 12px;
   background: rgb(28 20 12 / 56%);
   backdrop-filter: blur(3px);
 }
 .dview__card {
   position: relative;
+  display: grid;
+  gap: 12px;
   width: min(430px, 100%);
   max-height: 88vh;
   overflow-y: auto;
-  padding: 18px 20px 16px;
+  padding: 12px;
   border: 1px solid #e6d5b6;
   border-radius: 18px;
   background:
@@ -1516,7 +1453,7 @@ function stars(count: number) {
 .dview__art {
   position: relative;
   height: 126px;
-  margin: -18px -20px 12px;
+  margin: -12px -12px 0;
   overflow: hidden;
   background: #f3dfba;
 }
@@ -1537,8 +1474,8 @@ function stars(count: number) {
 .dview__close {
   position: absolute;
   z-index: 2;
-  top: 10px;
-  right: 10px;
+  top: 12px;
+  right: 12px;
   width: 26px;
   height: 26px;
   border: none;
@@ -1553,8 +1490,7 @@ function stars(count: number) {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  padding-bottom: 10px;
+  padding-bottom: 12px;
   border-bottom: 1px dashed #e3cfae;
 }
 .dview__head h3 {
@@ -1564,35 +1500,11 @@ function stars(count: number) {
   letter-spacing: 1px;
   color: #7a5230;
 }
-.dview__paw {
-  position: relative;
-  width: 11px;
-  height: 9px;
-  border-radius: 50% 50% 46% 46%;
-  background: #c8a06a;
-}
-.dview__paw::before,
-.dview__paw::after {
-  content: '';
-  position: absolute;
-  top: -5px;
-  width: 4px;
-  height: 5px;
-  border-radius: 50%;
-  background: #c8a06a;
-}
-.dview__paw::before {
-  left: 0;
-}
-.dview__paw::after {
-  right: 0;
-}
 .dview__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-top: 10px;
+  gap: 12px;
   font-size: 10.5px;
   color: #9b8464;
 }
@@ -1604,19 +1516,18 @@ function stars(count: number) {
   background: color-mix(in srgb, #8b74c9 16%, transparent);
 }
 .dview__text {
-  margin: 10px 0 0;
+  margin: 0;
   font-size: 12.5px;
   line-height: 1.9;
   color: #5b4a33;
   white-space: pre-wrap;
 }
 .dview__loot {
-  margin-top: 14px;
-  padding-top: 11px;
+  padding-top: 12px;
   border-top: 1px dashed #e3cfae;
 }
 .dview__loot h4 {
-  margin: 0 0 8px;
+  margin: 0 0 12px;
   font-size: 11.5px;
   font-weight: 400;
   color: #7a5230;
@@ -1624,7 +1535,7 @@ function stars(count: number) {
 .dview__loot ul {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: 7px;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1632,7 +1543,7 @@ function stars(count: number) {
 .dview__loot li {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 12px;
   padding: 5px 7px;
   border-radius: 9px;
   background: #fff8e9;
@@ -1679,8 +1590,7 @@ function stars(count: number) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-top: 16px;
+  gap: 12px;
   padding-top: 12px;
   border-top: 1px dashed #e3cfae;
 }

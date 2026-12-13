@@ -101,6 +101,7 @@ function normalizeAccount(raw: any): Account {
     if (typeof source.refreshtoken === 'string') account.refreshtoken = source.refreshtoken.trim();
     if (typeof source.accesstoken === 'string') account.accesstoken = source.accesstoken.trim();
     if (typeof source.wxLoginProvider === 'string') account.wxLoginProvider = source.wxLoginProvider.trim();
+    if (typeof source.wxLoginGuid === 'string') account.wxLoginGuid = source.wxLoginGuid.trim();
     for (const key of ['expires_in', 'expires_at', 'wxCredentialRefreshedAt', 'wxCredentialLastAttemptAt'] as const) {
         const value = Number(source[key]);
         if (Number.isFinite(value) && value > 0) account[key] = value;
@@ -124,7 +125,7 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string; openid
     const cleanAccount: any = {};
     for (const key of [
         'id', 'name', 'code', 'platform', 'uin', 'qq', 'avatar', 'avatarUrl', 'nick',
-        'wxid', 'openid', 'refreshtoken', 'accesstoken', 'loginBuffer', 'wxLoginProvider',
+        'wxid', 'openid', 'refreshtoken', 'accesstoken', 'loginBuffer', 'wxLoginProvider', 'wxLoginGuid',
         'expires_in', 'expires_at', 'wxCredentialRefreshedAt', 'wxCredentialLastAttemptAt', 'wxCredentialRefreshError',
         'wxCredentialNeedsRescan',
     ]) {
@@ -191,6 +192,7 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string; openid
             ...(acc.accesstoken ? { accesstoken: String(acc.accesstoken) } : {}),
             ...(acc.loginBuffer ? { loginBuffer: String(acc.loginBuffer) } : {}),
             ...(acc.wxLoginProvider ? { wxLoginProvider: String(acc.wxLoginProvider) } : {}),
+            ...(acc.wxLoginGuid ? { wxLoginGuid: String(acc.wxLoginGuid) } : {}),
             ...(acc.expires_in ? { expires_in: Number(acc.expires_in) } : {}),
             ...(acc.expires_at ? { expires_at: Number(acc.expires_at) } : {}),
             ...(acc.wxCredentialRefreshedAt ? { wxCredentialRefreshedAt: Number(acc.wxCredentialRefreshedAt) } : {}),

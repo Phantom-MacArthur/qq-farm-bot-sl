@@ -33,7 +33,7 @@ const { resetSessionGains, initStatsWithPersistence, saveStats, recordOperation 
 const { initStatusBar, setStatusPlatform, statusData, updateStatusGold } = require('../services/status');
 const { isRareShopAutomationEnabled } = require('../services/rare-shop-auto');
 const { startCloseFriendTimer } = require('../services/close-friend-auto');
-const { startTravelTimer } = require('../services/travel-auto');
+const { startTravelTimer, scheduleTravelRecheck } = require('../services/travel-auto');
 const { setRecordGoldExpHook } = require('../services/status');
 const { cleanupTaskSystem, checkAndClaimTasks, checkAndClaimGrowthTasks, getTaskInfo, getTaskDailyStateLikeApp, getGrowthTaskStateLikeApp, getCachedGrowthTaskState, getCachedDailyTaskState } = require('../services/task');
 const {
@@ -1195,6 +1195,45 @@ const interactiveFarmMethods = new Set([
     'getLands', 'doFarmOp', 'fertilizeOwnLand', 'fertilizeAllOwnLands', 'useSelfInteractionItemBatch',
 ]);
 
+// 仅允许不依赖当前场景的面板查询绕过自动化队列。
+// 切换场景、进出好友农场及读取无场景 ID 的背包仍需互斥。
+const concurrentPanelReads: ReadonlySet<string> = new Set([
+    'getSchedulers',
+    'getAnalytics',
+    'getLands',
+    'getIllustratedSnapshot',
+    'getSolarCalendar',
+    'getFriends',
+    'getFriendsCache',
+    'getInteractRecords',
+    'getSeeds',
+    'getDiamondBalance',
+    'getDogSkillGiftStatus',
+    'getPetProtectLogs',
+    'getDailyGiftOverview',
+    'getActivityCenterSnapshot',
+    'getCurrentSeasonEvent',
+    'getCurrentSolarTerms',
+    'getCurrentCharityRedFlowerActivity',
+    'getCurrentWeatherActivity',
+    'getCurrentYishuHuanfuActivity',
+    'getPetDiaryRecords',
+    'getPetDiaryFriend',
+    'getTravelMap',
+    'getTravelDiaries',
+    'getTravelPass',
+    'getTravelCardHolders',
+    'getWeatherFriends',
+    'getAutumnActivity',
+    'getMugeActivity',
+    'getMilkTeaActivity',
+    'getShareRewardActivity',
+    'getCloseFriendOverview',
+    'queryYishuHuanfuCatalog',
+    'queryYishuHuanfuRecords',
+    'queryYishuHuanfuShop',
+]);
+
 // 处理来自 Admin 面板的直接调用请求 (如: 购买种子、开关设置等)
 async function handleApiCall(msg: any): Promise<void> {
     const { id, method, args, deadlineAt } = msg;
@@ -1238,7 +1277,8 @@ async function handleApiCall(msg: any): Promise<void> {
                         if (!loginReady || shutdownStarted) throw new Error('账号未连接');
                         return getBag();
                     }, { interactiveRead: true }));
-            } else await runExclusiveAutomationTask(`api:${method}`, async () => {
+            } else {
+                const dispatchPanelMethod = async () => {
                 if (interactiveFarmMethods.has(method) && Date.now() >= deadlineAt) throw new Error('API Timeout');
                 if (!loginReady || shutdownStarted || getWs()?.readyState !== 1) {
                     throw Object.assign(new Error('账号未连接'), { code: shutdownStarted ? shutdownOfflineCode : 'GAME_OFFLINE' });
@@ -1326,6 +1366,8 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'placeTravelItem':
                     result = await require('../services/activity-center').placeTravelItem(undefined, args[0]);
+                    if (getAutomation()?.travel_auto_start_trip === true)
+                        scheduleTravelRecheck(workerScheduler, isActivityAutomationReady, result?.remainingSec);
                     break;
                 case 'sendTravelInvite':
                     result = await require('../services/activity-center').sendTravelInvite(undefined, args[0]);
@@ -1739,8 +1781,16 @@ async function handleApiCall(msg: any): Promise<void> {
             default:
                 error = 'Unknown method';
                 }
-            }, { interactive: interactiveFarmMethods.has(method)
-                || (method === 'getRanchState' && (args[0] === 'dashboard' || args[0] === 'bag')) });
+                };
+                if (concurrentPanelReads.has(method)) {
+                    await dispatchPanelMethod();
+                } else {
+                    await runExclusiveAutomationTask(`api:${method}`, dispatchPanelMethod, {
+                        interactive: interactiveFarmMethods.has(method)
+                            || (method === 'getRanchState' && (args[0] === 'dashboard' || args[0] === 'bag')),
+                    });
+                }
+            }
         }
     } catch (e: any) {
         error = {

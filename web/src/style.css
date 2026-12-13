@@ -1059,8 +1059,17 @@ body {
   --inset-bottom: 0px;
 }
 
-.panel-end-space :is(.empty-state, .offline-state:not(.offline-state--inline)) {
+.panel-end-space .offline-state:not(.offline-state--inline) {
   padding-block-end: 0;
+}
+
+/* 空状态自身负责留白，正文已以空状态收尾时不再加列表底部占位。 */
+.panel-end-space:has(
+  > .empty-state:last-child,
+  > :only-child > .empty-state:only-child,
+  > :only-child > :only-child > .empty-state:only-child
+)::after {
+  content: none;
 }
 
 /* 内容区只有一张卡片时，省去内层卡片外壳，把内容直接放在内容区。
@@ -1081,6 +1090,11 @@ body {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+}
+
+/* 内嵌空状态共用卡片留白，上下左右一致。 */
+:is(.panel-scroll-body, .page-card-surface, .book-card, .n-card) .empty-state {
+  padding: var(--ui-main-card-inset);
 }
 
 /* 内容区内的状态提示直接使用所在卡片的背景和边界。 */
@@ -2397,6 +2411,20 @@ button:disabled,
 /* Shared unfilled progress track; filled segments retain their status colors. */
 .ui-progress-track {
   background: var(--ui-progress-track-bg) !important;
+}
+
+/* 农场经验条模板，供概览和宠物游历共用。 */
+.ui-experience-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.ui-experience-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #5c9fd0, #4b86c5);
+  transition: width 0.5s ease;
 }
 
 /* 区域徽标的背景随主题底色切换，字号和字重由所在区域决定。 */

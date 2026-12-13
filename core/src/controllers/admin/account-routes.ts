@@ -276,6 +276,7 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
                 }
                 payload.loginBuffer = boundWxInfo.loginBuffer;
                 payload.wxLoginProvider = boundWxInfo.wxLoginProvider;
+                payload.wxLoginGuid = boundWxInfo.wxLoginGuid || '';
                 payload.refreshtoken = boundWxInfo.refreshtoken;
                 payload.accesstoken = boundWxInfo.accesstoken;
                 payload.expires_in = boundWxInfo.expiresIn ?? 0;

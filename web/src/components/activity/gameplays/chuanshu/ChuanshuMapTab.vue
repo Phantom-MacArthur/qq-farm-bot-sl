@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import type { TravelActivityDto, TravelCityDto } from '@/stores/travel'
 import { computed, ref, watch } from 'vue'
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import { travelAsset } from './assets'
 
 const props = defineProps<{ activity: TravelActivityDto | null }>()
 
 const cities = computed<TravelCityDto[]>(() => props.activity?.cities ?? [])
-const discovered = computed(() => cities.value.filter(city => city.discovered).length)
-const hiddenCities = computed(() => cities.value.filter(city => city.hidden))
-const cardNames = (city: TravelCityDto) => city.cards.slice(0, 4).map(card => card.name)
+function showPostcardsIfClipped(event: MouseEvent) {
+  const label = event.currentTarget as HTMLElement
+  label.title = label.scrollWidth > label.clientWidth ? label.textContent?.trim() || '' : ''
+}
 
 /** 未解锁统一用地图图集里的锁定图（彩色图只给已发现的城）。 */
 const LOCK_ICON = travelAsset('img_petTravelMap_locking1')
@@ -82,16 +84,6 @@ function select(city: TravelCityDto) {
 
 <template>
   <div class="map">
-    <header class="map__head">
-      <div>
-        <h3>四川游历地图</h3>
-        <p>彩色图是已经去过的城，灰色锁是还没发现的地方。</p>
-      </div>
-      <div class="map__stat">
-        <b>{{ discovered }}</b><i>/</i><span>{{ cities.length }} 已发现</span>
-      </div>
-    </header>
-
     <div class="board">
       <div class="board__stage">
         <div class="board__inner">
@@ -125,15 +117,9 @@ function select(city: TravelCityDto) {
 
       <aside class="board__side">
         <template v-if="selected">
-          <div class="detail" :class="{ 'detail--lock': !selected.discovered }">
+          <div class="detail">
             <div class="detail__art">
-              <img
-                v-if="!failedImages.has(cityIcon(selected))"
-                :src="cityIcon(selected)"
-                alt=""
-                @error="markFailed(cityIcon(selected))"
-              >
-              <span v-else class="detail__fallback">{{ initial(selected) }}</span>
+              <CommerceItemImage :src="cityIcon(selected)" :alt="displayName(selected)" size="sm" fit-visible-pixels />
             </div>
             <div class="detail__head">
               <b>{{ displayName(selected) }}</b>
@@ -181,16 +167,9 @@ function select(city: TravelCityDto) {
         }"
         @click="select(city)"
       >
-        <span class="city__thumb">
-          <img
-            v-if="!failedImages.has(cityIcon(city))"
-            :src="cityIcon(city)"
-            alt=""
-            loading="lazy"
-            @error="markFailed(cityIcon(city))"
-          >
-          <span v-else>{{ initial(city) }}</span>
-        </span>
+        <CommerceItemImage
+          class="city__thumb" :src="cityIcon(city)" alt="" size="sm" fit-visible-pixels
+        />
         <span class="city__body">
           <span class="city__head">
             <b>{{ displayName(city) }}</b>
@@ -199,64 +178,22 @@ function select(city: TravelCityDto) {
           <span class="city__desc">
             {{ city.hidden && !city.discovered ? '隐藏地点，首次到访后揭晓。' : city.desc }}
           </span>
-          <span v-if="cardNames(city).length" class="city__cards">
-            明信片：{{ cardNames(city).join('、') }}<template v-if="city.cards.length > 4">…</template>
-          </span>
+        </span>
+        <span v-if="city.cards.length" class="city__cards" @mouseenter="showPostcardsIfClipped">
+          明信片：{{ city.cards.map(card => card.name).join('、') }}
         </span>
       </button>
     </div>
 
-    <footer v-if="hiddenCities.length" class="map__foot">
-      另有 {{ hiddenCities.length }} 处隐藏地点，首次发现后显示。
-    </footer>
   </div>
 </template>
 
 <style scoped>
 .map {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-.map__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface-solid);
-  box-shadow: var(--ui-shadow-sm);
-}
-.map__head h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 400;
-  color: var(--ui-ink);
-}
-.map__head p {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--ui-muted);
-}
-.map__stat {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  color: var(--ui-muted);
-}
-.map__stat b {
-  font-size: 19px;
-  font-weight: 400;
-  color: var(--ui-ink);
-}
-.map__stat i {
-  font-style: normal;
-  font-size: 12px;
-}
-.map__stat span {
-  font-size: 12px;
 }
 .board {
   display: grid;
@@ -272,25 +209,23 @@ function select(city: TravelCityDto) {
 }
 .board__stage {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   min-width: 0;
+  min-height: 283px;
   border-radius: 12px;
   background: #dfe6cf;
   overflow: hidden;
 }
-.board__inner {
-  position: relative;
-  height: 460px;
-  aspect-ratio: 1432 / 1612;
-  max-width: 100%;
+.board__inner,
+.board__bg {
+  position: absolute;
+  inset: 0;
 }
 .board__bg {
+  display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
-  display: block;
+  object-fit: cover;
+  object-position: center;
 }
 .pin {
   position: absolute;
@@ -369,6 +304,7 @@ function select(city: TravelCityDto) {
 }
 .detail {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
   padding: 12px;
@@ -379,24 +315,11 @@ function select(city: TravelCityDto) {
 .detail__art {
   display: grid;
   place-items: center;
-  height: 104px;
-  border-radius: 10px;
-  background: var(--ui-surface-soft);
-  overflow: hidden;
 }
-.detail__art img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.detail--lock .detail__art img {
-  width: 54px;
-  height: 54px;
-}
-.detail__fallback {
-  font-size: 28px;
-  font-weight: 400;
-  color: var(--ui-subtle);
+.detail__art :deep(.item-image) {
+  width: 49px;
+  height: 49px;
+  border: 0;
 }
 .detail__head {
   display: flex;
@@ -473,13 +396,15 @@ function select(city: TravelCityDto) {
 }
 .cities {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(258px, 100%), 1fr));
   gap: 10px;
 }
 .city {
-  display: flex;
-  gap: 10px;
-  padding: 11px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 8px 12px;
+  padding: 12px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
   background: var(--ui-surface-solid);
@@ -499,29 +424,19 @@ function select(city: TravelCityDto) {
   background: color-mix(in srgb, var(--ui-surface-soft) 62%, var(--ui-surface-solid));
   border-style: dashed;
 }
-.city__thumb {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  flex: none;
-  border-radius: 10px;
-  overflow: hidden;
-  font-size: 17px;
-  font-weight: 400;
-  color: var(--ui-subtle);
-  background: var(--ui-surface-soft);
+.city .city__thumb {
+  align-self: center;
+  width: 46px;
+  height: 46px;
+  border: 0;
+  background: transparent;
 }
-.city__thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.city--hidden .city__thumb img {
+.city--hidden .city__thumb :deep(img) {
   filter: grayscale(1) saturate(0.3) opacity(0.72);
 }
 .city__body {
   display: flex;
+  justify-content: center;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
@@ -543,8 +458,7 @@ function select(city: TravelCityDto) {
 .city--found .city__state {
   color: var(--ui-primary);
 }
-.city__desc,
-.city__cards {
+.city__desc {
   margin: 0;
   font-size: 11.5px;
   line-height: 1.5;
@@ -555,13 +469,14 @@ function select(city: TravelCityDto) {
   overflow: hidden;
 }
 .city__cards {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-subtle);
   font-size: 11px;
-  color: var(--ui-subtle);
-}
-.map__foot {
-  padding: 2px 4px 6px;
-  font-size: 11.5px;
-  color: var(--ui-subtle);
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .empty-line {
   margin: 0;
@@ -572,12 +487,9 @@ function select(city: TravelCityDto) {
   color: var(--ui-subtle);
   text-align: center;
 }
-@media (max-width: 900px) {
+@container (max-width: 640px) {
   .board {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .board__inner {
-    height: 380px;
   }
 }
 b, strong, h2, h3, h4, h5, dt, button { font-weight: 400; }

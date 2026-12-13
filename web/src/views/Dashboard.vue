@@ -214,7 +214,7 @@ useIntervalFn(() => {
           <hr v-if="row.key === 'ranch'" class="ov-exp__divider">
           <div class="ov-exp" :class="{ 'ov-exp--ranch': row.key === 'ranch' }">
             <div class="ov-exp__labels">
-              <span><span class="ui-area-badge" :class="{ 'ui-area-badge--ranch': row.key === 'ranch' }">{{ row.label }}</span> <span class="ov-data">{{ row.key === 'ranch' ? `(Lv.${row.level})` : `Lv.${row.level}` }}</span></span>
+              <span><span class="ui-area-badge" :class="{ 'ui-area-badge--ranch': row.key === 'ranch' }">{{ row.label }}</span> <span class="ov-data">Lv.{{ row.level }}</span></span>
               <span v-if="row.key === 'farm'">种植 <span class="ov-data">{{ status?.levelForecast?.plantedLandCount ?? '--' }}/{{ status?.levelForecast?.unlockedLandCount ?? '--' }}</span></span>
               <span v-else>饲养 <span class="ov-data">{{ ranchOccupancy }}</span></span>
             </div>
@@ -232,8 +232,8 @@ useIntervalFn(() => {
             </div>
             <NTooltip>
               <template #trigger>
-                <div class="ov-exp__track ui-progress-track" tabindex="0" :aria-label="`${row.label}经验：${experienceHint(row)}`">
-                  <div class="ov-exp__bar" :class="{ 'ov-exp__bar--ranch': row.key === 'ranch' }" :style="{ width: `${getExpPercent({ current: row.current, needed: row.needed })}%` }" />
+                <div class="ui-progress-track ui-experience-track" tabindex="0" :aria-label="`${row.label}经验：${experienceHint(row)}`">
+                  <div class="ui-experience-fill" :class="{ 'ov-exp__bar--ranch': row.key === 'ranch' }" :style="{ width: `${getExpPercent({ current: row.current, needed: row.needed })}%` }" />
                 </div>
               </template>
               {{ experienceHint(row) }}
@@ -393,19 +393,6 @@ useIntervalFn(() => {
 
 .ov-exp__value {
   font-variant-numeric: tabular-nums;
-}
-
-.ov-exp__track {
-  height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-}
-
-.ov-exp__bar {
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #5c9fd0, #4b86c5);
-  transition: width 0.5s ease;
 }
 
 .ov-exp__bar--ranch {

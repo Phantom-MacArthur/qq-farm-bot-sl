@@ -436,7 +436,9 @@ watch([currentAccountId, presence], ([id, next]) => {
       <NTab name="details">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-dog-walker" />宠物管理</span>
       </NTab>
-      <NTab name="travel">宠物旅行</NTab>
+      <NTab name="travel">
+        <span class="inline-flex items-center gap-2"><span class="i-carbon-baggage-claim" aria-hidden="true" />宠物旅行</span>
+      </NTab>
       <NTab name="protectLogs">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-security" />守护记录</span>
       </NTab>

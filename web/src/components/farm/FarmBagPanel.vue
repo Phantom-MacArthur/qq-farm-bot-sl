@@ -77,7 +77,7 @@ function itemActions(item: any) {
   if (canUse(item))
     actions.push({ key: 'use', label: '使用', title: '选择使用数量', primary: true })
   if (canSell(item))
-    actions.push({ key: 'sell', label: '出售', title: '出售全部' })
+    actions.push({ key: 'sell', label: '出售', title: '选择出售数量' })
   if (canView(item))
     actions.push({ key: 'view', label: '赠送', title: '查看赠送信息' })
   return actions
@@ -135,7 +135,7 @@ const isSaleConfirmation = computed(() => confirmModal.value.action === 'sell' |
 const saleLines = computed(() => {
   const { action, item, selectedItems } = confirmModal.value
   if (action === 'sell' && item) {
-    const count = originalItems.value.filter(entry => itemKey(entry) === itemKey(item))
+    const count = originalItems.value.filter(entry => itemKey(entry) === itemKey(item) && entry.locked !== true)
       .reduce((sum, entry) => sum + (Number(entry.count) || 0), 0)
     return [{ item, count }]
   }
@@ -152,6 +152,7 @@ const saleLines = computed(() => {
   }
   return [...lines.values()]
 })
+const saleMax = computed(() => confirmModal.value.action === 'sell' ? (saleLines.value[0]?.count ?? 0) : undefined)
 const saleItems = computed(() => saleLines.value.filter(line => line.count > 0).map(({ item, count }) => ({
   id: itemKey(item),
   name: item.name || `物品${item.id}`,
@@ -161,7 +162,7 @@ const saleItems = computed(() => saleLines.value.filter(line => line.count > 0).
 const saleProceeds = computed(() => {
   const totals = new Map<number, { id: number, name: string, image?: string, count: number }>()
   for (const { item, count } of saleLines.value) {
-    const value = Number(item.price) * count
+    const value = Number(item.price) * (saleMax.value === undefined ? count : 1)
     if (!Number.isFinite(value) || value <= 0)
       continue
     const id = Number(item.priceId) || 1001
@@ -372,7 +373,7 @@ function handleSellClick(item: any) {
   }
   confirmModal.value = {
     show: true,
-    title: `出售全部“${item.name || `物品${item.id}`}”`,
+    title: `出售“${item.name || `物品${item.id}`}”`,
     message: '',
     type: 'danger',
     loading: false,
@@ -414,7 +415,7 @@ async function handleUseClick(item: any) {
   }
 }
 
-async function handleConfirm() {
+async function handleConfirm(saleCount?: number) {
   const { action, item, selectedItems, useCount } = confirmModal.value
   if (!currentAccountId.value || !isConnected.value)
     return
@@ -422,12 +423,25 @@ async function handleConfirm() {
   confirmModal.value.loading = true
   try {
     if (action === 'sell' && item) {
-      const sellItems = originalItems.value
-        .filter((it: any) => itemKey(it) === itemKey(item))
-        .map((it: any) => ({ id: it.id, count: it.count, uid: it.uid || 0 }))
+      if (saleCount === undefined || !Number.isSafeInteger(saleCount) || saleCount < 1)
+        return
 
-      if (sellItems.length === 0) {
-        toastStore.error('未找到可出售的物品')
+      let remaining = saleCount
+      const sellItems = []
+      for (const entry of originalItems.value) {
+        if (itemKey(entry) !== itemKey(item) || entry.locked === true)
+          continue
+        const count = Math.min(remaining, Number(entry.count) || 0)
+        if (count <= 0)
+          continue
+        sellItems.push({ id: entry.id, count, uid: entry.uid || 0 })
+        remaining -= count
+        if (remaining === 0)
+          break
+      }
+
+      if (remaining > 0) {
+        toastStore.warning('可出售库存已变化，请重新选择数量')
         return
       }
 
@@ -862,10 +876,6 @@ useIntervalFn(() => active && void loadBag(), 60000)
         <span class="i-carbon-circle-dash animate-spin text-4xl" />
       </div>
 
-      <div v-else-if="items.length === 0 && !multiSelectEnabled" class="page-card-surface rounded-xl text-center text-gray-500 margin-shell"><span class="margin-content !m-8">
-        无可展示物品
-      </span></div>
-
       <template v-else>
         <div v-if="multiSelectEnabled" class="farm-selection-setup">
           <div class="farm-selection-row">
@@ -908,9 +918,9 @@ useIntervalFn(() => active && void loadBag(), 60000)
           </div>
         </div>
 
-        <div :key="selectedCategory" role="region" aria-label="背包物品列表" tabindex="0">
-          <EmptyState v-if="!filteredItems.length" bare :title="searchKeyword.trim() ? '没有匹配的物品' : '这个分类暂无物品'" icon="i-carbon-box" />
-          <div v-else class="bag-item-grid">
+        <EmptyState v-if="!filteredItems.length" bare :title="searchKeyword.trim() ? '没有匹配的物品' : items.length ? '这个分类暂无物品' : '背包暂无物品'" icon="i-carbon-box" />
+        <div v-else :key="selectedCategory" role="region" aria-label="背包物品列表" tabindex="0">
+          <div class="bag-item-grid">
             <BagItemCard
               v-for="item in filteredItems"
               :key="itemKey(item)"
@@ -949,6 +959,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
       :title="confirmModal.title"
       :items="saleItems"
       :proceeds="saleProceeds"
+      :max="saleMax"
       :pending="confirmModal.loading"
       @confirm="handleConfirm"
       @close="handleCancel"
@@ -1160,7 +1171,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
   flex-wrap: nowrap;
 }
 
-.bag-toolbar + .panel-scroll-body:not(:has(> .offline-state))::before {
+.bag-toolbar + .panel-scroll-body:not(:has(> :is(.offline-state, .empty-state):first-child))::before {
   content: '';
   display: block;
   block-size: 12px;

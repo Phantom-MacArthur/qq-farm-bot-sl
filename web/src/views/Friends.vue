@@ -1585,8 +1585,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 
 .friends-tab > :first-child:not(.panel-list),
 .visitors-tab > :first-child:not(.panel-list),
-.blacklist-tab,
-.friends-empty {
+.blacklist-tab {
   margin-block-start: var(--panel-pad);
 }
 

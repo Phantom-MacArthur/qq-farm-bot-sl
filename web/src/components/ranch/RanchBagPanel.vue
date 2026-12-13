@@ -36,10 +36,24 @@ const RANK: Record<Exclude<Category, 'all'>, number> = { product: 0, coop: 1, sh
 /** 设施类型：窝 6、棚 7，放养时只列出适用的设施。 */
 const PEN_TYPE: Record<string, number> = { 窝: 6, 棚: 7 }
 
-const { state, loading } = storeToRefs(useRanchStore())
+const { state } = storeToRefs(useRanchStore())
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { refresh } = useRanchLoader('bag')
 const { disabled, request } = useRanchActions()
+const refreshing = ref(false)
+
+async function refreshManually() {
+  if (refreshing.value)
+    return
+  refreshing.value = true
+  try {
+    await refresh()
+  }
+  finally {
+    refreshing.value = false
+  }
+}
+
 
 const items = computed<any[]>(() => state.value?.bag || [])
 const pens = computed<any[]>(() => (state.value?.facilities || []).filter((f: any) => f.ranch && f.state !== 2))
@@ -121,7 +135,7 @@ function actionsFor(item: any): BagAction[] {
   else if (item.animalId)
     actions.push({ key: 'place', label: '放养', title: `放养${item.name}`, submit: '放养', primary: true })
   if (item.canSell)
-    actions.push({ key: 'sell', label: '出售', title: `出售${item.name}`, submit: '下一步' })
+    actions.push({ key: 'sell', label: '出售', title: `出售${item.name}`, submit: '确认' })
   return actions
 }
 
@@ -132,6 +146,7 @@ watch(currentAccountId, () => {
   active.value = null
 })
 const destination = ref<string>('')
+const salePending = ref(false)
 const activeAction = computed(() => active.value?.action)
 const activeItem = computed(() => active.value?.item)
 const activeMax = computed(() => {
@@ -162,6 +177,32 @@ function submit(count: number) {
     void request(action.key, { uid: item.uid, itemId: item.id, ranchId: action.key === 'place' ? destination.value : undefined, count })
   }
 }
+async function submitSale(count: number) {
+  const selection = active.value
+  if (!selection || selection.action.key !== 'sell' || salePending.value || disabled.value
+    || !Number.isSafeInteger(count) || count < 1 || count > activeMax.value)
+    return
+
+  const { item } = selection
+  const rewards = (item.sellPrices as RanchItem[] || []).map(price => ({
+    id: price.id,
+    count: (BigInt(price.count) * BigInt(count)).toString(),
+  }))
+  salePending.value = true
+  try {
+    // 校验服务端报价与弹窗中已确认的数量、收益一致，再提交出售。
+    await request('sell', { uid: item.uid, itemId: item.id, count }, {
+      costItems: [{ id: Number(item.id), count: String(count) }],
+      rewards,
+    })
+  }
+  finally {
+    salePending.value = false
+    if (active.value === selection)
+      active.value = null
+  }
+}
+
 function caption(item: any) {
   if (!item)
     return ''
@@ -176,70 +217,81 @@ watch(category, () => {
 </script>
 
 <template>
-  <section class="page-card-surface panel-scroll-layout ranch-bag">
-    <header class="panel-titlebar panel-titlebar--flush shrink-0">
-      <div class="bag-toolbar">
-        <BaseInput v-model="keyword" type="search" clearable placeholder="输入名称搜索" />
-        <BaseSelect v-model="category" :options="categoryOptions" fit-width aria-label="背包分类" />
-        <div class="page-toolbar__actions">
-          <NButton class="panel-multiselect-toggle" size="medium" :type="batchAction ? 'default' : 'primary'" :secondary="!batchAction" :aria-label="batchAction ? '取消' : '多选'" :disabled="disabled" @click="batchAction = batchAction ? null : 'useCan'">
-            <span class="i-carbon-checkbox-checked" aria-hidden="true" />
-            <span class="panel-multiselect-toggle__label">{{ batchAction ? '取消' : '多选' }}</span>
-          </NButton>
-          <RefreshButton title="刷新背包" :loading="loading" :disabled="disabled" @click="refresh" />
-        </div>
-      </div>
-    </header>
-    <div class="ranch-bag-body panel-scroll-body panel-end-space">
-      <RanchGate @retry="refresh">
-        <div v-if="batchAction" class="bag-batch">
-          <div class="farm-mode-switch" role="group" aria-label="多选操作类型">
-            <button v-for="action in batchActions" :key="action.key" type="button" :aria-pressed="batchAction === action.key" @click="batchAction = action.key">
-              {{ action.label }}
-            </button>
-          </div>
-          <div class="farm-selectbar">
-            <span aria-live="polite">已选 {{ selected.length }}/{{ eligibleUids.length }}（每批最多 50 项）</span>
-            <span v-if="batchAction === 'useCan' || batchAction === 'place'">每个选中批次处理 1 件</span>
-            <span class="farm-selectbar__links">
-              <button type="button" @click="selected = eligibleUids.slice(0, 50)">全选</button>
-              <button type="button" @click="selected = []">清空</button>
-            </span>
-            <NButton v-if="selected.length" :type="batchAction === 'sell' ? 'error' : 'primary'" :disabled="disabled" @click="submitBatch">
-              {{ batchActions.find(action => action.key === batchAction)?.submit }}
+  <section class="page-card-surface panel-scroll-layout ranch-bag margin-shell">
+    <div class="margin-content">
+      <header class="panel-titlebar panel-titlebar--flush margin-shell">
+        <div class="margin-content">
+          <BaseInput v-model="keyword" type="search" clearable placeholder="输入名称搜索" />
+          <BaseSelect v-model="category" :options="categoryOptions" fit-width aria-label="背包分类" />
+          <div class="page-toolbar__actions bag-toolbar__actions">
+            <NButton
+              class="panel-multiselect-toggle"
+              size="medium"
+              :type="batchAction ? 'default' : 'primary'"
+              :secondary="!batchAction"
+              :aria-label="batchAction ? '取消' : '多选'"
+              :title="batchAction ? '取消' : '多选'"
+              :disabled="disabled"
+              @click="batchAction = batchAction ? null : 'useCan'"
+            >
+              <span class="i-carbon-checkbox-checked" aria-hidden="true" />
+              <span class="panel-multiselect-toggle__label">{{ batchAction ? '取消' : '多选' }}</span>
             </NButton>
+            <RefreshButton title="刷新背包" :loading="refreshing" :disabled="disabled" @click="refreshManually" />
           </div>
         </div>
-        <EmptyState v-if="!filtered.length" bare title="这个分类暂无物品" icon="i-carbon-box" />
-        <div v-else class="bag-item-grid" role="region" aria-label="牧场背包物品列表">
-          <BagItemCard
-            v-for="item in filtered"
-            :key="item.uid"
-            v-bind="CATEGORY_APPEARANCE[categoryOf(item)]"
-            :name="item.name || `物品${item.id}`"
-            :image="item.image"
-            :image-failed="failed[item.uid]"
-            :locked="item.locked"
-            :quantity="formatCount(item.count)"
-            :prices="item.sellPrices?.map((price: RanchItem) => ({ ...price, count: formatCount(price.count) }))"
-            :actions="actionsFor(item)"
-            :inline-actions="!!item.animalId"
-            :actions-disabled="disabled"
-            :selecting="!!batchAction"
-            :selectable="eligible(item)"
-            :selection-disabled="disabled || (selected.length >= 50 && !selected.includes(String(item.uid)))"
-            :selected="selected.includes(String(item.uid))"
-            @action="open(item, $event)"
-            @toggle="toggleItem(item)"
-            @image-error="failed[item.uid] = true"
-          >
-            <template #meta>
-              <span v-if="item.giantCub" class="is-giant">巨大</span>
-              <span v-if="item.product?.weightX10" title="重量">{{ (item.product.weightX10 / 100).toFixed(2).replace(/\.?0+$/, '') }}kg</span>
-            </template>
-          </BagItemCard>
-        </div>
-      </RanchGate>
+      </header>
+      <div class="ranch-bag-body panel-scroll-body panel-end-space">
+        <RanchGate @retry="refresh">
+          <div v-if="batchAction" class="bag-batch">
+            <div class="farm-mode-switch" role="group" aria-label="多选操作类型">
+              <button v-for="action in batchActions" :key="action.key" type="button" :aria-pressed="batchAction === action.key" @click="batchAction = action.key">
+                {{ action.label }}
+              </button>
+            </div>
+            <div class="farm-selectbar">
+              <span aria-live="polite">已选 {{ selected.length }}/{{ eligibleUids.length }}（每批最多 50 项）</span>
+              <span v-if="batchAction === 'useCan' || batchAction === 'place'">每个选中批次处理 1 件</span>
+              <span class="farm-selectbar__links">
+                <button type="button" @click="selected = eligibleUids.slice(0, 50)">全选</button>
+                <button type="button" @click="selected = []">清空</button>
+              </span>
+              <NButton v-if="selected.length" :type="batchAction === 'sell' ? 'error' : 'primary'" :disabled="disabled" @click="submitBatch">
+                {{ batchActions.find(action => action.key === batchAction)?.submit }}
+              </NButton>
+            </div>
+          </div>
+          <EmptyState v-if="!filtered.length" bare :title="keyword.trim() ? '没有匹配的物品' : '这个分类暂无物品'" icon="i-carbon-box" />
+          <div v-else class="bag-item-grid" role="region" aria-label="牧场背包物品列表">
+            <BagItemCard
+              v-for="item in filtered"
+              :key="item.uid"
+              v-bind="CATEGORY_APPEARANCE[categoryOf(item)]"
+              :name="item.name || `物品${item.id}`"
+              :image="item.image"
+              :image-failed="failed[item.uid]"
+              :locked="item.locked"
+              :quantity="formatCount(item.count)"
+              :prices="item.sellPrices?.map((price: RanchItem) => ({ ...price, count: formatCount(price.count) }))"
+              :actions="actionsFor(item)"
+              :inline-actions="!!item.animalId"
+              :actions-disabled="disabled"
+              :selecting="!!batchAction"
+              :selectable="eligible(item)"
+              :selection-disabled="disabled || (selected.length >= 50 && !selected.includes(String(item.uid)))"
+              :selected="selected.includes(String(item.uid))"
+              @action="open(item, $event)"
+              @toggle="toggleItem(item)"
+              @image-error="failed[item.uid] = true"
+            >
+              <template #meta>
+                <span v-if="item.giantCub" class="is-giant">巨大</span>
+                <span v-if="item.product?.weightX10" title="重量">{{ (item.product.weightX10 / 100).toFixed(2).replace(/\.?0+$/, '') }}kg</span>
+              </template>
+            </BagItemCard>
+          </div>
+        </RanchGate>
+      </div>
     </div>
 
     <SaleDialog
@@ -250,8 +302,9 @@ watch(category, () => {
       :proceeds="activeItem.sellPrices || []"
       :max="activeMax"
       :confirm-text="activeAction.submit"
+      :pending="salePending"
       @close="active = null"
-      @confirm="submit"
+      @confirm="submitSale"
     />
     <RanchAmountDialog
       v-else
@@ -278,44 +331,40 @@ watch(category, () => {
 .ranch-bag {
   overflow: clip;
 }
-.bag-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-  margin: var(--ui-main-card-inset);
+.bag-toolbar__actions {
+  flex: none;
+  flex-wrap: nowrap;
 }
+
 .bag-batch {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  padding-block-end: var(--ui-main-card-inset);
 }
 
 .ranch-bag-body > .bag-item-grid {
   --bag-item-min-width: 144px;
 }
 
-.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid)) {
+.ranch-bag-body {
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  grid-template-columns: var(--ui-main-card-inset) minmax(0, 1fr) var(--ui-main-card-inset);
   align-content: start;
-  row-gap: 12px;
 }
 
-.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid)) > *,
-.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid))::before,
-.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid))::after {
+.ranch-bag-body > *,
+.ranch-bag-body::before,
+.ranch-bag-body::after {
   grid-column: 2;
 }
 
-.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid))::before,
-.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid))::after {
+.ranch-bag-body:has(> :is(.bag-batch, .bag-item-grid))::before {
   content: '';
-  block-size: 0;
+  block-size: var(--ui-main-card-inset);
 }
+
 
 .is-giant {
   color: var(--ui-warning);

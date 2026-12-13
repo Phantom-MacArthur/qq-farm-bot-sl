@@ -99,6 +99,7 @@ function mountWxLoginRoutes(app: Application, _ctx: AdminContext): void {
                 refreshtoken: task.session.refreshtoken || '',
                 accesstoken: task.session.accesstoken || '',
                 loginBuffer: task.session.loginBuffer || '',
+                wxLoginGuid: String(task.session.providerData?.guid || ''),
                 nickname: task.session.nickname || '',
                 wxLoginProvider: getChannel(task.session.channel).id,
                 expiresIn: task.session.expires_in,

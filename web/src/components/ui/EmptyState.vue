@@ -30,7 +30,7 @@ withDefaults(defineProps<{
   min-width: 0;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: var(--ui-main-card-inset);
   text-align: center;
 }
 
@@ -38,7 +38,6 @@ withDefaults(defineProps<{
   display: grid;
   width: 56px;
   height: 56px;
-  margin-bottom: 8px;
   place-items: center;
   border-radius: 18px;
   color: var(--ui-muted);
@@ -73,6 +72,5 @@ withDefaults(defineProps<{
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  margin-top: 10px;
 }
 </style>

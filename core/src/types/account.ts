@@ -18,6 +18,8 @@ export interface Account {
   createdAt: number;
   updatedAt: number;
   wxLoginProvider?: string;
+  /** 扫码会话注册的 32 位 guid（应用宝渠道随凭据留痕；旧账号无此字段）。 */
+  wxLoginGuid?: string;
   expires_in?: number;
   expires_at?: number;
   wxCredentialRefreshedAt?: number;
