@@ -204,7 +204,7 @@ watch(() => props.constellation, (value) => {
   color: #2e8a66;
   background: #e6f4ed;
   transform: translateY(-50%);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .group-strip__lock,
 .group-strip__done {
@@ -244,7 +244,7 @@ watch(() => props.constellation, (value) => {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 18px;
+  padding-block-end: 18px;
   color: #2b493f;
   font-size: var(--ui-font-size-large-15);
 }
@@ -260,7 +260,7 @@ watch(() => props.constellation, (value) => {
   color: #8d633f;
   background: #fff8df;
   font-family: Arial, sans-serif;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
   line-height: 1;
   text-align: center;

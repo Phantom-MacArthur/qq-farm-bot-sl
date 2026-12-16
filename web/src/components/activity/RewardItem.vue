@@ -112,6 +112,8 @@ img {
   filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.28));
 }
 .reward-item__placeholder {
+  display: grid;
+  place-items: center;
   width: 25px;
   height: 25px;
   border: 2px solid currentColor;
@@ -123,7 +125,6 @@ img {
   display: block;
   width: 7px;
   height: 7px;
-  margin: 7px;
   border-radius: 50%;
   background: currentColor;
 }
@@ -168,7 +169,7 @@ b {
   right: 4px;
   bottom: 2px;
   color: white;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1;
   text-shadow: 0 1px 3px #102d55;
 }

@@ -14,7 +14,27 @@ export function useCopyFeedback(duration = COPY_FEEDBACK_MS) {
   }
 
   async function copy(text: string) {
-    await navigator.clipboard.writeText(text)
+    try {
+      await navigator.clipboard.writeText(text)
+    }
+    catch {
+      const previousFocus = document.activeElement
+      const field = document.createElement('textarea')
+      field.value = text
+      field.readOnly = true
+      field.style.cssText = 'position:fixed;inset:0 auto auto 0;opacity:0;pointer-events:none'
+      document.body.append(field)
+      try {
+        field.select()
+        if (!document.execCommand('copy'))
+          throw new Error('复制失败')
+      }
+      finally {
+        field.remove()
+        if (previousFocus instanceof HTMLElement)
+          previousFocus.focus({ preventScroll: true })
+      }
+    }
     clearTimeout(timer)
     copied.value = true
     timer = setTimeout(() => {

@@ -12,11 +12,27 @@ const { listChannels, getChannel, isChannelAvailable } = require('../../services
 const TARGET_APP_ID = 'wx5306c5978fdb76e4';
 const TASK_TTL_MS = 110_000;
 type Status = ScanStatus | 'ready_for_code' | 'failed';
-interface Task { id: string; accountId: string; createdAt: number; status: Status; session: WxLoginSession; qr: Buffer; code?: string; pending?: Promise<void>; }
+type Action = 'poll' | 'confirm' | 'code';
+interface Task {
+    id: string;
+    accountId: string;
+    expiresAt: number;
+    expiryTimer?: NodeJS.Timeout;
+    status: Status;
+    session: WxLoginSession;
+    qr: Buffer;
+    code?: string;
+    pending?: { action: Action; result: Promise<void> };
+}
 const tasks = new Map<string, Task>();
 const wxLogin = new WxLoginService();
 
-function destroy(task: Task): void { wxLogin.destroy(task.session); task.code = undefined; tasks.delete(task.id); }
+function destroy(task: Task): void {
+    clearTimeout(task.expiryTimer);
+    wxLogin.destroy(task.session);
+    task.code = undefined;
+    tasks.delete(task.id);
+}
 function publicTask(task: Task) {
     const channel = getChannel(task.session.channel);
     return {
@@ -26,27 +42,53 @@ function publicTask(task: Task) {
         channel: channel.id,
         channel_label: channel.label,
         can_refresh: channel.canRefresh,
-        expires_at: Math.floor((task.createdAt + TASK_TTL_MS) / 1000),
+        expires_at: Math.floor(task.expiresAt / 1000),
     };
 }
+
+function requireActiveTask(task: Task | undefined, res: Response): task is Task {
+    if (task && Date.now() < task.expiresAt && tasks.get(task.id) === task) return true;
+    if (task) destroy(task);
+    res.status(404).json({ ok: false, error: '二维码任务已取消或过期，请重新获取' });
+    return false;
+}
+
 function findTask(req: Request, res: Response): Task | null {
     const task = tasks.get(String(req.params.taskId || ''));
-    if (!task || Date.now() - task.createdAt > TASK_TTL_MS) { if (task) destroy(task); res.status(404).json({ ok: false, error: 'Login task not found or expired' }); return null; }
-    return task;
+    return requireActiveTask(task, res) ? task : null;
 }
+
 async function createTask(accountId: string, channelId?: string): Promise<Task> {
     const { session, qr } = await wxLogin.createQrSession(channelId);
-    const task: Task = { id: crypto.randomBytes(32).toString('hex'), accountId, createdAt: Date.now(), status: 'waiting', session, qr };
+    const task: Task = {
+        id: crypto.randomBytes(32).toString('hex'), accountId, expiresAt: Date.now() + TASK_TTL_MS,
+        status: 'waiting', session, qr,
+    };
     tasks.set(task.id, task);
+    task.expiryTimer = setTimeout(() => destroy(task), TASK_TTL_MS);
+    task.expiryTimer.unref();
     return task;
 }
-async function poll(task: Task): Promise<void> { if (task.status === 'authorized' || task.status === 'ready_for_code') return; task.status = await wxLogin.poll(task.session); }
-async function confirm(task: Task): Promise<void> {
-    if (task.status !== 'authorized') throw new Error('Waiting for scan authorization');
-    await wxLogin.confirm(task.session);
-    task.status = 'ready_for_code';
+
+async function runTaskAction(task: Task, res: Response, action: Action, operation: () => Promise<void>): Promise<boolean> {
+    if (task.pending && task.pending.action !== action) {
+        res.status(409).json({ ok: false, error: '微信扫码任务正在处理，请稍后重试' });
+        return false;
+    }
+    if (!task.pending) {
+        task.pending = { action, result: operation().finally(() => { task.pending = undefined; }) };
+    }
+    try {
+        await task.pending.result;
+        return requireActiveTask(task, res);
+    } catch (error: any) {
+        if (!requireActiveTask(task, res)) return false;
+        task.status = 'failed';
+        destroy(task);
+        res.status(502).json({ ok: false, error: error.message });
+        return false;
+    }
 }
-async function consumeCode(task: Task): Promise<void> { if (task.status !== 'ready_for_code') throw new Error('Login code is not ready'); task.code = await wxLogin.issueCode(task.session, TARGET_APP_ID); }
 
 function mountWxLoginRoutes(app: Application, _ctx: AdminContext): void {
 
@@ -83,15 +125,40 @@ function mountWxLoginRoutes(app: Application, _ctx: AdminContext): void {
         if (task) destroy(task);
         return res.json({ ok: true });
     });
-    app.get('/api/wx-login/tasks/:taskId/status', async (req, res) => { const task = findTask(req, res); if (!task) return; try { if (!task.pending) task.pending = poll(task).finally(() => { task.pending = undefined; }); await task.pending; const data = publicTask(task); if (task.status === 'cancelled' || task.status === 'expired') destroy(task); res.json({ ok: true, data }); } catch (error: any) { task.status = 'failed'; destroy(task); res.status(502).json({ ok: false, error: error.message }); } });
-    app.post('/api/wx-login/tasks/:taskId/confirm', async (req, res) => { const task = findTask(req, res); if (!task) return; try { if (!task.pending) task.pending = confirm(task).finally(() => { task.pending = undefined; }); await task.pending; res.json({ ok: true, data: publicTask(task) }); } catch (error: any) { task.status = 'failed'; destroy(task); res.status(502).json({ ok: false, error: error.message }); } });
+    app.get('/api/wx-login/tasks/:taskId/status', async (req, res) => {
+        const task = findTask(req, res);
+        if (!task) return;
+        if (task.status !== 'authorized' && task.status !== 'ready_for_code') {
+            const active = await runTaskAction(task, res, 'poll', async () => {
+                task.status = await wxLogin.poll(task.session);
+            });
+            if (!active) return;
+        }
+        const data = publicTask(task);
+        if (task.status === 'cancelled' || task.status === 'expired') destroy(task);
+        res.json({ ok: true, data });
+    });
+    app.post('/api/wx-login/tasks/:taskId/confirm', async (req, res) => {
+        const task = findTask(req, res);
+        if (!task) return;
+        if (task.status === 'ready_for_code') return res.json({ ok: true, data: publicTask(task) });
+        if (task.status !== 'authorized') return res.status(409).json({ ok: false, error: '请先扫描二维码并确认授权' });
+        const active = await runTaskAction(task, res, 'confirm', async () => {
+            await wxLogin.confirm(task.session);
+            task.status = 'ready_for_code';
+        });
+        if (active) res.json({ ok: true, data: publicTask(task) });
+    });
     app.post('/api/wx-login/tasks/:taskId/code', async (req, res) => {
         const task = findTask(req, res);
         if (!task) return;
+        if (task.status !== 'ready_for_code') return res.status(409).json({ ok: false, error: '请先确认微信授权' });
+        const active = await runTaskAction(task, res, 'code', async () => {
+            task.code = await wxLogin.issueCode(task.session, TARGET_APP_ID);
+        });
+        if (!active || !requireActiveTask(task, res)) return;
         try {
-            if (!task.pending) task.pending = consumeCode(task).finally(() => { task.pending = undefined; });
-            await task.pending;
-            if (!task.code || tasks.get(task.id) !== task) throw new Error('Login task not found or expired');
+            if (!task.code) throw new Error('未获取到微信登录 Code');
             // Code 已取得，长效凭据留在服务端等待账号保存。
             wxLoginAdapter.registerPendingWxInfo(task.id, {
                 accountId: task.accountId,

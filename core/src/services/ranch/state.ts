@@ -234,7 +234,9 @@ async function catalog(raw: any, shopId: number): Promise<any> {
             id: quantity(good.id), shopId, reward: itemDto({ id: good.item_id, count: good.item_count }),
             price: { ...itemDto({ id: currencyId, count: discounted ? good.discount_price : good.price }), balance: currencyId ? balance(raw.bag, currencyId).total : null },
             available: valid && good.unlocked && !good.owned && (Number(good.limit_count) === 0 || Number(good.bought_num) < Number(good.limit_count)),
-            maxCount: cfg?.one_buy_count || 1, remaining: Number(good.limit_count) > 0 ? Number(good.limit_count) - Number(good.bought_num) : null,
+            maxCount: cfg?.one_buy_count || 1,
+            limitTotal: Number(good.limit_count) || null,
+            remaining: Number(good.limit_count) > 0 ? Math.max(0, Number(good.limit_count) - Number(good.bought_num)) : null,
             requiredLevel: cfg?.conds?.match(/:(\d+)$/)?.[1] || good.conds.find((condition: any) => condition.type === 3)?.param?.toString() || null,
             animal: [...animalMap.values()].find(row => row.cub_item_id === Number(good.item_id)) || null,
         };
@@ -259,6 +261,7 @@ async function market(raw: any): Promise<any> {
             return { id: quantity(card.goods_id), shelfId: card.shelf_id, slot: card.slot,
                 reward: itemDto({ id: card.item_id, count: card.item_count }),
                 price: { ...itemDto({ id: card.cost_item_id, count: discounted ? card.discount_price : card.cost_count }), balance: balance(raw.bag, Number(card.cost_item_id)).total },
+                limitTotal: Number(card.limit_count) || null,
                 remaining: Number(card.limit_count) > 0 ? Math.max(0, Number(card.limit_count) - Number(card.limit_used)) : null,
                 requiredLevel: card.buy_conds.find((condition: any) => condition.type === '最低等级')?.params || null,
                 available: reply.opened && reply.present && requirementsMet && (Number(card.limit_count) === 0 || Number(card.limit_used) < Number(card.limit_count)),
@@ -288,6 +291,8 @@ async function ranchMallCatalog(raw: any, slotType = 6, cansOnly = false): Promi
         goods.push({ id: quantity(good.goods_id), slotType, name: good.name, reward: rewards[0], rewards, free,
             price: { ...price, balance: free ? null : (await resourceBalance(raw, price.id)).total },
             remaining, maxCount: 999,
+            limitTotal: remaining === null ? null : Number(good.purchase_limit.limit_count),
+            limitType: Number(good.purchase_limit?.limit_type) || undefined,
             available: !good.is_owned && !good.ad_only && !(good.share?.share_only && good.share.share_status !== 2)
                 && (remaining === null || remaining > 0) && (good.is_available || !good.purchase_limit)
                 && (free || price.id > 0 && BigInt(price.count) > 0n) });

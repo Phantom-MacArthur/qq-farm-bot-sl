@@ -6,6 +6,7 @@ defineOptions({ inheritAttrs: false })
 
 const props = defineProps<{
   label?: string
+  inlineLabel?: boolean
   options?: { label: string, value: string | number, disabled?: boolean }[]
   disabled?: boolean
   placeholder?: string
@@ -38,11 +39,11 @@ function updateValue(value: string | number | null) {
 </script>
 
 <template>
-  <div class="base-field" :class="{ 'base-field--fit': fitWidth }">
+  <div class="base-field" :class="{ 'base-field--fit': fitWidth, 'base-field--inline': inlineLabel }">
     <label v-if="label" class="base-field__label">
       {{ label }}
     </label>
-    <div :class="{ 'toolbar-fit toolbar-fit--select': fitWidth }" :data-control-size="attrs.size || 'medium'">
+    <div class="base-select__control" :class="{ 'toolbar-fit toolbar-fit--select': fitWidth }" :data-control-size="attrs.size || 'medium'">
       <span v-if="fitWidth" class="toolbar-fit__measure" aria-hidden="true">
         <span v-for="(text, index) in fitLabels" :key="index">{{ text }}</span>
       </span>
@@ -60,3 +61,9 @@ function updateValue(value: string | number | null) {
     </div>
   </div>
 </template>
+
+<style scoped>
+.base-field--inline > .base-select__control {
+  max-width: none;
+}
+</style>

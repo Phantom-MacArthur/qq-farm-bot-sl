@@ -36,6 +36,7 @@ async function loadTypes() {
         path.join(__dirname, '../src/proto/corepb.proto'),
         path.join(__dirname, '../src/proto/travelpb.proto'),
         path.join(__dirname, '../src/proto/dogpb.proto'),
+        path.join(__dirname, '../src/proto/cardbookpb.proto'),
     ], { keepCase: true });
     const types = {};
     for (const name of TYPE_NAMES) types[`Travel${name}`] = root.lookupType(`gamepb.travelpb.${name}`);
@@ -46,6 +47,8 @@ async function loadTypes() {
         'DeployDogRequest', 'DeployDogReply',
     ])
         types[name] = root.lookupType(`gamepb.dogpb.${name}`);
+    for (const name of ['GetCardBookReply', 'ClaimBookProgressRewardReply', 'GetFriendCardCountsRequest', 'GetFriendCardCountsReply'])
+        types[`CardBook${name}`] = root.lookupType(`gamepb.cardbookpb.${name}`);
     return types;
 }
 
@@ -55,7 +58,7 @@ const decode = (types, name, body) => types[`Travel${name}`].toObject(
 );
 
 /** 把 DTO 从依赖里解耦：只需要 sendMsgAsync 回放 fixture，其余给最小实现。 */
-function buildHarness(types, replies, errors = {}) {
+function buildHarness(types, replies, errors = {}, options = {}) {
     const sent = [];
     const attempts = {};
     const service = createTravelService({
@@ -89,6 +92,7 @@ function buildHarness(types, replies, errors = {}) {
         serializeMutation: (operation) => operation(),
         // 生产是 400ms / 800ms 退避，测试里不许真等
         invitesRetryDelays: [0, 0, 0],
+        ...options,
     });
     return { service, sent };
 }
@@ -142,6 +146,13 @@ test('ListSentInvites 解出已完成邀请的好友', async () => {
     assert.equal(String(reply.invites[0].friend.uid), '1006806548');
     assert.equal(reply.invites[0].friend.nickname, '风筝有风');
     assert.equal(Number(reply.total), 5);
+});
+
+test('SendInvite 拒绝同游好友列表之外的 UID', async () => {
+    const types = await loadTypes();
+    const { service, sent } = buildHarness(types, replies);
+    await assert.rejects(() => service.sendTravelInvite(undefined, '9999999999'), /当前同游好友列表/);
+    assert.equal(sent.some(entry => entry.method === 'SendInvite'), false);
 });
 
 test('SendInvite 的 uid 必须是 bytes 里的 varint，不是 int64 字段', async () => {
@@ -568,6 +579,9 @@ test('邀请列表撞网关繁忙（1000032）要退避重试，仍失败才标 
     const degraded = await down.service.getTravelActivity();
     assert.equal(degraded.invites.sent.length, 0);
     assert.equal(degraded.invites.degraded, true);
+    assert.equal(degraded.invites.sentRead, false);
+    assert.equal(degraded.invites.receivedRead, true);
+    assert.deepEqual(degraded.invites.received, []);
 
     // 非限流类错误（参数错）不该重试：一次就抛
     const fatal = buildHarness(types, withReceived, {
@@ -576,6 +590,20 @@ test('邀请列表撞网关繁忙（1000032）要退避重试，仍失败才标 
     const fatalDto = await fatal.service.getTravelActivity();
     assert.equal(fatalDto.invites.degraded, true);
     assert.equal(fatal.sent.filter(item => item.method === 'ListSentInvites').length, 1);
+});
+
+test('行程分区跳过两份邀请名单，单方向读取只发对应请求', async () => {
+    const types = await loadTypes();
+    const { service, sent } = buildHarness(types, replies);
+    const trip = await service.getTravelTrip();
+    assert.equal(trip.invites.sentRead, false);
+    assert.equal(trip.invites.receivedRead, false);
+    const received = await service.getTravelInvites('received');
+    assert.equal(received.sentRead, false);
+    assert.equal(received.receivedRead, true);
+    assert.equal(received.degraded, false);
+    assert.deepEqual(received.received, []);
+    assert.deepEqual(sent.filter(call => call.method.startsWith('List')).map(call => call.method), ['ListReceivedInvites']);
 });
 
 test('好友状态：state 4 = 疲劳中，排在可邀请/已同行/旅行中之后', async () => {
@@ -907,4 +935,99 @@ test('玩具没库存时出发请求省略 toy 子消息', async () => {
     assert.equal(String(decoded.dog_id), '90031');
     assert.equal(decoded.toy, undefined, '没玩具就不发 field 2');
     assert.ok(!call.body.includes(0x12), '请求体里不应有 toy 的字段键');
+});
+
+test('收集奖励使用档位序号，领取后重复请求复用已领取状态', async () => {
+    const types = await loadTypes();
+    const { service, sent } = buildHarness(types, {
+        ClaimBookProgressReward: '0a1108ea0710c801188092b8c398feffffff0112050801120101',
+        GetCardBook: '',
+    });
+
+    const first = await service.claimBookProgressReward(undefined, 5);
+    const repeated = await service.claimBookProgressReward(undefined, 5);
+    assert.equal(first.alreadyClaimed, false);
+    assert.deepEqual(first.claimed, [5]);
+    assert.equal(repeated.alreadyClaimed, true);
+    assert.deepEqual((await service.getBookProgress()).claimed, [5]);
+    assert.deepEqual(
+        sent.filter(row => row.method === 'ClaimBookProgressReward').map(row => row.body.toString('hex')),
+        ['08011001'],
+    );
+});
+
+test('图鉴各档位的位置与固定字段一致', async () => {
+    const types = await loadTypes();
+    for (const [index, target] of [5, 10, 20, 30, 40].entries()) {
+        const { service, sent } = buildHarness(types, { GetCardBook: '' }, {
+            ClaimBookProgressReward: { code: 1000032, message: '该档位已经领取' },
+        });
+        await service.claimBookProgressReward(undefined, target);
+        assert.deepEqual([...sent.find(row => row.method === 'ClaimBookProgressReward').body], [8, index + 1, 16, 1]);
+    }
+});
+
+test('服务端确认已领过的收集奖励进入已领取状态', async () => {
+    const types = await loadTypes();
+    const { service, sent } = buildHarness(types, { GetCardBook: '' }, {
+        ClaimBookProgressReward: { code: 1000032, message: '该档位已经领取' },
+    });
+    const result = await service.claimBookProgressReward(undefined, 10);
+    assert.equal(result.alreadyClaimed, true);
+    assert.equal(sent[0].body.toString('hex'), '08021001');
+    assert.deepEqual((await service.getBookProgress()).claimed, [10]);
+});
+
+test('纪念册用藏品快照区分持有和点亮，已激活藏品耗尽库存仍保持点亮', async () => {
+    const types = await loadTypes();
+    const { service } = buildHarness(types, replies, {}, {
+        getTravelCollectionItems: async () => [
+            { id: 730011, activated: true, ownCount: '0' },
+            { id: 730012, activated: false, ownCount: '1' },
+        ],
+    });
+    const { collections } = await service.getTravelMemory();
+    assert.deepEqual(
+        collections.filter(item => item.id === '730011' || item.id === '730012')
+            .map(({ id, activated, owned, count }) => ({ id, activated, owned, count })),
+        [
+            { id: '730011', activated: true, owned: true, count: 0 },
+            { id: '730012', activated: false, owned: true, count: 1 },
+        ],
+    );
+});
+
+test('并发持卡查询共用一次昵称读取，缺少张数与零张分别返回', async () => {
+    const types = await loadTypes();
+    const reply = types.CardBookGetFriendCardCountsReply;
+    const holderBytes = Buffer.from(reply.encode(reply.fromObject({ counts: [
+        { uid: 11111, valid: 1 },
+        { uid: 22222, count: 0, valid: 1 },
+        { uid: 33333, count: 2, valid: 1 },
+    ] })).finish()).toString('hex');
+    let reads = 0;
+    let finish;
+    const names = new Promise(resolve => { finish = resolve; });
+    const { service } = buildHarness(types, { GetFriendCardCounts: holderBytes }, {}, {
+        getFriendList: (force, priority) => {
+            assert.equal(force, false);
+            assert.equal(priority, 'low');
+            reads++;
+            return names;
+        },
+    });
+    const first = service.getTravelCardHolders('1700001');
+    const second = service.getTravelCardHolders('1700002');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, 1);
+    finish({ game_friends: [{ gid: '11111', name: '甲' }, { gid: '22222', remark: '乙' }] });
+    for (const rows of await Promise.all([first, second])) {
+        assert.deepEqual(rows.map(({ uid, count, name }) => ({ uid, count, name })), [
+            { uid: '11111', count: null, name: '甲' },
+            { uid: '22222', count: 0, name: '乙' },
+            { uid: '33333', count: 2, name: '' },
+        ]);
+    }
+    await service.getTravelCardHolders('1700001');
+    assert.equal(reads, 1);
 });

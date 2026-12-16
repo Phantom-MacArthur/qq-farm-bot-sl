@@ -37,7 +37,6 @@ const isMutant = computed(() => currentType.value === 'mutant')
 const bookName = computed(() => isMutant.value ? '超变图鉴' : '作物图鉴')
 const detailsOpen = ref(false)
 const claiming = ref(false)
-const clearing = ref(false)
 const rewardList = ref<HTMLElement | null>(null)
 let claimRevision = 0
 const toast = useToastStore()
@@ -50,7 +49,6 @@ const query = ref('')
 const book = computed(() => data.value?.[currentType.value] || null)
 const items = computed<any[]>(() => Array.isArray(book.value?.items) ? book.value.items : [])
 const collectedCount = computed(() => items.value.filter(item => item.unlocked).length)
-const freshItems = computed<any[]>(() => items.value.filter((item: any) => item.isNew))
 const purchasableCount = computed(() => items.value.filter(canPurchaseSeed).length)
 const illustratedBuffs = computed(() => Array.isArray(book.value?.buffs) ? book.value.buffs : [])
 const currentIllustratedBuffs = computed(() => Array.isArray(book.value?.currentBuffs) ? book.value.currentBuffs : [])
@@ -248,27 +246,6 @@ async function claimRewards() {
       claiming.value = false
   }
 }
-async function clearAllNew() {
-  const accountId = currentAccountId.value
-  const fruitIds = freshItems.value.map((item: any) => Number(item.fruitId) || 0)
-  if (clearing.value || loading.value || !accountId || !isConnected.value)
-    return
-  clearing.value = true
-  try {
-    const cleared = await illustratedStore.clearNew(accountId, fruitIds)
-    if (cleared.length)
-      toast.success(`已读 ${cleared.length} 条新增图鉴`)
-    else
-      toast.warning('没有未读图鉴')
-  }
-  catch (cause) {
-    toast.error(getApiErrorMessage(cause, '图鉴已读清除失败'))
-  }
-  finally {
-    clearing.value = false
-  }
-}
-
 async function scrollToNextReward() {
   await nextTick()
   const target = rewardList.value?.querySelector<HTMLElement>('[data-next="true"]')
@@ -297,7 +274,7 @@ watch([currentAccountId, isConnected], () => {
 <template>
   <div class="book-page panel-fill">
     <div v-if="!isOffline && (presence === 'unknown' || (loading && !data))" class="book-loading" role="status" aria-label="正在读取图鉴">
-      <span class="i-svg-spinners-90-ring-with-bg" />
+      <span class="ui-loading-ring" />
     </div>
     <template v-else-if="isOffline || book">
       <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookName}筛选`" placeholder="输入名称搜索" :disabled="isOffline">
@@ -320,9 +297,6 @@ watch([currentAccountId, isConnected], () => {
               </NButton>
               <NButton v-if="!isOffline && book?.claimable" type="primary" :loading="claiming" :disabled="loading" @click="claimRewards">
                 领取奖励
-              </NButton>
-              <NButton v-if="!isOffline && freshItems.length" secondary :loading="clearing" :disabled="loading" @click="clearAllNew">
-                全部已读
               </NButton>
             </template>
             <template v-if="isMutant">
@@ -477,7 +451,7 @@ watch([currentAccountId, isConnected], () => {
   border-radius: 999px;
   color: var(--ui-primary);
   background: var(--ui-surface);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 18px;
   cursor: default;
 }
@@ -533,7 +507,7 @@ watch([currentAccountId, isConnected], () => {
 
 .reward-row__level small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -549,7 +523,7 @@ watch([currentAccountId, isConnected], () => {
   align-items: center;
   gap: 3px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   font-variant-numeric: tabular-nums;
 }
@@ -562,7 +536,7 @@ watch([currentAccountId, isConnected], () => {
 
 .reward-row__state {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-align: right;
   white-space: nowrap;
 }
@@ -573,7 +547,7 @@ watch([currentAccountId, isConnected], () => {
 }
 
 .reward-row__state > span {
-  margin-right: 2px;
+  padding-inline-end: 2px;
 }
 
 .buff-grid {
@@ -604,7 +578,7 @@ watch([currentAccountId, isConnected], () => {
 
 .buff-card__head span {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .buff-card.is-reached .buff-card__head span {
@@ -612,9 +586,10 @@ watch([currentAccountId, isConnected], () => {
 }
 
 .buff-card p {
-  margin: 6px 0 0;
+  padding-block-start: 6px;
+  margin: 0;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.5;
 }
 </style>

@@ -135,7 +135,7 @@ function actionsFor(item: any): BagAction[] {
   else if (item.animalId)
     actions.push({ key: 'place', label: '放养', title: `放养${item.name}`, submit: '放养', primary: true })
   if (item.canSell)
-    actions.push({ key: 'sell', label: '出售', title: `出售${item.name}`, submit: '确认' })
+    actions.push({ key: 'sell', label: '出售', title: `出售“${item.name}”`, submit: '确认' })
   return actions
 }
 
@@ -250,7 +250,7 @@ watch(category, () => {
               </button>
             </div>
             <div class="farm-selectbar">
-              <span aria-live="polite">已选 {{ selected.length }}/{{ eligibleUids.length }}（每批最多 50 项）</span>
+              <span aria-live="polite">已选 {{ selected.length }}/{{ eligibleUids.length }}</span>
               <span v-if="batchAction === 'useCan' || batchAction === 'place'">每个选中批次处理 1 件</span>
               <span class="farm-selectbar__links">
                 <button type="button" @click="selected = eligibleUids.slice(0, 50)">全选</button>
@@ -332,7 +332,8 @@ watch(category, () => {
   overflow: clip;
 }
 .bag-toolbar__actions {
-  flex: none;
+  flex: 1 1 auto;
+  justify-content: flex-end;
   flex-wrap: nowrap;
 }
 
@@ -373,6 +374,6 @@ watch(category, () => {
 .bag-hint {
   margin: 0;
   color: var(--ui-warning);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 </style>

@@ -192,7 +192,9 @@ watch(tab, () => {
           <h1>牧歌初启</h1>
           <p v-if="period" class="muge-head__period">
             <span class="i-carbon-calendar" aria-hidden="true" />{{ period.text }}
-            <span class="muge-head__badge" :class="{ 'is-ended': period.ended }">{{ period.badge }}</span>
+            <span class="muge-head__badge-spacing">
+              <span class="muge-head__badge" :class="{ 'is-ended': period.ended }">{{ period.badge }}</span>
+            </span>
           </p>
         </div>
         <div class="page-toolbar__actions">
@@ -211,7 +213,7 @@ watch(tab, () => {
           </p>
 
           <EmptyState v-if="!currentAccountId" title="请先选择账号" icon="i-carbon-user-avatar" />
-          <EmptyState v-else-if="!state" :title="busy ? '正在读取活动进度' : '暂未获取到活动数据'" :icon="busy ? 'i-svg-spinners-90-ring-with-bg' : 'i-carbon-calendar'" />
+          <EmptyState v-else-if="!state" :title="busy ? '正在读取活动进度' : '暂未获取到活动数据'" :icon="busy ? 'ui-loading-ring' : 'i-carbon-calendar'" />
 
           <template v-else>
             <p v-if="!state.active" class="muge-notice">
@@ -472,17 +474,20 @@ watch(tab, () => {
   align-items: center;
   gap: 5px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .muge-head__badge {
-  margin-left: 4px;
   padding: 0 7px;
   border-radius: 999px;
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
   font-weight: var(--fw-600);
   line-height: 18px;
+}
+
+.muge-head__badge-spacing {
+  padding: 0 0 0 4px;
 }
 
 .muge-head__badge.is-ended {
@@ -564,7 +569,7 @@ watch(tab, () => {
 
 .muge-bar__value span {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .muge-bar__value strong {
@@ -576,7 +581,7 @@ watch(tab, () => {
 }
 
 .muge-bar__value small {
-  margin-left: 4px;
+  padding-inline-start: 4px;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-500);
@@ -589,7 +594,7 @@ watch(tab, () => {
   flex-direction: column;
   gap: 8px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -699,7 +704,7 @@ watch(tab, () => {
 .muge-item__main span {
   overflow: hidden;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -716,7 +721,7 @@ watch(tab, () => {
   align-items: center;
   gap: 3px;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -778,7 +783,7 @@ details > .muge-section__head {
 
 .muge-section__head > span:not(.muge-section__chevron) {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -823,7 +828,7 @@ details:not([open]) > .muge-section__head > i {
 }
 
 .muge-quiz__title {
-  margin-top: 4px;
+  padding-block-start: 4px;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-650);
@@ -884,7 +889,7 @@ details:not([open]) > .muge-section__head > i {
   border-radius: 999px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 
@@ -946,7 +951,7 @@ details:not([open]) > .muge-section__head > i {
 }
 
 .muge-result__body p {
-  margin-top: 6px;
+  padding-block-start: 6px;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
   line-height: 1.6;
@@ -973,7 +978,7 @@ details:not([open]) > .muge-section__head > i {
 
 .muge-result__facts span {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .muge-result__facts b {
@@ -1006,11 +1011,12 @@ details:not([open]) > .muge-section__head > i {
 }
 
 .muge-rules p {
-  margin: 0 0 6px;
+  padding-block-end: 6px;
+  margin: 0;
 }
 
 .muge-rules p.is-heading {
-  margin-top: 12px;
+  padding-block-start: 12px;
   font-weight: var(--fw-650);
 }
 

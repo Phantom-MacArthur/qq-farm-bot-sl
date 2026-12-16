@@ -5,6 +5,15 @@ import test from 'node:test'
 const require = createRequire(import.meta.url)
 const { createPinia, disposePinia } = require('pinia')
 const ts = require('typescript')
+
+function loadSource(relative, resolve = require) {
+  const source = readFileSync(new URL(`../src/${relative}.ts`, import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } })
+  const module = { exports: {} }
+  new Function('require', 'module', 'exports', outputText)(resolve, module, module.exports)
+  return module.exports
+}
+
 function store(t, name, api, account = 'a') {
   const pinia = createPinia()
   t.after(() => disposePinia(pinia))
@@ -12,11 +21,12 @@ function store(t, name, api, account = 'a') {
   const previous = globalThis.localStorage
   globalThis.localStorage = { getItem: () => current }
   t.after(() => { globalThis.localStorage = previous })
-  const source = readFileSync(new URL(`../src/stores/${name}.ts`, import.meta.url), 'utf8')
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } })
-  const module = { exports: {} }
-  new Function('require', 'module', 'exports', outputText)(id => id === '@/api' ? { __esModule: true, default: api, getApiErrorMessage: value => value?.message || 'error' } : require(id), module, module.exports)
-  return { value: module.exports[name === 'commerce' ? 'useCommerceStore' : 'useActivityCenterStore'](pinia), select: id => current = id }
+  const imports = {
+    '@/api': { __esModule: true, default: api, getApiErrorMessage: value => value?.message || 'error' },
+    '@/utils/request-guard': loadSource('utils/request-guard'),
+  }
+  const exports = loadSource(`stores/${name}`, id => imports[id] || require(id))
+  return { value: exports[name === 'commerce' ? 'useCommerceStore' : 'useActivityCenterStore'](pinia), select: id => current = id }
 }
 test('new activity directory bindings survive normalization as independent pages', async (t) => {
   const { value } = store(t, 'activity-center', { get: async () => ({ data: { ok: true, data: { activities: ['wish', 'happy'].map((key, i) => ({ id: String(2026092400 + i * 100), name: key, gameplayKey: key, detailTarget: key, gameplayTargets: [key] })) } } }) })
@@ -82,11 +92,7 @@ test('merchant clears previous account goods and invalidates pending loads on re
 })
 
 function purchaseAction() {
-  const source = readFileSync(new URL('../src/utils/mall-purchase.ts', import.meta.url), 'utf8')
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } })
-  const module = { exports: {} }
-  new Function('require', 'module', 'exports', outputText)(require, module, module.exports)
-  return module.exports.getMallPurchaseAction
+  return loadSource('utils/mall-purchase').getMallPurchaseAction
 }
 
 test('mall actions distinguish stock, entitlement and current currency balances', () => {
@@ -126,4 +132,46 @@ test('delayed diamond balance cannot leak across accounts or an account round tr
   assert.equal(value.mall.currencies[0].count, 99)
   assert.equal(value.mall.goods[0].price.balance, 99)
   assert.deepEqual(requests.map(request => request.options.headers['x-account-id']), ['a', 'a', 'b', 'b', 'a', 'a'])
+})
+
+test('装扮卡片与购买弹窗共用报价及限购状态', () => {
+  const { decorPurchaseBlock, decorPurchaseGoods } = loadSource('utils/mall-purchase')
+  const item = {
+    goodsId: 301, itemId: 90032, name: '蓝缎雅致', image: '/skin.png', itemCount: 1,
+    priceId: 1005, currency: { name: '金豆豆', image: '/bean.png' }, price: 450, balance: 45443,
+    limitCount: 2, bought: 1, unlocked: true,
+  }
+  assert.equal(decorPurchaseBlock(item), '')
+  assert.deepEqual(decorPurchaseGoods(item).price, { id: 1005, name: '金豆豆', image: '/bean.png', count: 450, balance: 45443 })
+  assert.equal(decorPurchaseGoods(item).limit.remaining, 1)
+  for (const [change, label] of [
+    [{ bought: 2 }, '限购已满'],
+    [{ unlocked: false }, '未解锁'],
+    [{ owned: true }, '已拥有'],
+    [{ priceId: 0 }, '价格未确认'],
+  ]) {
+    assert.equal(decorPurchaseBlock({ ...item, ...change }), label)
+    assert.equal(decorPurchaseGoods({ ...item, ...change }).purchasable, false)
+  }
+})
+
+test('宠物装扮购买使用宠物商店编号并刷新当前账号的装扮列表', async (t) => {
+  const calls = []
+  const ok = data => ({ data: { ok: true, data } })
+  const { value } = store(t, 'commerce', {
+    post: async (url, body, options) => {
+      calls.push([url, body, options.headers['x-account-id']])
+      return ok({ getItems: [{ name: '蓝缎雅致', count: 1 }] })
+    },
+    get: async (url, options) => {
+      calls.push([url, options.headers['x-account-id']])
+      return ok({ skins: [{ goodsId: 301, owned: true }], fashion: [] })
+    },
+  })
+  assert.equal(await value.buyShopGoods('a', { goodsId: 301, price: 450 }, 1, 3), true)
+  assert.deepEqual(calls, [
+    ['/api/shop-buy', { shopId: 3, goodsId: 301, price: 450, count: 1 }, 'a'],
+    ['/api/pet-decor', 'a'],
+  ])
+  assert.equal(value.petDecor.skins[0].owned, true)
 })

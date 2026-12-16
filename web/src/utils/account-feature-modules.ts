@@ -1,3 +1,23 @@
+export const TRAVEL_AUTOMATION_KEYS = [
+  'travel_auto_enabled',
+  'travel_auto_claim_card',
+  'travel_auto_claim_book_progress',
+  'travel_auto_invite',
+  'travel_auto_accept_invite',
+  'travel_auto_panda_collection',
+  'travel_auto_dog_choice',
+  'travel_auto_dog_candidates',
+  'travel_auto_food_choice',
+  'travel_auto_toy_choice',
+  'travel_auto_food_count',
+  'travel_auto_guard_swap',
+  'travel_auto_buy_food',
+  'travel_auto_use_advanced_food',
+  'travel_auto_claim_letter',
+  'travel_auto_claim_settle',
+  'travel_auto_claim_pass',
+] as const
+
 export type FeatureModuleKey = 'planting' | 'ranchProduction' | 'fertilizer' | 'ranchFacilities' | 'friends' | 'activity'
 export type BagPreferenceModule = Extract<FeatureModuleKey, 'planting' | 'ranchProduction'>
 
@@ -156,23 +176,6 @@ const MODULE_AUTOMATION_KEYS: Record<FeatureModuleKey, string[]> = {
     'ranch_market_organic_poop', 'ranch_market_organic_pinecone',
     ...MUGE_REWARD_OPTIONS.map(option => option.key),
     ...Object.keys(ACTIVITY_AUTOMATION_DEFAULTS),
-    'travel_auto_enabled',
-    'travel_auto_start_trip',
-    'travel_auto_coop',
-    'travel_auto_panda_collection',
-    'travel_auto_dog_choice',
-    'travel_auto_dog_candidates',
-    'travel_auto_food_choice',
-    'travel_auto_toy_choice',
-    'travel_auto_food_count',
-    'travel_auto_guard_swap',
-    'travel_auto_buy_food',
-    'travel_auto_buy_allow_gold',
-    'travel_auto_buy_allow_coupon',
-    'travel_auto_buy_allow_diamond',
-    'travel_auto_claim_letter',
-    'travel_auto_claim_settle',
-    'travel_auto_claim_pass',
   ],
 }
 

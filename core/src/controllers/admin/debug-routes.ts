@@ -38,7 +38,8 @@ function mountDebugRoutes(app: Application, ctx: AdminContext): void {
     });
 
     app.post('/api/debug/proto', async (req: Request, res: Response) => {
-        if (!getAccId(ctx, req)) {
+        const accId = getAccId(ctx, req);
+        if (!accId) {
             return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
         }
         if (!isDebugProtoEnabled()) {
@@ -50,7 +51,11 @@ function mountDebugRoutes(app: Application, ctx: AdminContext): void {
         }
         try {
             const { service, method, payloadHex, timeoutMs } = req.body || {};
-            const data = await sendRawProto({ service, method, payloadHex, timeoutMs });
+            // 只有独立运行的旧 provider 才走当前连接，避免在 Worker 已发出后重发。
+            const { provider } = ctx;
+            const data = typeof provider.rawProto === 'function'
+                ? await provider.rawProto(accId, service, method, payloadHex, timeoutMs)
+                : await sendRawProto({ service, method, payloadHex, timeoutMs });
             return res.json({ ok: true, data });
         } catch (e: any) {
             return handleApiError(res, e);

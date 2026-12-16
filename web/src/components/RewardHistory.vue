@@ -8,6 +8,7 @@ import { useAccountStore } from '@/stores/account'
 import { formatNumber, formatRewardAmount } from '@/utils/format-number'
 
 const { currentAccountId } = storeToRefs(useAccountStore())
+const props = defineProps<{ area: 'farm' | 'ranch' }>()
 const showHistory = ref(false)
 const historyLoading = ref(false)
 const historyError = ref(false)
@@ -29,7 +30,7 @@ async function openHistory() {
   historyLoading.value = true
   historyError.value = false
   try {
-    const { data } = await api.get('/api/farm-reward-history', { headers: { 'x-account-id': accountId } })
+    const { data } = await api.get('/api/farm-reward-history', { params: { area: props.area }, headers: { 'x-account-id': accountId } })
     if (request !== historyRequest) return
     if (!data.ok || !Array.isArray(data.data)) throw new Error('领取记录读取失败')
     history.value = data.data
@@ -52,9 +53,6 @@ async function openHistory() {
         <header class="reward-history__titlebar panel-titlebar panel-titlebar--flush">
           <div class="reward-history__header">
             <h2>领取记录</h2>
-            <button type="button" class="ui-close-button" aria-label="关闭领取记录" @click="showHistory = false">
-              <span class="i-carbon-close" aria-hidden="true" />
-            </button>
           </div>
         </header>
         <p v-if="historyLoading" class="reward-history__message">正在读取领取记录…</p>
@@ -85,7 +83,7 @@ async function openHistory() {
   display: flex;
   flex-direction: column;
   width: min(640px, calc(100vw - 24px));
-  max-height: calc(100dvh - 24px);
+  max-height: calc((100dvh - 24px) / 2);
   overflow: hidden;
   font-size: var(--ui-font-size-small-13);
 }
@@ -103,7 +101,7 @@ async function openHistory() {
   display: flex;
   align-items: center;
   gap: 8px 12px;
-  margin: 8px 12px;
+  padding: 8px 12px;
   width: 100%;
 }
 .reward-history__row {
@@ -112,13 +110,18 @@ async function openHistory() {
 }
 .reward-history__header { justify-content: space-between; }
 .reward-history__message {
-  margin: 12px;
+  margin: 0;
+  padding: 12px;
 }
 .reward-history__message--empty {
   text-align: center;
 }
 .reward-history__items,
 .reward-history__item { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.reward-history__row time { margin-inline-start: auto; color: var(--ui-muted); }
+.reward-history__row time {
+  flex-grow: 1;
+  color: var(--ui-muted);
+  text-align: end;
+}
 
 </style>

@@ -92,10 +92,12 @@ function roundProgress(round: number) {
       <slot name="pen">
         <span v-if="pen" :class="cropLayout ? 'ui-area-badge' : 'pen__chip'">{{ pen }}</span>
       </slot>
+      <span v-if="giant || selecting" class="layout-flex-spacer" aria-hidden="true" />
       <span v-if="giant" class="pen__giant ui-area-badge" :title="weight ? `巨大 · ${weight}` : '巨大'">巨大<template v-if="weight"> {{ weight }}</template></span>
       <span v-if="selecting" class="pen__check" :class="selected ? 'i-carbon-checkmark-filled' : 'i-carbon-circle-dash'" aria-hidden="true" />
     </header>
 
+    <div class="pen__art-slot">
     <NPopover v-if="cropLayout && !selecting" trigger="click" placement="top" class="pen-detail-popover" :style="{ padding: 0, borderRadius: 'var(--ui-radius-card)', backgroundColor: 'var(--ui-surface-strong)', boxShadow: 'var(--ui-shadow-md)' }">
       <template #trigger>
         <button type="button" class="pen__animal pen__animal-button" :aria-label="`查看${animal.name}详情`" @click.stop @keydown.stop>
@@ -167,6 +169,7 @@ function roundProgress(round: number) {
       <img v-if="animal.image && !failed" :src="animal.image" alt="" loading="lazy" @error="failed = true">
       <span v-else class="pen__placeholder i-carbon-pet-image-o" aria-hidden="true" />
     </div>
+    </div>
 
     <div class="pen__name">
       {{ animal.name }}
@@ -189,7 +192,8 @@ function roundProgress(round: number) {
     </div>
     <div v-else class="pen__rounds" aria-hidden="true" />
 
-    <footer v-if="actionable" class="pen__foot margin-shell" :class="{ 'divider-top': cropLayout }"><span class="margin-content">
+    <div v-if="actionable" class="pen__action-slot">
+    <footer class="pen__foot margin-shell" :class="{ 'divider-top': cropLayout }"><span class="margin-content">
       <NButton v-if="friend" size="tiny" type="primary" secondary :disabled="disabled || !animal.canStroke" :aria-label="`抚摸${animal.name}，${pen}第${animal.slot}栏`" @click="emit('stroke')">
         {{ animal.stroked ? '已抚摸' : animal.canStroke ? '抚摸' : '不可抚摸' }}
       </NButton>
@@ -201,7 +205,7 @@ function roundProgress(round: number) {
       </NButton>
       <RanchFeedMenu v-else-if="animal.canFeed" v-slot="{ unavailable }" :buckets="buckets" :limited-can-used="animal.limitedCanUsed" :disabled="disabled" @feed="(type, produce) => emit('feed', type, produce)">
         <NButton size="tiny" secondary aria-haspopup="menu" :disabled="unavailable" :title="unavailable && !disabled ? '可用罐头不足或本轮已使用' : undefined">
-          <span class="i-carbon-flash mr-0.5" aria-hidden="true" />喂养
+          <span class="inline-flex items-center gap-0.5"><span class="i-carbon-flash" aria-hidden="true" />喂养</span>
         </NButton>
       </RanchFeedMenu>
       <span v-else class="pen__idle">成长中</span>
@@ -209,12 +213,13 @@ function roundProgress(round: number) {
         放生
       </NButton>
     </span></footer>
+    </div>
   </span></article>
 </template>
 
 <style scoped>
 .pen.pen--crop-layout {
-  --inset-bottom: var(--ui-card-content-bottom-margin);
+  --inset-bottom: var(--ui-card-content-bottom-inset);
   font-weight: var(--fw-400);
 }
 .pen--crop-layout.grid-card:hover {
@@ -223,14 +228,16 @@ function roundProgress(round: number) {
 .pen--crop-layout .pen__top {
   height: auto;
   min-height: 24px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
-.pen__check { margin-inline-start: auto; color: var(--ui-primary); }
+.pen__check { color: var(--ui-primary); }
 .pen--crop-layout .pen__animal {
   width: 44px;
   height: 44px;
 }
 .pen__animal-button {
+  min-width: 0;
+  min-height: 0;
   flex: none;
   align-self: center;
   box-sizing: border-box;
@@ -244,13 +251,17 @@ function roundProgress(round: number) {
   box-shadow: inset 0 0 0 1px var(--ui-primary);
 }
 .pen.pen--crop-layout .pen__name {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 .pen__stage { color: var(--ui-muted); }
+.pen--crop-layout > .margin-content {
+  padding-inline: 0;
+}
+.pen--crop-layout > .margin-content > :not(.pen__action-slot) {
+  max-inline-size: calc(100% - 20px);
+}
 .pen.pen--crop-layout .pen__foot {
-  width: calc(100% + 20px);
-  margin-inline: -10px;
   --inset-left: 10px;
   --inset-right: 10px;
   border-top: 1px solid var(--ui-border);
@@ -264,9 +275,9 @@ function roundProgress(round: number) {
 .pen-detail__content {
   display: grid;
   gap: var(--ui-content-vertical-gap);
-  margin: 12px;
+  padding: 12px;
   color: var(--ui-ink);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .pen-detail__content p { margin: 0; }
 .pen-detail__name { font-size: var(--ui-font-size-small-13); }
@@ -278,7 +289,7 @@ function roundProgress(round: number) {
 .pen-detail__section-content {
   display: grid;
   gap: var(--ui-content-vertical-gap);
-  margin: var(--ui-content-vertical-gap);
+  padding: var(--ui-content-vertical-gap);
 }
 .pen-detail__row {
   display: flex;
@@ -344,7 +355,7 @@ function roundProgress(round: number) {
 .pen__chip {
   padding: 0 6px;
   border-radius: 999px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
   line-height: 16px;
   white-space: nowrap;
@@ -358,8 +369,7 @@ function roundProgress(round: number) {
 .pen__giant {
   --ui-area-badge-tint: #c08a12;
   flex: none;
-  margin-left: auto;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -374,13 +384,21 @@ function roundProgress(round: number) {
   width: 52px;
   height: 52px;
   display: grid;
-  margin-top: 2px;
   place-items: center;
+}
+.pen__art-slot {
+  display: grid;
+  grid-template-rows: 2px auto;
+  justify-items: center;
+}
+.pen__art-slot > * {
+  grid-row: 2;
 }
 
 .pen__animal img {
-  max-width: 100%;
-  max-height: 100%;
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.12));
 }
@@ -392,9 +410,9 @@ function roundProgress(round: number) {
 
 .pen__name {
   width: 100%;
-  margin-top: 4px;
+  padding-block-start: 4px;
   overflow: hidden;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-650);
   line-height: 16px;
   text-align: center;
@@ -405,10 +423,10 @@ function roundProgress(round: number) {
 .pen__time {
   display: flex;
   max-width: 100%;
-  height: 20px;
+  height: 22px;
   align-items: center;
   justify-content: center;
-  margin-top: 2px;
+  padding-block-start: 2px;
 }
 
 .pen__countdown {
@@ -416,7 +434,7 @@ function roundProgress(round: number) {
   align-items: center;
   gap: 3px;
   color: var(--ui-warning);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -437,7 +455,7 @@ function roundProgress(round: number) {
 .pen__progress {
   flex: none;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
 }
@@ -450,7 +468,7 @@ function roundProgress(round: number) {
   overflow: hidden;
   padding: 0 7px;
   border-radius: 999px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
   line-height: 18px;
   white-space: nowrap;
@@ -481,9 +499,9 @@ function roundProgress(round: number) {
 .pen__rounds {
   display: flex;
   width: 100%;
-  height: 4px;
+  height: 10px;
   gap: 3px;
-  margin-top: 6px;
+  padding-block-start: 6px;
 }
 
 .pen__rounds i {
@@ -511,9 +529,16 @@ function roundProgress(round: number) {
   gap: 4px;
   align-items: center;
   justify-content: center;
-  margin-top: 8px;
   --inset-top: 6px;
   border-top: 1px dashed color-mix(in srgb, var(--pen-ink) 22%, transparent);
+}
+.pen__action-slot {
+  display: grid;
+  grid-template-rows: 8px auto;
+  width: 100%;
+}
+.pen__action-slot > footer {
+  grid-row: 2;
 }
 
 .pen__foot :deep(.n-button) {
@@ -523,7 +548,7 @@ function roundProgress(round: number) {
 
 .pen__idle {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .dark .pen {

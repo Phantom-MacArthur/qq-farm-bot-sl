@@ -248,7 +248,7 @@ useIntervalFn(() => {
       <section class="ov-card ov-assets">
         <div class="ov-assets__grid">
           <div v-for="item in assetTiles" :key="item.key" class="ov-asset margin-shell"><span class="margin-content">
-            <span class="ov-asset__label"><img :src="item.icon" :alt="item.label">{{ item.label }}</span>
+            <span class="ov-asset__label"><img :src="item.icon" :alt="item.label" :class="{ 'ov-asset__grass': item.key === 'grass' }">{{ item.label }}</span>
             <span class="ov-asset__figures" :title="item.amount === null ? `${item.label} --` : `${item.label} ${formatNumber(item.amount)}${item.hours ? 'h' : ''}`">
               <strong class="ov-asset__value ov-data">{{ assetText(item.amount, item.hours) }}</strong>
               <small v-if="assetGain(item.key, item.amount, item.hours)" class="asset-daily-change ov-data">{{ assetGain(item.key, item.amount, item.hours) }}</small>
@@ -287,7 +287,6 @@ useIntervalFn(() => {
   overflow-y: auto;
   overscroll-behavior-y: contain;
   --ov-asset-columns: 4;
-  --ov-font-size: var(--ui-content-item-font-height-tiny-12);
   display: grid;
   grid-template-columns: minmax(min(100%, 340px), 40%) minmax(0, 1fr);
   gap: 8px;
@@ -314,6 +313,14 @@ useIntervalFn(() => {
     var(--ui-shadow-sm);
 }
 
+.ov-account > .margin-content {
+  padding-inline: 0;
+}
+
+.ov-account > .margin-content > :is(.ov-exp, .ov-account__head) {
+  padding-inline: var(--ov-card-padding);
+}
+
 .ov-account > .margin-content > .ov-exp {
   display: grid;
   flex: 3 1 0;
@@ -323,10 +330,6 @@ useIntervalFn(() => {
 
 .ov-account > .margin-content > .ov-exp--ranch {
   flex-grow: 4;
-}
-
-.ov-exp__divider {
-  flex-shrink: 0;
 }
 
 .ov-account__head {
@@ -346,7 +349,7 @@ useIntervalFn(() => {
   overflow-x: auto;
   white-space: nowrap;
   color: var(--ui-muted);
-  font-size: var(--ov-font-size);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .ov-account__summary > span {
@@ -371,12 +374,13 @@ useIntervalFn(() => {
   flex-wrap: wrap;
   gap: 4px 12px;
   color: var(--ui-muted);
-  font-size: var(--ov-font-size);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
 .ov-exp__divider {
-  margin: 0 calc(-1 * var(--ov-card-padding));
+  flex-shrink: 0;
+  margin: 0;
   border: 0;
   border-top: 1px solid var(--ui-border);
 }
@@ -388,7 +392,7 @@ useIntervalFn(() => {
   justify-content: space-between;
   gap: 8px;
   color: var(--ui-muted);
-  font-size: var(--ov-font-size);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .ov-exp__value {
@@ -485,9 +489,13 @@ useIntervalFn(() => {
   object-fit: contain;
 }
 
+.ov-asset__grass {
+  transform: scale(1.15);
+}
+
 .ov-asset__value {
   color: var(--ui-ink);
-  font-size: var(--ov-font-size);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
@@ -503,7 +511,7 @@ useIntervalFn(() => {
 }
 
 .ov-asset__figures .asset-daily-change {
-  font-size: var(--ov-font-size);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 </style>

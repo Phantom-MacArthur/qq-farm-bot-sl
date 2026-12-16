@@ -179,7 +179,19 @@ tar --exclude=core/dist/bin --exclude=web/dist/.previous-web \
   core/client.js core/dist web/dist packages/session-contract/dist
 ```
 
-部署机检出同一个提交，在仓库根目录解包，然后运行 `bash ./start.sh --prebuilt` 或 `bash ./update.sh all --skip-build`。启动脚本仍会校验构建指纹。部署机需要 Node.js、pnpm 和工作区依赖。
+部署机检出同一个提交，把压缩包传到机器上，从仓库根目录更新或首次启动：
+
+```bash
+bash ./update.sh --prebuilt --archive ./prebuilt.tar.gz
+```
+
+也可以在有构建环境的电脑上把已提交的源码推到自己的 `origin`，再运行 `node tools/publish-dist.cjs`。它会构建并发布与该源码提交配套的单提交 `dist` 分支。部署机检出相同源码提交后运行：
+
+```bash
+bash ./update.sh --prebuilt
+```
+
+两条更新路径都在临时目录准备产物，校验通过后才切换服务。部署机需要 Node.js 和 pnpm，使用压缩包还需要 `tar`。首次运行会安装所需的工作区依赖。已有手动解包流程也可继续用 `bash ./start.sh --prebuilt` 或 `bash ./update.sh all --skip-build`。
 
 从旧版第一次更新时，Git 可能移除原来受跟踪的构建文件。如果部署机已有本地编译改动，先备份旧产物再拉取。使用面板「拉取并更新」时，更新器会把这类未暂存的构建改动保存到 Git stash，拉取后再按目标版本准备新产物。
 

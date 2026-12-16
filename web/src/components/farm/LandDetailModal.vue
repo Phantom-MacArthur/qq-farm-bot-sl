@@ -69,7 +69,7 @@ function costTitle(cost: any) {
 
 <template>
   <NModal :show="!!land" @after-enter="measureDialogWidth" @update:show="!$event && emit('close')">
-    <NCard class="land-detail-modal" :class="{ 'land-detail-modal--measured': measuredWidth !== null }" :style="measuredWidth !== null ? { width: `${measuredWidth}px` } : undefined" content-style="padding: 0; min-width: 0" header-style="padding: 0" :bordered="false" closable role="dialog" aria-modal="true" aria-label="土地详情" @close="emit('close')">
+    <NCard class="land-detail-modal" :class="{ 'land-detail-modal--measured': measuredWidth !== null }" :style="measuredWidth !== null ? { width: `${measuredWidth}px` } : undefined" content-style="padding: 0; min-width: 0" :bordered="false" role="dialog" aria-modal="true" aria-label="土地详情">
       <template #header>
         <span class="font-display">土地详情 <span class="land-detail-number land-detail-number--id">#{{ land?.id }}</span></span>
       </template>
@@ -116,8 +116,8 @@ function costTitle(cost: any) {
               </tr>
             </tbody>
           </table>
-          <div v-if="info.mode === 'max'" class="land-detail-max">
-            <span>当前已满级</span>
+          <div v-if="info.mode === 'max'" class="land-detail-max-slot">
+            <div class="land-detail-max"><span>当前已满级</span></div>
           </div>
           <section v-else class="land-detail-requirements">
             <h3>{{ info.mode === 'unlock' ? '解锁条件' : '升级条件' }}</h3>
@@ -180,15 +180,11 @@ function costTitle(cost: any) {
   box-sizing: border-box;
 }
 .land-detail-modal :deep(.n-card-header) {
-  padding: 0;
+  padding: 12px;
   flex: none;
 }
 .land-detail-modal :deep(.n-card-header__main) {
-  margin: var(--ui-content-vertical-gap) 0 var(--ui-content-vertical-gap) 12px;
-  font-size: var(--ui-content-titlebar-font-height-large-15);
-}
-.land-detail-modal :deep(.n-card-header__close) {
-  margin-right: 12px;
+  font-size: var(--ui-font-size-large-15);
 }
 .land-detail-modal :deep(.n-card__content) {
   display: flex;
@@ -204,7 +200,7 @@ function costTitle(cost: any) {
   white-space: nowrap;
 }
 .land-detail-number--id {
-  margin-left: 4px;
+  padding-inline-start: 4px;
   font-size: var(--ui-font-size-small-13);
   opacity: 0.65;
 }
@@ -219,7 +215,9 @@ function costTitle(cost: any) {
   flex-direction: column;
 }
 .land-detail-scroll {
-  display: flow-root;
+  display: grid;
+  align-content: start;
+  row-gap: var(--ui-content-vertical-gap);
   margin: 0;
   font-size: var(--ui-font-size-small-13);
   padding: 0;
@@ -237,7 +235,7 @@ function costTitle(cost: any) {
   justify-content: center;
   align-items: center;
   gap: var(--ui-content-vertical-gap) 12px;
-  margin: 0 12px var(--ui-content-vertical-gap);
+  padding: 0 12px var(--ui-content-vertical-gap);
 }
 .land-detail-levels--compare {
   grid-template-columns: 64px max-content 64px;
@@ -284,8 +282,7 @@ function costTitle(cost: any) {
 }
 .land-detail-metrics :is(th, td) > span:first-child {
   display: inline-block;
-  /* 相邻两行各承担一半外距，总间距为模板的 8px。 */
-  margin: calc(var(--ui-content-vertical-gap) / 2) 12px;
+  padding: calc(var(--ui-content-vertical-gap) / 2) 12px;
 }
 .land-detail-metrics th:first-child {
   text-align: left;
@@ -302,12 +299,12 @@ function costTitle(cost: any) {
   border-bottom: 1px solid var(--n-border-color);
 }
 .land-detail-requirements {
-  display: flow-root;
-  margin-top: var(--ui-content-vertical-gap);
+  display: grid;
+  gap: var(--ui-content-vertical-gap);
+  padding: var(--ui-content-vertical-gap) 12px 12px;
   border-top: 1px solid var(--n-border-color);
 }
 .land-detail-requirements h3 {
-  margin: var(--ui-content-vertical-gap) 12px;
   font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-400);
 }
@@ -317,7 +314,6 @@ function costTitle(cost: any) {
   align-items: center;
   flex-wrap: nowrap;
   gap: var(--ui-content-vertical-gap) 12px;
-  margin: var(--ui-content-vertical-gap) 12px;
 }
 .land-detail-condition > :first-child {
   min-width: 0;
@@ -331,7 +327,6 @@ function costTitle(cost: any) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: var(--ui-content-vertical-gap) 12px;
 }
 .land-detail-cost-name {
   display: flex;
@@ -363,8 +358,13 @@ function costTitle(cost: any) {
 .land-detail-muted {
   color: var(--ui-muted);
 }
+.land-detail-max-slot {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  padding-block-end: var(--ui-content-vertical-gap);
+}
 .land-detail-max {
-  margin: var(--ui-content-vertical-gap) 12px;
+  grid-column: 2;
   display: flow-root;
   text-align: center;
   border-radius: 12px;
@@ -374,12 +374,6 @@ function costTitle(cost: any) {
 }
 .land-detail-max > span {
   display: block;
-  margin: var(--ui-content-vertical-gap) 12px;
-}
-.land-detail-requirements > p {
-  margin: var(--ui-content-vertical-gap) 12px;
-}
-.land-detail-requirements > :last-child {
-  margin-bottom: 12px;
+  padding: var(--ui-content-vertical-gap) 12px;
 }
 </style>

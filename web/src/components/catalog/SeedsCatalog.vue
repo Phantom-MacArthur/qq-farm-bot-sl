@@ -371,7 +371,7 @@ useReconnectRefresh(handleCalibrate)
       <BaseInput v-model="searchKeyword" type="search" clearable placeholder="输入名称搜索" />
       <div class="catalog-tools">
         <BaseSelect v-model="scopeFilter" :options="scopeOptions" fit-width />
-        <div class="ml-auto" />
+        <div class="layout-flex-spacer" aria-hidden="true" />
         <div class="catalog-tools__actions">
           <CatalogSortButton
             :options="SORT_OPTIONS"
@@ -395,11 +395,11 @@ useReconnectRefresh(handleCalibrate)
       {{ !list.length && panelUnavailable ? '联网后可读取种子目录' : searchKeyword ? '没有匹配的种子' : '暂无种子数据' }}
     </div>
     <div v-else class="catalog-table-scroll panel-end-space overflow-x-auto">
-      <table class="catalog-table seed-table w-full table-fixed whitespace-nowrap text-center text-sm">
+      <table class="catalog-table seed-table w-full table-fixed whitespace-nowrap text-center ui-text-medium-14">
         <colgroup>
           <col v-for="(width, i) in seedColumnWidths" :key="i" :style="{ width }">
         </colgroup>
-        <thead class="border-b bg-gray-50 text-xs text-gray-500 uppercase dark:border-gray-700 dark:bg-gray-700/50 dark:text-gray-400">
+        <thead class="border-b bg-gray-50 ui-text-tiny-12 text-gray-500 uppercase dark:border-gray-700 dark:bg-gray-700/50 dark:text-gray-400">
           <tr>
             <th class="sticky left-0 z-2 px-3 py-3 font-medium">
               种子
@@ -467,7 +467,7 @@ useReconnectRefresh(handleCalibrate)
                     decoding="async"
                     @error="mark(item.seedId)"
                   >
-                  <div v-else class="i-carbon-sprout text-xl text-gray-400" />
+                  <div v-else class="i-carbon-sprout ui-text-large-20 text-gray-400" />
                 </div>
                 <span class="text-gray-900 font-normal dark:text-gray-100">{{ item.name }}</span>
               </div>
@@ -549,7 +549,7 @@ useReconnectRefresh(handleCalibrate)
   border-radius: 8px;
   background: rgba(17, 24, 39, 0.92);
   color: #fff;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.5;
   white-space: nowrap;
   pointer-events: none;
@@ -575,7 +575,8 @@ useReconnectRefresh(handleCalibrate)
 .metric-tip__icon {
   width: 13px;
   height: 13px;
-  margin: 0 4px 0 2px;
+  box-sizing: content-box;
+  padding-inline: 2px 4px;
   object-fit: contain;
   vertical-align: middle;
 }

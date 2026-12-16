@@ -8,6 +8,7 @@ defineOptions({ inheritAttrs: false })
 const props = defineProps<{
   type?: string
   placeholder?: string
+  searchTextWidth?: number
   label?: string
   // 标签与控件同行显示，用于同一行里的窄字段，避免标签自己占掉一行
   inlineLabel?: boolean
@@ -122,7 +123,7 @@ function stepNumber(delta: number) {
       </template>
     </NInputNumber>
     <div v-else-if="type === 'search'" class="toolbar-fit toolbar-fit--search" :data-control-size="attrs.size || 'medium'">
-      <span class="toolbar-fit__measure" aria-hidden="true">{{ placeholder || '搜索' }}</span>
+      <span class="toolbar-fit__measure" aria-hidden="true">{{ searchTextWidth ? '汉'.repeat(searchTextWidth) : placeholder || '搜索' }}</span>
       <NInput
         v-model:value="textValue"
         v-bind="attrs"

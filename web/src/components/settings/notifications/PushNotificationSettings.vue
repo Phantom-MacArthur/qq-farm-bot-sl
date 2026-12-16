@@ -115,24 +115,26 @@ function applyDefault() {
       <span class="i-carbon-save" />
       <span>保存</span>
     </BaseButton>
-    <BaseButton variant="success" class="ml-auto" :loading="pending === 'test'" :disabled="controlsDisabled" @click="testNotification">
+    <span class="layout-flex-spacer" aria-hidden="true" />
+    <BaseButton variant="success" :loading="pending === 'test'" :disabled="controlsDisabled" @click="testNotification">
       测试全部通知
     </BaseButton>
 
     <template #body>
-      <div v-if="draft" class="space-y-3">
-        <OfflineReminderCard class="mx-3 mt-3" v-model:config="draft" :disabled="!!pending" />
+      <div v-if="draft" class="gap-y-3 flex flex-col px-3 pt-3">
+        <OfflineReminderCard v-model:config="draft" :disabled="!!pending" />
         <NotificationFields
-          class="mx-3"
           v-model:types="draft.notificationTypes"
           v-model:messages="messages"
           v-model:farm-activity-events="draft.farmActivityEvents"
           :disabled="!!pending"
         />
       </div>
-      <p v-else-if="!currentAccountId" class="mx-3 mt-3 text-sm text-gray-500" role="status">请先选择账号</p>
-      <p v-else-if="loading" class="mx-3 mt-3 text-sm text-gray-500" role="status">读取中…</p>
-      <BaseButton v-else class="mx-3 mt-3" variant="secondary" size="sm" @click="settingStore.fetchSettings(currentAccountId)">重新读取</BaseButton>
+      <p v-else-if="!currentAccountId" class="px-3 pt-3 ui-text-medium-14 text-gray-500" role="status">请先选择账号</p>
+      <p v-else-if="loading" class="px-3 pt-3 ui-text-medium-14 text-gray-500" role="status">读取中…</p>
+      <div v-else class="px-3 pt-3">
+        <BaseButton variant="secondary" size="sm" @click="settingStore.fetchSettings(currentAccountId)">重新读取</BaseButton>
+      </div>
     </template>
   </SettingsPanel>
 

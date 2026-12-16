@@ -873,7 +873,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
         />
 
       <div v-else-if="(bagLoading && bagLoadedAccountId !== currentAccountId) || presence === 'unknown'" class="flex justify-center py-12">
-        <span class="i-carbon-circle-dash animate-spin text-4xl" />
+        <span class="ui-loading-ring" />
       </div>
 
       <template v-else>
@@ -986,7 +986,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
           <span>个，请选择本次使用数量</span>
         </template>
       </div>
-      <div v-if="confirmModal.action === 'use' && confirmModal.item" class="use-quantity">
+      <div v-if="confirmModal.action === 'use' && confirmModal.item" class="use-quantity-slot"><div class="use-quantity">
         <span>使用数量</span>
         <div class="use-stepper">
           <BaseInput type="number"
@@ -1000,7 +1000,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
             全部
           </NButton>
         </div>
-      </div>
+      </div></div>
     </ConfirmModal>
 
     <ConfirmModal
@@ -1055,7 +1055,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
 .farm-selection-setup {
   display: grid;
   gap: 12px;
-  margin-bottom: 12px;
+  padding-block-end: 12px;
 }
 
 .farm-selection-row {
@@ -1113,7 +1113,6 @@ useIntervalFn(() => active && void loadBag(), 60000)
   align-items: center;
   justify-content: space-between;
   gap: 10px 12px;
-  margin-left: auto;
 }
 
 .farm-selectbar__info {
@@ -1142,7 +1141,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
 
 .farm-selectbar__links button {
   color: var(--ui-primary);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   transition:
     transform 120ms ease,
     color 120ms ease;
@@ -1178,7 +1177,8 @@ useIntervalFn(() => active && void loadBag(), 60000)
 }
 
 .bag-toolbar__actions {
-  flex: none;
+  flex: 1 1 auto;
+  justify-content: flex-end;
   flex-wrap: nowrap;
 }
 
@@ -1200,11 +1200,15 @@ useIntervalFn(() => active && void loadBag(), 60000)
 }
 
 .use-quantity {
-  margin: 1rem 0 1.5rem;
+  grid-row: 2;
   padding: 14px;
   border: 1px solid var(--n-border-color);
   border-radius: 8px;
   background: var(--n-color);
+}
+.use-quantity-slot {
+  display: grid;
+  grid-template-rows: 1rem auto 1.5rem;
 }
 
 .use-quantity-hint {
@@ -1212,7 +1216,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
   align-items: baseline;
   justify-content: center;
   gap: 4px;
-  margin: 0.9rem 0 0;
+  padding-block-start: 0.9rem;
   color: var(--n-text-color-2);
   font-size: var(--ui-font-size-small-13);
   line-height: 1.5;
@@ -1227,8 +1231,8 @@ useIntervalFn(() => active && void loadBag(), 60000)
 
 .use-quantity > span {
   display: block;
-  margin-bottom: 8px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding-block-end: 8px;
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 
@@ -1243,7 +1247,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
 .sachet-detail {
   display: grid;
   gap: 10px;
-  margin: 0.75rem 0 1.25rem;
+  padding-block: 0.75rem 1.25rem;
 }
 
 .sachet-detail__row {
@@ -1258,7 +1262,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
 .sachet-detail__row span,
 .sachet-detail__message span {
   color: var(--n-text-color-3);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 

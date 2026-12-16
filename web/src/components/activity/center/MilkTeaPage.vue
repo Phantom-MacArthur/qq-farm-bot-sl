@@ -241,7 +241,7 @@ onUnmounted(() => sequence++)
       <EmptyState
         v-else
         :title="!currentAccountId ? '请先选择账号' : busy ? '正在读取活动进度' : '暂未获取到活动数据'"
-        :icon="busy ? 'i-svg-spinners-90-ring-with-bg' : 'i-carbon-cafe'"
+        :icon="busy ? 'ui-loading-ring' : 'i-carbon-cafe'"
       >
         <NButton v-if="currentAccountId && !busy" secondary @click="request()">
           重新加载
@@ -271,7 +271,7 @@ onUnmounted(() => sequence++)
         <EmptyState
           v-else
           :title="busy ? '正在加载' : '暂未获取到活动数据'"
-          :icon="busy ? 'i-svg-spinners-90-ring-with-bg' : 'i-carbon-cafe'"
+          :icon="busy ? 'ui-loading-ring' : 'i-carbon-cafe'"
         >
           <NButton v-if="!busy" secondary @click="request()">
             重新加载
@@ -397,9 +397,10 @@ onUnmounted(() => sequence++)
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 3px 0 0;
+  padding-block-start: 3px;
+  margin: 0;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -408,7 +409,7 @@ onUnmounted(() => sequence++)
   border-radius: 999px;
   color: var(--ui-warning);
   background: var(--ui-warning-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 18px;
   white-space: nowrap;
 }
@@ -456,7 +457,7 @@ onUnmounted(() => sequence++)
 
 .tea-wallet--compact li {
   padding-right: 10px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .tea-wallet--compact img {
@@ -566,9 +567,10 @@ onUnmounted(() => sequence++)
 
 /* 确认清单：获得与消耗同一种行样式，图标不加框，数量右对齐 */
 .tea-ledger h4 {
-  margin: 0 0 6px;
+  padding-block-end: 6px;
+  margin: 0;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
 }
 
@@ -611,7 +613,7 @@ onUnmounted(() => sequence++)
 .tea-ledger small {
   flex: none;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 

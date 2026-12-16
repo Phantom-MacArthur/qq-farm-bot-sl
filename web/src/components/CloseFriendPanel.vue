@@ -7,6 +7,7 @@ import { NPopconfirm } from 'naive-ui/es/popconfirm'
 import { NSelect } from 'naive-ui/es/select'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
@@ -39,13 +40,9 @@ function updateFriendsLayout() {
   if (!list?.clientWidth)
     return
 
-  // 始终测量横排。窄排时进度条独占一行，它的宽度不能用于判断何时恢复横排。
-  const minimumWidth = Number.parseFloat(getComputedStyle(list).getPropertyValue('--cf-meter-min-width'))
+  // 横排内容溢出时切换为两行，宽屏下让进度条占满剩余空间。
   list.setAttribute('data-measuring', '')
-  const meters = list.querySelectorAll('.cf-meter')
-  compactFriends.value = Array.from(meters).some(meter => (
-    meter.getBoundingClientRect().width <= minimumWidth
-  ))
+  compactFriends.value = Array.from(list.children).some(row => row.scrollWidth > row.clientWidth)
   list.removeAttribute('data-measuring')
 }
 
@@ -206,7 +203,7 @@ const relationOptions = computed<CloseFriendRelationOptionDto[]>(() =>
 
 /**
  * 关系图标取自游戏内密友面板贴图（gui/texture/friendintimacy）。
- * 只有恋人 / 姐妹有独立插画，兄弟 / 农友沿用首字圆形兜底，保证四个选项视觉对齐。
+ * 恋人和姐妹使用独立插画。
  */
 const RELATION_ICONS: Record<number, string> = {
   1: '/friend-assets/relation-lover.png',
@@ -246,29 +243,57 @@ async function runAction(gid: string, action: () => Promise<void>, okText: strin
  * 所以用「gid + 记录时间戳」在本地记住已领过的记录，避免同一按钮被连点重复请求。
  */
 const claimedKeys = ref<Set<string>>(new Set())
+const unavailableRewardLevels = ref(new Set<string>())
+
+function rewardKey(gid: string, level: number, accountId = currentAccountId.value) {
+  return JSON.stringify([accountId, gid, level])
+}
+
+function noClaimableReward(cause: unknown) {
+  const message = getApiErrorMessage(cause, '')
+  return /(?:没有|暂无|无)可领取|奖励已领取|已领取过/.test(message)
+}
+
+function canClaimLevelReward(friend: CloseFriendDto) {
+  return friend.relationLevel > 1 && friend.rewardClaimable && !unavailableRewardLevels.value.has(rewardKey(friend.gid, friend.relationLevel || 1))
+}
 const claimingKey = ref('')
 
 function interactionKey(item: { gid: string; createdAt: number }) {
   return `${item.gid}-${item.createdAt}`
 }
 
-function isClaimed(item: { gid: string; createdAt: number }) {
+function isClaimed(item: { gid: string; createdAt: number; relationLevel?: number }) {
+  const level = item.relationLevel || 1
   return claimedKeys.value.has(interactionKey(item))
+    || unavailableRewardLevels.value.has(rewardKey(item.gid, level))
+    || friends.value.some(friend => friend.gid === item.gid && (friend.claimedLevel || 0) >= level)
 }
 
 async function claimReward(item: { gid: string; createdAt: number; eventType: number; relationLevel?: number }) {
   const key = interactionKey(item)
-  if (claimingKey.value || claimedKeys.value.has(key))
+  if (claimingKey.value || isClaimed(item))
     return
+  const level = item.relationLevel || 1
+  const levelKey = rewardKey(item.gid, level)
   claimingKey.value = key
   try {
     // 必须带上要领取的关系等级：只发 1 级时 2 级以后的奖励会被服务端拒绝（抓包确认）。
-    await closeFriendStore.claimReward(item.gid, item.relationLevel || 1)
-    claimedKeys.value = new Set(claimedKeys.value).add(key)
-    toast.success(`已领取 ${item.relationLevel || 1} 级奖励`)
+    const friend = friends.value.find(friend => friend.gid === item.gid)
+    const result = await closeFriendStore.claimReward(item.gid, level, friend?.claimedLevel)
+    claimedKeys.value.add(key)
+    unavailableRewardLevels.value.add(levelKey)
+    if (result?.rewards?.length)
+      toast.success(`已领取 ${level} 级奖励`)
   }
   catch (cause: any) {
-    toast.error(cause?.message || '领奖失败')
+    if (noClaimableReward(cause)) {
+      unavailableRewardLevels.value.add(levelKey)
+      await load(true)
+    }
+    else {
+      toast.error(cause?.message || '领奖失败')
+    }
   }
   finally {
     claimingKey.value = ''
@@ -278,16 +303,24 @@ async function claimReward(item: { gid: string; createdAt: number; eventType: nu
 /** 关系等级高于「已领取等级」时，密友卡片上直接给一个领奖按钮。 */
 async function claimLevelReward(friend: CloseFriendDto) {
   const level = friend.relationLevel || 1
-  if (!level || busyGid.value)
+  if (busyGid.value || !canClaimLevelReward(friend))
     return
+  const key = rewardKey(friend.gid, level)
   busyGid.value = friend.gid
   try {
-    await closeFriendStore.claimReward(friend.gid, level, friend.claimedLevel)
-    toast.success(`${relationBase(friend)} ${level} 级奖励已领取`)
-    await load(true)
+    const result = await closeFriendStore.claimReward(friend.gid, level, friend.claimedLevel)
+    unavailableRewardLevels.value.add(key)
+    if (result?.rewards?.length)
+      toast.success(`${relationBase(friend)} ${level} 级奖励已领取`)
   }
   catch (cause: any) {
-    toast.error(cause?.message || '领奖失败')
+    if (noClaimableReward(cause)) {
+      unavailableRewardLevels.value.add(key)
+      await load(true)
+    }
+    else {
+      toast.error(cause?.message || '领奖失败')
+    }
   }
   finally {
     busyGid.value = ''
@@ -407,7 +440,7 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
       <div ref="friendContent" class="cf-content panel-scroll-body panel-end-space">
         <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后读取密友数据" icon="i-carbon-user-avatar" bare />
         <OfflineState v-else-if="!currentAccountRunning" />
-        <EmptyState v-else-if="loading && !overview" title="正在读取" description="正在向游戏服务端拉取密友数据…" icon="i-carbon-circle-dash" bare />
+        <EmptyState v-else-if="loading && !overview" title="正在读取" description="正在向游戏服务端拉取密友数据…" icon="ui-loading-ring" bare />
 
         <template v-else>
           <!-- 密友关系 -->
@@ -485,7 +518,7 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
                 </div>
 
                 <div class="cf-friend__ops">
-                  <NButton v-if="friend.rewardClaimable" size="small" type="primary" :loading="busyGid === friend.gid" :disabled="!!busyGid" @click="claimLevelReward(friend)">
+                  <NButton v-if="canClaimLevelReward(friend)" size="small" type="primary" :loading="busyGid === friend.gid" :disabled="!!busyGid" @click="claimLevelReward(friend)">
                     领 {{ friend.relationLevel }} 级奖
                   </NButton>
                   <NButton
@@ -638,18 +671,19 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
                 </div>
                 <span class="cf-row__time">{{ formatTime(item.createdAt) }}</span>
                 <NButton
+                  v-if="!isClaimed(item)"
                   size="tiny"
                   secondary
-                      class="cf-claim button-has-icon"
-                  :type="isClaimed(item) ? 'default' : 'primary'"
+                  class="cf-claim button-has-icon"
+                  type="primary"
                   :loading="claimingKey === interactionKey(item)"
-                  :disabled="isClaimed(item) || (!!claimingKey && claimingKey !== interactionKey(item))"
+                  :disabled="!!claimingKey && claimingKey !== interactionKey(item)"
                   @click="claimReward(item)"
                 >
                   <template #icon>
                     <img src="/friend-assets/icon-heart.png" alt="" width="13" height="11">
                   </template>
-                  {{ isClaimed(item) ? '已领取' : '领奖' }}
+                  领奖
                 </NButton>
               </li>
             </ul>
@@ -722,7 +756,6 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
                     :src="relationIcon(option.type)"
                     alt=""
                   >
-                  <span v-else class="cf-relation-option__ico cf-relation-option__ico--text">{{ option.name.slice(0, 1) }}</span>
                   <span class="cf-relation-option__text">
                     <span class="cf-relation-option__name">{{ option.name }}</span>
                     <span class="cf-relation-option__meta">
@@ -846,7 +879,7 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
   align-items: baseline;
   gap: 4px;
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -873,7 +906,7 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
 .cf-summary__icon {
   align-self: center;
   color: var(--cf-pink);
-  font-size: 13px;
+  font-size: var(--ui-font-size-small-13);
 }
 
 .cf-summary__content::after {
@@ -889,7 +922,7 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
 
 /* ---- 卡片 ---- */
 .cf-card {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   display: grid;
   grid-template-columns: 12px minmax(0, 1fr) 12px;
@@ -971,7 +1004,7 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
 
 .cf-friend {
   display: grid;
-  grid-template-columns: 0 46px minmax(110px, max-content) minmax(var(--cf-meter-min-width), 1fr) max-content auto 0;
+  grid-template-columns: 0 46px 160px minmax(var(--cf-meter-min-width), 1fr) max-content max-content 0;
   grid-template-rows: 12px auto 12px;
   grid-template-areas:
     '. . . . . . .'
@@ -1105,6 +1138,7 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
 }
 
 .cf-meter {
+  inline-size: 100%;
   position: relative;
   height: 8px;
   overflow: hidden;
@@ -1355,23 +1389,11 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
   box-shadow: 0 2px 8px var(--cf-glow);
 }
 
-/* 恋人 / 姐妹用游戏内插画，兄弟 / 农友用首字圆形兜底，四格高度一致。 */
 .cf-relation-option__ico {
   flex: 0 0 auto;
   width: 38px;
   height: 38px;
   object-fit: contain;
-}
-
-.cf-relation-option__ico--text {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--cf-pink-soft);
-  color: var(--cf-pink-deep);
-  font-size: 16px;
-  font-weight: var(--fw-400);
 }
 
 .cf-relation-option__text {
@@ -1383,13 +1405,13 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
 
 .cf-relation-option__name {
   color: var(--ui-ink);
-  font-size: 13px;
+  font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-400);
 }
 
 .cf-relation-option__meta {
   color: var(--ui-muted);
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1397,21 +1419,21 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
 .cf-muted {
   margin: 0;
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.7;
 }
 
 .cf-tip {
   margin: 0;
   color: var(--ui-subtle, var(--ui-muted));
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   line-height: 1.6;
 }
 
 .cf-error {
   margin: 0;
   color: var(--ui-danger, #e5484d);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
 }
 

@@ -13,19 +13,24 @@ const STORED_CODE_RETRY_WINDOW_MS = 10 * 60_000;
 // 好友现场天气需要逐个 Enter/Leave，单批最多 5 位好友；
 // 好友列表只读缓存或拉一次名单，给的余量少一些。
 const API_CALL_TIMEOUTS_MS: Record<string, number> = {
+    rawProto: 70000,
     getLands: 60000,
     getSelfInteractionItems: 60000,
     useSelfInteractionItemBatch: 120000,
     doFarmOp: 120000,
     fertilizeOwnLand: 60000,
     fertilizeAllOwnLands: 120000,
+    getDecorState: 40000,
+    getPetShop: 40000,
+    getPetDecor: 40000,
+    equipSkin: 40000,
+    buyShopGoods: 40000,
     getPetDiary: 90000,
     operatePetDiary: 180000,
     getPetDiaryRecords: 30000,
     getPetDiaryFriend: 30000,
     scanWeatherFriends: 60000,
     getWeatherFriends: 30000,
-    clearRanchIllustratedNew: 40000,
 };
 
 interface WorkerManagerOptions {
@@ -211,7 +216,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
 
             if (current && current.process === child) {
                 delete workers[account.id];
-                syncYishuShopAccounts();
+                syncTravelOnlinePeers();
                 if (current.stopping) {
                     setAccountRuntimeState(account.id, 'stopped', { onlyFrom: ['stopping'] });
                 } else if (!current.terminalHandled) {
@@ -368,21 +373,29 @@ function createWorkerManager(options: WorkerManagerOptions) {
         return error;
     }
 
-    function syncYishuShopAccounts(): void {
+    function syncTravelOnlinePeers(): void {
         const online = Object.values(workers).flatMap((worker: any) => {
             const profile = worker.status?.status;
             const gid = String(profile?.gid || '');
             if (worker.stopping || worker.terminalHandled || !worker.status?.connection?.connected || !/^[1-9]\d*$/.test(gid)) return [];
             const platform = profile.platform === 'wechat' ? 'wx' : profile.platform;
-            return [{ worker, platform, shop: { gid, name: String(worker.name || profile.name || gid), avatar: String(profile.avatarUrl || ''), level: String(profile.level || '0') } }];
+            return [{ worker, platform, gid, shop: { gid, name: String(worker.name || profile.name || gid), avatar: String(profile.avatarUrl || ''), level: String(profile.level || '0') } }];
         });
         for (const entry of online) {
-            const accounts = online.filter(peer => peer.platform === entry.platform && peer.shop.gid !== entry.shop.gid).map(peer => peer.shop);
-            const key = JSON.stringify(accounts);
-            if (entry.worker.yishuShopAccountsKey === key) continue;
+            const peers = online.filter(peer => peer.platform === entry.platform && peer.gid !== entry.gid);
+            const gids = peers.map(peer => peer.gid);
+            const key = JSON.stringify(gids);
+            const accounts = peers.map(peer => peer.shop);
+            const shopsKey = JSON.stringify(accounts);
             try {
-                entry.worker.process.send({ type: 'yishu_shop_accounts', accounts });
-                entry.worker.yishuShopAccountsKey = key;
+                if (entry.worker.travelOnlinePeersKey !== key) {
+                    entry.worker.process.send({ type: 'travel_online_peers', gids });
+                    entry.worker.travelOnlinePeersKey = key;
+                }
+                if (entry.worker.yishuShopAccountsKey !== shopsKey) {
+                    entry.worker.process.send({ type: 'yishu_shop_accounts', accounts });
+                    entry.worker.yishuShopAccountsKey = shopsKey;
+                }
             } catch { /* Worker may have stopped since the status snapshot. */ }
         }
     }
@@ -399,7 +412,7 @@ function createWorkerManager(options: WorkerManagerOptions) {
                 if (connected && previous !== 'running') setAccountRuntimeState(accountId, 'running');
                 if (!connected && previous === 'running') setAccountRuntimeState(accountId, 'offline');
             }
-            syncYishuShopAccounts();
+            syncTravelOnlinePeers();
             if (typeof onStatusSync === 'function') {
                 onStatusSync(accountId, worker.status, worker.name);
             }

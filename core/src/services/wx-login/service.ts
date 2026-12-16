@@ -12,9 +12,10 @@ import {
     requestTokenRefresh,
 } from './channels/credentials';
 import { getNativeWxLoginCode } from './native-protocol';
+import { seedDeviceCookies } from './channels/device-identity';
 
 const QR_IMAGE_BASE = 'https://open.weixin.qq.com/connect/qrcode/';
-const QR_POLL_URL = 'https://long.open.weixin.qq.com/connect/l/qrconnect';
+const QR_POLL_URL = 'https://lp.open.weixin.qq.com/connect/l/qrconnect';
 const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 7200;
 
 export type ScanStatus = 'waiting' | 'scanned' | 'authorized' | 'cancelled' | 'expired';
@@ -41,6 +42,8 @@ export interface WxLoginSession {
     state: string;
     jar: CookieJar;
     uuid: string;
+    requestHeaders?: Record<string, string>;
+    lastPollCode?: string;
     oauthCode?: string;
     openid?: string;
     nickname?: string;
@@ -76,8 +79,13 @@ function describeChannelError(channel: ScanChannel, error: unknown): string {
         for (const [pattern, text] of KNOWN_ERRORS) {
             if (pattern.test(error.message)) return `${channel.label}${text}`;
         }
-        if (error.stage === 'oauth_callback' && error.code === -107) {
-            return `${channel.label}微信授权被拒绝，请确认扫码的微信已授权该渠道`;
+        if (error.stage === 'oauth_callback') {
+            const status = /\bHTTP (\d{3})\b/.exec(error.message)?.[1];
+            if (error.code === -107 || status === '403') {
+                const reason = error.code === -107 ? '代码 -107' : 'HTTP 403';
+                return `${channel.label}微信授权被拒绝（${reason}）。请在该渠道的官方客户端确认微信授权，并使用 tools/wx-import-identity.cjs 导入本机设备身份后重试`;
+            }
+            if (status) return `${channel.label}${stage}失败（HTTP ${status}），请稍后重新扫码`;
         }
         return `${channel.label}${stage}失败${suffix}`;
     }
@@ -131,35 +139,45 @@ function toOAuthTokenSet(openid: string, accessToken: string, refreshToken: stri
 }
 
 export class WxLoginService {
-    /** 按渠道创建二维码会话；不传渠道时用注册表默认项（腾讯手游助手）。 */
+    /** 按渠道创建二维码会话，未指定时使用注册表默认项。 */
     async createQrSession(channelId?: ChannelId | string): Promise<{ session: WxLoginSession; qr: Buffer }> {
         const channel = getChannel(channelId);
+        if (channelId && channelId !== channel.id) throw new Error('不支持的微信扫码渠道');
         if (!isChannelAvailable(channel.id)) {
             throw new Error(`${channel.label}扫码渠道已停用，请改用腾讯手游助手或雷电模拟器`);
         }
         const jar = new CookieJar();
         // 渠道可能需要先做异步激活（应用宝 guid 注册），再生成 OAuth 地址。
         const spec = await channel.buildOAuth();
-        const page = await httpRequest(spec.url, jar);
+        if (!spec.state || new URL(spec.url).searchParams.get('state') !== spec.state) {
+            throw new Error('扫码会话状态校验失败，请重新获取二维码');
+        }
+        if (spec.cookies) seedDeviceCookies(jar, spec.cookies);
+        const page = await httpRequest(spec.url, jar, { headers: spec.headers });
         if (page.status < 200 || page.status >= 300) {
             throw new Error(`Unable to create WeChat QR session (HTTP ${page.status})`);
         }
         const uuid = /\/connect\/qrcode\/([^"'>\s]+)/.exec(page.body.toString('utf8'))?.[1];
         if (!uuid) throw new Error('Unable to parse the WeChat QR session');
-        const qr = await httpRequest(`${QR_IMAGE_BASE}${encodeURIComponent(uuid)}`, jar);
+        const qr = await httpRequest(`${QR_IMAGE_BASE}${encodeURIComponent(uuid)}`, jar, { headers: spec.headers });
         if (qr.status < 200 || qr.status >= 300) {
             throw new Error(`Unable to download WeChat QR image (HTTP ${qr.status})`);
         }
-        return { session: { channel: channel.id, state: spec.state, jar, uuid }, qr: qr.body };
+        return { session: { channel: channel.id, state: spec.state, jar, uuid, requestHeaders: spec.headers }, qr: qr.body };
     }
 
     async poll(session: WxLoginSession): Promise<ScanStatus> {
         if (session.oauthCode) return 'authorized';
-        const params = new URLSearchParams({ uuid: session.uuid, _: String(Date.now()) });
-        const response = await httpRequest(`${QR_POLL_URL}?${params}`, session.jar, { timeout: 35_000 });
+        const params = new URLSearchParams({ uuid: session.uuid });
+        if (session.lastPollCode === '404') params.set('last', '404');
+        const headers = session.requestHeaders
+            ? { ...session.requestHeaders, Referer: 'https://open.weixin.qq.com/', Accept: '*/*' }
+            : undefined;
+        const response = await httpRequest(`${QR_POLL_URL}?${params}`, session.jar, { timeout: 35_000, headers });
         if (response.status < 200 || response.status >= 300) throw new Error(`WeChat QR polling failed (HTTP ${response.status})`);
         const body = response.body.toString('utf8');
         const errcode = /wx_errcode\s*=\s*(\d+)/.exec(body)?.[1];
+        session.lastPollCode = errcode;
         if (errcode === '408') return 'waiting';
         if (errcode === '404') return 'scanned';
         if (errcode === '403') return 'cancelled';
@@ -185,6 +203,8 @@ export class WxLoginService {
     }> {
         if (!session.oauthCode) throw new Error('Waiting for scan authorization');
         const channel = getChannel(session.channel);
+        if (channel.id !== session.channel) throw new Error('不支持的微信扫码渠道');
+        if (!session.state) throw new Error('扫码会话状态校验失败，请重新获取二维码');
         let credential: ChannelCredential;
         try {
             credential = await channel.exchange(session.oauthCode, { jar: session.jar, state: session.state });

@@ -82,9 +82,11 @@ function claim() {
       <div v-else class="solar-reward__empty">
         暂无数据
       </div>
-      <button type="button" :disabled="!canClaim" @click="claim">
-        {{ buttonLabel }}
-      </button>
+      <div class="solar-reward__claim-spacing">
+        <button type="button" class="solar-reward__claim" :disabled="!canClaim" @click="claim">
+          {{ buttonLabel }}
+        </button>
+      </div>
     </section>
   </div>
 </template>
@@ -179,9 +181,10 @@ function claim() {
 
 .solar-reward p {
   min-height: 1em;
-  margin: 6px 0 18px;
+  padding: 6px 0 18px;
+  margin: 0;
   color: #73847d;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   white-space: pre-line;
 }
 
@@ -195,13 +198,12 @@ function claim() {
 .solar-reward__empty {
   padding: 12px;
   color: #719b95;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .solar-reward button {
   display: block;
   width: 124px;
-  margin: 22px 0 0;
   padding: 9px;
   border: 1px solid #2f8d69;
   border-radius: 10px;
@@ -211,6 +213,10 @@ function claim() {
   font-size: var(--ui-font-size-medium-14);
   font-weight: var(--fw-700);
   cursor: pointer;
+}
+
+.solar-reward__claim-spacing {
+  padding: 22px 0 0;
 }
 
 .solar-reward button:disabled {

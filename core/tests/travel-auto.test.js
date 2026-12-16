@@ -159,7 +159,7 @@ test('按旅行加点降序排狗；休息倒计时、守护、旅行中、疲�
         'status 只是行程序号，不能当旅行中判据');
 });
 
-test('食物按已解锁的高等级优先，库存 0 只挑货币开关允许购买的那份', () => {
+test('自动选粮只补买金币食物，旧的货币开关不会允许其他货币消费', () => {
     const foods = [
         food(1, { owned: 3 }),
         food(5, { level: 5, unlockLevel: 21, currency: '钻石', shop: { goodsId: '30020', currency_id: '1004' } }),
@@ -169,33 +169,34 @@ test('食物按已解锁的高等级优先，库存 0 只挑货币开关允许�
     const state = { foods };
     // 默认只开金币：钻石的最高档不能买，落到 4 级金币食物
     assert.equal(pickTravelFood(state, DEFAULT_FLAGS).id, '4');
-    // 开钻石后选最高档
-    assert.equal(pickTravelFood(state, { ...DEFAULT_FLAGS, travel_auto_buy_allow_diamond: true }).id, '5');
-    // 点券档位：只有打开点券才允许
+    assert.equal(pickTravelFood(state, { ...DEFAULT_FLAGS, travel_auto_buy_allow_diamond: true }).id, '4');
     const coupon = food(6, { level: 6, currency: '点券', shop: { goodsId: '30030', currency_id: '1002' } });
     assert.equal(pickTravelFood({ foods: [...foods, coupon] }, DEFAULT_FLAGS).id, '4');
-    assert.equal(pickTravelFood({ foods: [...foods, coupon] }, { ...DEFAULT_FLAGS, travel_auto_buy_allow_coupon: true }).id, '6');
+    assert.equal(pickTravelFood({ foods: [...foods, coupon] }, { ...DEFAULT_FLAGS, travel_auto_buy_allow_coupon: true }).id, '4');
     // 关掉购买：只从有库存的里挑
     assert.equal(pickTravelFood(state, { ...DEFAULT_FLAGS, travel_auto_buy_food: false }).id, '1');
     assert.equal(pickTravelFood({ foods: [food(5, { unlocked: false })] }, DEFAULT_FLAGS), null);
 });
 
-test('只有开启熊猫藏品优先、还有缺件且库存有绣花才携带', () => {
+test('自动玩具只在明信片集齐且仍缺熊猫藏品时优先带库存绣花', () => {
     const embroidery = toy(70110000, 1);
     const collections = [{ city: '熊猫基地', owned: false }];
-    const state = { toys: [toy(70110004, 2, 5), embroidery], collections };
-    const panda = { travel_auto_panda_collection: true };
+    const regularToy = toy(70110004, 2, 5);
+    const state = { toys: [regularToy, embroidery], collections, cities: [{ cards: [{ owned: true }] }] };
+    const auto = { travel_auto_toy_choice: 'auto' };
     assert.equal(pickTravelToy(state, DEFAULT_FLAGS), null);
-    assert.equal(pickTravelToy(state, panda), embroidery);
-    assert.equal(pickTravelToy({ ...state, toys: [toy(70110000, 0), toy(70110004, 2)] }, panda), null);
-    assert.equal(pickTravelToy({ ...state, collections: [{ city: '熊猫基地', owned: true }] }, panda), null);
-    assert.equal(pickTravelToy({ toys: [embroidery] }, panda), null);
+    assert.equal(pickTravelToy(state, auto), embroidery);
+    assert.equal(pickTravelToy(state, { travel_auto_panda_collection: true }), embroidery);
+    assert.equal(pickTravelToy({ ...state, cities: [{ cards: [{ owned: false }] }] }, auto), regularToy);
+    assert.equal(pickTravelToy({ ...state, toys: [regularToy] }, auto), regularToy);
+    assert.equal(pickTravelToy({ ...state, collections: [{ city: '熊猫基地', owned: true }] }, auto), regularToy);
+    assert.equal(pickTravelToy({ toys: [embroidery], collections }, auto), null);
 });
 
 test('总开关与功能开关', () => {
     assert.equal(isTravelAutomationEnabled(DEFAULT_FLAGS), true);
     assert.equal(isTravelAutomationEnabled({ ...DEFAULT_FLAGS, travel_auto_enabled: false }), false);
-    assert.equal(isTravelAutomationEnabled({ travel_auto_enabled: true }), false);
+    assert.equal(isTravelAutomationEnabled({ travel_auto_enabled: true }), true);
     assert.equal(isTravelAutomationEnabled({ travel_auto_enabled: true, travel_auto_start_trip: true }), true);
 });
 
@@ -372,15 +373,16 @@ test('购买后库存仍为 0 或出发失败时不继续发写请求', async ()
     assert.ok(two.errors > 0);
 });
 
-test('关闭总开关或自动出游开关：不发任何写请求', async () => {
+test('总开关关闭时不写入；开启后旧的自动出发关闭值不再阻止出发', async () => {
     const h1 = harness(baseState());
     const off = await runTravelAutomation({ ...DEFAULT_FLAGS, travel_auto_enabled: false }, h1.deps);
     assert.equal(off.skipped, true);
     assert.deepEqual(h1.names(), []);
 
-    const h2 = harness(baseState(), { passState: () => ({ claimable: [] }) });
+    const h2 = harness(baseState());
     await runTravelAutomation({ ...DEFAULT_FLAGS, travel_auto_start_trip: false }, h2.deps);
-    assert.deepEqual(h2.names(), []);
+    assert.ok(h2.names().includes('claim-pass'));
+    assert.ok(h2.names().includes('place-item'));
 });
 
 test('战令进阶已解锁时跳过无法区分奖励档位的批量领取', async () => {
@@ -391,13 +393,20 @@ test('战令进阶已解锁时跳过无法区分奖励档位的批量领取', as
 
 test('指定食物不会回退，金币粮策略不消耗库存钻石粮，指定玩具按库存携带', () => {
     const gold = food(1, { currency: '金币', owned: 2 });
-    const diamond = food(2, { currency: '钻石', level: 2, owned: 2 });
+    const diamond = food(2, { currency: '钻石', shop: { goodsId: '30002', currencyId: '1004' }, level: 2, owned: 2 });
     const state = { foods: [gold, diamond], toys: [toy(70110004, 2), toy(70110000, 3)] };
     assert.equal(pickTravelFood(state, { travel_auto_food_choice: 'gold' }), gold);
     assert.equal(pickTravelFood(state, { travel_auto_food_choice: '2' }), diamond);
     assert.equal(pickTravelFood(state, { travel_auto_food_choice: '3' }), null);
     assert.equal(pickTravelToy(state, { travel_auto_toy_choice: '70110004' }), state.toys[0]);
     assert.equal(pickTravelToy(state, { travel_auto_toy_choice: '70110000' }), null);
+    assert.equal(pickTravelToy(state, { travel_auto_toy_choice: 'auto' }), state.toys[0]);
+});
+
+test('指定玩具缺货时跳过出发', async () => {
+    const h = harness(baseState({ toys: [] }));
+    await runTravelAutomation({ ...DEFAULT_FLAGS, travel_auto_toy_choice: '70110004' }, h.deps);
+    assert.ok(!h.names().includes('place-item'));
 });
 
 
@@ -412,10 +421,10 @@ test('指定宠物优先出发，不可用时不会换狗', async () => {
     assert.ok(!unavailable.names().includes('place-item'));
 });
 
-test('零氪按缺卡城市权重用粮，钻石粮只使用已有库存', () => {
+test('自动按缺卡城市权重选粮，高级库存仅优先用于其尚未发现的高概率城市', () => {
     const cities = [
-        { id: 'main', cards: [{ owned: true }] },
-        { id: 'side', cards: [{ owned: false }] },
+        { id: 'main', discovered: true, cards: [{ owned: true }] },
+        { id: 'side', discovered: false, cards: [{ owned: false }] },
     ];
     const gold = food(1, { cityWeights: { main: 70, side: 30 } });
     const diamond = food(2, {
@@ -423,42 +432,125 @@ test('零氪按缺卡城市权重用粮，钻石粮只使用已有库存', () =>
         shop: { goodsId: '30002', currencyId: '1004' },
         cityWeights: { main: 30, side: 70 },
     });
-    const flags = { ...DEFAULT_FLAGS, travel_auto_food_choice: 'collection', travel_auto_buy_allow_diamond: true };
+    const flags = { ...DEFAULT_FLAGS, travel_auto_use_advanced_food: true };
     assert.equal(pickTravelFood({ foods: [gold, diamond], cities }, flags), gold);
     const gifted = { ...diamond, owned: 1 };
+    assert.equal(pickTravelFood({ foods: [gold, gifted], cities }, DEFAULT_FLAGS), gold);
     assert.equal(pickTravelFood({ foods: [gold, gifted], cities }, flags), gifted);
+    const visited = cities.map(city => ({ ...city, discovered: true }));
+    assert.equal(pickTravelFood({ foods: [gold, gifted], cities: visited }, flags), gold);
+    const targeted = food(3, { cityWeights: { main: 30, side: 70 } });
+    assert.equal(pickTravelFood({ foods: [gold, targeted], cities }, DEFAULT_FLAGS), targeted);
 });
 
-test('自动出发优先用已登录账号的邀请凭据结伴', async () => {
+test('见面礼已领取时记住终态，后续轮次不再请求或计入新奖励', async () => {
+    const h = harness(baseState({ trip: { remainingSec: 3600 } }), { passState: () => ({ claimable: [] }) });
+    let claims = 0;
+    h.deps.initialClaimState = { done: false };
+    h.deps.claimTravelInitialItem = async () => {
+        claims++;
+        return { ok: true, alreadyClaimed: true };
+    };
+    const flags = { ...DEFAULT_FLAGS, travel_auto_claim_initial: true };
+    const first = await runTravelAutomation(flags, h.deps);
+    await runTravelAutomation(flags, h.deps);
+    assert.equal(first.initial, 0);
+    assert.equal(first.errors, 0);
+    assert.equal(claims, 1);
+});
+
+test('自动选粮补读卡册，指定食物不读；轻量复查发现手动出发即跳过', async () => {
+    const state = baseState({
+        cities: [
+            { id: 'main', cards: [{ id: 'card-main', owned: false }] },
+            { id: 'side', cards: [{ id: 'card-side', owned: false }] },
+        ],
+        foods: [
+            food(1, { owned: 1, cityWeights: { main: 90, side: 10 } }),
+            food(2, { owned: 1, level: 2, cityWeights: { main: 10, side: 90 } }),
+        ],
+    });
+    const h = harness(state);
+    let cardReads = 0;
+    h.deps.getOwnedTravelCardIds = async () => {
+        cardReads++;
+        return new Set(['card-side']);
+    };
+    h.deps.getCurrentTravelTrip = async () => ({ trip: { remainingSec: 1200 } });
+    await runTravelAutomation({ ...DEFAULT_FLAGS, travel_auto_food_choice: '1' }, h.deps);
+    assert.equal(cardReads, 0);
+    assert.ok(!h.names().includes('place-item'));
+
+    h.deps.getCurrentTravelTrip = async () => ({ trip: { remainingSec: 0, settlePending: true } });
+    await runTravelAutomation({ ...DEFAULT_FLAGS, travel_auto_food_choice: '1' }, h.deps);
+    assert.ok(!h.names().includes('place-item'));
+
+    h.deps.getCurrentTravelTrip = async () => ({ trip: { remainingSec: 0 } });
+    await runTravelAutomation(DEFAULT_FLAGS, h.deps);
+    assert.equal(cardReads, 1);
+    assert.equal(h.calls.find(call => call.name === 'place-item').value.foodId, '1');
+});
+
+test('自动接受排除本人和已处理邀请，并携带好友邀请码出发', async () => {
     const h = harness(baseState({ invites: { received: [
-        { uid: '10001', state: 1, inviteCode: 'friend' },
-        { uid: '10002', state: 1, inviteCode: 'peer' },
+        { uid: '10001', state: 1, inviteCode: 'self' },
+        { uid: '10002', state: 2, inviteCode: 'used' },
+        { uid: '10004', state: 1, inviteCode: 'other-friend-code' },
+        { uid: '10003', state: 1, inviteCode: 'friend-code' },
     ] } }));
-    h.deps.getOnlinePeerIds = () => ['10002'];
-    await runTravelAutomation({ ...DEFAULT_FLAGS, travel_auto_coop: true }, h.deps);
-    const trip = h.calls.find(call => call.name === 'place-item').value;
-    assert.equal(trip.companionUid, '10002');
-    assert.equal(trip.inviteCode, 'peer');
+    h.deps.getOwnUid = () => '10001';
+    h.deps.getOnlinePeerIds = () => new Set(['10003']);
+    h.deps.getTravelInvites = async (which) => {
+        assert.equal(which, 'received');
+        return h.deps.getTravelActivity().then(state => ({ receivedRead: true, received: state.invites.received }));
+    };
+    const result = await runTravelAutomation({
+        ...DEFAULT_FLAGS, travel_auto_accept_invite: true,
+    }, h.deps);
+    assert.equal(result.accepted, 1);
+    const departures = h.calls.filter(call => call.name === 'place-item');
+    assert.equal(departures.length, 1);
+    assert.equal(departures[0].value.companionUid, '10003');
+    assert.equal(departures[0].value.inviteCode, 'friend-code');
 });
 
-test('已登录账号不可邀请时邀请普通好友，同一轮旅行不重复邀请', async () => {
-    const h = harness(baseState({
-        trip: { status: 1, beginTime: 1796980000, endTime: 1796983600, remainingSec: 3600 },
-        invites: { inviteOpen: true, inviteDeadline: 1796983600, sent: [
-            { uid: '10002', state: 3 },
-            { uid: '10001', state: 1, invitedAt: 1796980001 },
-        ] },
-    }));
+test('发送同游邀请前核对行程，排除自己和已发邀请的好友', async () => {
+    const state = baseState({
+        trip: { status: 1, dogId: '90031', beginTime: 1796980000, endTime: 1796983600, remainingSec: 3600 },
+        invites: { inviteOpen: true, inviteDeadline: 1796983600 },
+    });
+    const h = harness(state);
     const sent = [];
-    h.deps.getOnlinePeerIds = () => ['10002'];
-    h.deps.invitedTrips = new Set();
+    h.deps.getOwnUid = () => '10001';
+    h.deps.getOnlinePeerIds = () => new Set(['10004']);
+    let reads = 0;
+    h.deps.getTravelInvites = async (which) => {
+        assert.equal(which, 'sent');
+        reads++;
+        return { sent: [
+            { uid: '10001', state: 1 },
+            { uid: '10002', state: 1 },
+            { uid: '10003', state: 1, pending: true },
+            { uid: '10004', state: 1 },
+        ] };
+    };
     h.deps.sendTravelInvite = async (uid) => { sent.push(uid); return { status: 1 }; };
-    const flags = { ...DEFAULT_FLAGS, travel_auto_coop: true };
-    await runTravelAutomation(flags, h.deps);
-    await runTravelAutomation(flags, h.deps);
-    assert.deepEqual(sent, ['10001']);
-});
+    const flags = { ...DEFAULT_FLAGS, travel_auto_invite: true };
 
+    h.deps.getCurrentTravelTrip = async () => ({ trip: { ...state.trip, beginTime: 1796980001 } });
+    await runTravelAutomation(flags, h.deps);
+    assert.deepEqual(sent, []);
+    assert.equal(reads, 1);
+
+    h.deps.getCurrentTravelTrip = async () => state;
+    await runTravelAutomation(flags, h.deps);
+    assert.deepEqual(sent, ['10004', '10002']);
+    assert.equal(reads, 2);
+
+    h.deps.getTravelInvites = async () => ({ sentRead: false, sent: [{ uid: '10005', state: 1 }] });
+    await runTravelAutomation(flags, h.deps);
+    assert.deepEqual(sent, ['10004', '10002']);
+});
 
 test('候选名单只挑已拥有且空闲的宠物，未勾选的高加成宠物不会抢占', async () => {
     const h = harness(baseState({ dogs: [
@@ -710,4 +802,42 @@ test('自动出游返回当前行程结束和最近休息结束的复查时间',
         dogs: [dog(90001, { resting: true, restRemainingSec: 125 }), dog(90002, { resting: true, restRemainingSec: 60 })],
     }));
     assert.equal((await runTravelAutomation(DEFAULT_FLAGS, resting.deps)).nextCheckSec, 60);
+});
+
+test('旅行定时任务只激活满足条件的零星文创藏品，并限制重复读取', async () => {
+    const { deps } = harness(baseState({ dogs: [] }));
+    const mutations = [];
+    let reads = 0;
+    deps.collectionCheckState = { lastAt: -Infinity, activatedIds: new Set() };
+    deps.getTravelCollectionItems = async () => {
+        reads++;
+        return [
+            { id: 730011, name: '可激活', starLevel: 0, canUpgrade: true, nextStarCosts: [{ itemId: 730011, count: '1' }] },
+            { id: 730012, name: '已点亮', starLevel: 1, activated: true, canUpgrade: true },
+            { id: 730013, name: '未达成', starLevel: 0, canUpgrade: false },
+        ];
+    };
+    deps.activateCollection = async (input) => {
+        mutations.push(input);
+        return { snapshot: {} };
+    };
+    const flags = { travel_auto_enabled: true };
+    assert.equal((await runTravelAutomation(flags, deps)).collections, 1);
+    assert.equal((await runTravelAutomation(flags, deps)).collections, 0);
+    assert.equal(reads, 1);
+    assert.deepEqual(mutations, [{
+        collectionId: 730011, expectedStarLevel: 0, expectedCosts: [{ itemId: 730011, count: 1 }],
+    }]);
+    assert.deepEqual([...deps.collectionCheckState.activatedIds], ['730012', '730011']);
+});
+
+test('文创藏品激活失败后不记为点亮', async () => {
+    const { deps } = harness(baseState({ dogs: [] }));
+    deps.collectionCheckState = { lastAt: -Infinity, activatedIds: new Set() };
+    deps.getTravelCollectionItems = async () => [{ id: 730011, name: '藏品', starLevel: 0, canUpgrade: true, nextStarCosts: [] }];
+    deps.activateCollection = async () => { throw new Error('激活失败'); };
+    const result = await runTravelAutomation({ travel_auto_enabled: true }, deps);
+    assert.equal(result.collections, 0);
+    assert.equal(result.errors, 1);
+    assert.equal(deps.collectionCheckState.activatedIds.size, 0);
 });

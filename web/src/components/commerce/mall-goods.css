@@ -5,22 +5,25 @@
   gap: 12px;
 }
 .goods-card {
-  display: flex;
+  display: grid;
   min-width: 0;
   min-height: 0;
-  flex-direction: column;
-  align-items: stretch;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  grid-template-rows: auto 44px minmax(18px, 1fr) auto;
   row-gap: 8px;
-  padding: 0;
+  padding-block: 12px;
   border: 1px solid var(--ui-border);
   border-radius: 10px;
   background: var(--ui-surface-strong);
   color: var(--ui-ink);
   box-shadow: none;
 }
+.goods-card > * {
+  grid-column: 2;
+  min-width: 0;
+}
 .goods-card.is-unavailable { opacity: 1; }
 .goods-card__name {
-  margin: 12px 12px 0;
   padding: 0;
   background: transparent;
   border-radius: 20px;
@@ -28,14 +31,11 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   text-align: center;
-  font-size: 14px;
   font-weight: var(--fw-400);
 }
 .goods-card__rewards {
   display: flex;
-  flex: none;
   min-height: 44px;
-  margin-inline: 12px;
   align-items: center;
   justify-content: safe center;
   gap: 12px;
@@ -63,14 +63,8 @@
   border-radius: var(--reward-icon-radius) 0 0 0;
   background: #fff;
   color: #634329;
-  font-size: 8px;
+  font-size: var(--ui-font-size-tiny-9);
   line-height: 10px;
   font-weight: var(--fw-400);
 }
-.goods-card__meta { margin-inline: 12px; min-height: 18px; text-align: center; font-size: 12px; }
-.goods-card__purchase {
-  width: auto;
-  margin: 0 12px 12px;
-}
-.goods-card__purchase :deep(.n-button__content) { gap: 6px; }
-.goods-card__purchase :deep(.item-image) { width: 22px; height: 22px; border: 0; background: transparent; }
+.goods-card__meta { min-height: 18px; text-align: center; font-size: var(--ui-font-size-tiny-12); }

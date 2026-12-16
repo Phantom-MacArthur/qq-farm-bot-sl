@@ -102,7 +102,7 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
   <section class="ranch-reward-panel page-card-surface panel-scroll-layout">
     <header class="panel-titlebar panel-titlebar--flush shrink-0">
       <div class="ranch-reward-toolbar page-toolbar__actions">
-        <RewardHistory />
+        <RewardHistory area="ranch" />
         <RefreshButton
           title="刷新奖励"
           :loading="loading || dailyGiftsLoading"
@@ -126,7 +126,7 @@ watch([currentAccountId, isConnected], refreshGifts, { immediate: true })
 }
 .ranch-reward-toolbar {
   justify-content: flex-end;
-  margin-block: 12px;
-  margin-right: var(--ui-main-card-inset);
+  padding-block: 12px;
+  padding-inline-end: var(--ui-main-card-inset);
 }
 </style>

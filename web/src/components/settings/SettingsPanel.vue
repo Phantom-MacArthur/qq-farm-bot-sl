@@ -3,7 +3,7 @@ defineProps<{ endSpace?: boolean }>()
 </script>
 
 <template>
-  <div class="settings-panel page-card-surface rounded-2xl margin-shell panel-scroll-layout"><div class="settings-panel__layout margin-content !m-0">
+  <div class="settings-panel page-card-surface rounded-2xl margin-shell panel-scroll-layout"><div class="settings-panel__layout margin-content layout-inset-0">
     <div class="settings-panel__toolbar panel-titlebar panel-titlebar--flush margin-shell">
       <div class="settings-panel__actions">
         <slot />
@@ -52,6 +52,7 @@ defineProps<{ endSpace?: boolean }>()
   justify-content: flex-start;
   flex-wrap: nowrap;
   gap: 8px;
+  padding: var(--ui-settings-space);
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -62,18 +63,6 @@ defineProps<{ endSpace?: boolean }>()
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
-}
-
-.settings-panel__actions > :deep(*) {
-  margin-block: var(--ui-settings-space);
-}
-
-.settings-panel__actions > :deep(:first-child) {
-  margin-inline-start: var(--ui-settings-space);
-}
-
-.settings-panel__actions > :deep(:last-child) {
-  margin-inline-end: var(--ui-settings-space);
 }
 
 .settings-panel__actions :deep(.n-button) {

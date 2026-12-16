@@ -17,7 +17,20 @@ export default defineConfig({
       'font-weight': `var(--fw-${FONT_WEIGHTS[name as keyof typeof FONT_WEIGHTS]})`,
     })],
   ],
+  safelist: ['native-loading:ui-loading-ring'],
+  variants: [
+    (matcher) => {
+      const prefix = 'native-loading:'
+      if (!matcher.startsWith(prefix))
+        return matcher
+      return {
+        matcher: matcher.slice(prefix.length),
+        selector: () => '.n-base-loading .n-base-loading__container',
+      }
+    },
+  ],
   shortcuts: {
+    'ui-loading-ring': 'i-svg-spinners-90-ring-with-bg',
     'cartoon-card': 'rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] transition-colors',
     'farm-gradient': 'bg-[var(--ui-primary)]',
     'farm-gradient-warm': 'bg-[var(--ui-warning)]',
@@ -26,8 +39,6 @@ export default defineConfig({
     'sky-bg': 'bg-gradient-to-b from-[#b8e4f7] to-[#87ceeb]',
     'page-card-surface': 'cartoon-card shadow-sm',
     'farm-input': 'rounded-md border px-3 py-2 outline-none transition-colors focus:border-[var(--theme-primary)] focus:ring-2 focus:ring-[var(--theme-primary)]/20',
-    'farm-badge': 'inline-flex items-center rounded-full border border-gray-200 px-2.5 py-1 text-xs font-medium dark:border-gray-700',
-    'farm-title': 'font-display text-xl text-gray-900 dark:text-gray-100',
     'farm-text': 'font-body text-gray-700 dark:text-gray-300',
     'wood-frame': 'rounded-lg border-2 border-[#8b6914] shadow-sm',
     'grass-land': 'rounded-lg border-2 border-[#3a6b2e] bg-[#4a8c3f]',

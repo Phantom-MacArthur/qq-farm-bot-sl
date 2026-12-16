@@ -200,12 +200,12 @@ const navItems = computed(() => {
         :title="sidebarToggleLabel"
         @click="appStore.toggleSidebarCollapsed"
       >
-        <div class="i-carbon-menu text-xl" />
+        <div class="i-carbon-menu ui-text-large-20" />
       </NButton>
     </div>
 
     <!-- Navigation -->
-    <nav class="sidebar-nav flex-1 overflow-y-auto px-3 py-3 space-y-1">
+    <nav class="sidebar-nav flex-1 overflow-y-auto px-3 py-3 gap-y-1 flex flex-col">
       <NTooltip
         v-for="item in navItems"
         :key="item.path"
@@ -235,7 +235,7 @@ const navItems = computed(() => {
     </nav>
 
     <!-- Footer Status -->
-    <div class="sidebar-footer relative mb-5 mt-auto translate-y-2.5 px-6 py-3">
+    <div class="sidebar-footer relative translate-y-2.5 px-6 py-3">
       <div class="sidebar-footer__content">
         <div class="sidebar-footer__status">
           <NTooltip
@@ -246,7 +246,7 @@ const navItems = computed(() => {
           >
             <template #trigger>
               <span class="sidebar-footer__icon" tabindex="0" :aria-label="`连接状态：${connectionStatus.text}`">
-                <span class="i-carbon-connection-signal text-xl" />
+                <span class="i-carbon-connection-signal ui-text-large-20" />
                 <span
                   class="sidebar-status-dot"
                   :class="[connectionStatus.color, { 'animate-pulse': connectionStatus.pulse }]"
@@ -268,12 +268,13 @@ const navItems = computed(() => {
           aria-label="GitHub 项目地址"
         >
           <span class="sidebar-footer__icon">
-            <span class="i-carbon-logo-github text-xl" />
+            <span class="i-carbon-logo-github ui-text-large-20" />
           </span>
           <span v-show="!isSidebarCollapsed">github</span>
         </a>
       </div>
     </div>
+    <div class="h-5 shrink-0" aria-hidden="true" />
   </aside>
 
   <AccountModal
@@ -335,7 +336,7 @@ const navItems = computed(() => {
 
 .sidebar-footer__uptime {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -345,7 +346,7 @@ const navItems = computed(() => {
   align-items: center;
   gap: 4px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
@@ -397,12 +398,12 @@ const navItems = computed(() => {
 }
 
 .sidebar-tooltip-content strong {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
 }
 
 .sidebar-tooltip-content span {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   opacity: 0.78;
 }
 

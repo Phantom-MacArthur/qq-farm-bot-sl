@@ -259,7 +259,7 @@ watch(pet, (value) => {
             请先选择账号
           </div>
           <div v-else-if="pending === 'load' && !pet" class="pet-empty pet-empty--tall" role="status">
-            <span class="activity-spinner" />
+            <span class="ui-loading-ring" />
             <strong>正在加载萌宠成长日记</strong>
           </div>
 
@@ -431,7 +431,7 @@ watch(pet, (value) => {
                     </header>
                     <div v-for="preview in treasure.previews" :key="preview.challengeId" class="pet-steal__preview">
                       <span>{{ pet.balances.find(i => i.id === preview.challengeId)?.name || '挑战书' }} ×1</span>
-                      <span>最高收益 {{ preview.maxProfit.count }} · 最大损失 {{ preview.maxLoss.count }}</span>
+                      <span class="pet-steal__tradeoff">最高收益 {{ preview.maxProfit.count }} · 最大损失 {{ preview.maxLoss.count }}</span>
                       <button type="button" class="pet-button pet-button--small" :disabled="busy || !preview.canStart || treasure.status !== 2 || !Number(pet.balances.find(i => i.id === preview.challengeId)?.count)" @click="diary.operate('battle', { gid: friend.gid, treasureId: treasure.id, challengeId: preview.challengeId })">
                         发起夺宝
                       </button>
@@ -714,7 +714,7 @@ watch(pet, (value) => {
   border-radius: 10px;
   background: #fff;
   color: var(--ui-primary);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   cursor: pointer;
 }
@@ -737,7 +737,7 @@ watch(pet, (value) => {
 }
 
 .pet-title small {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   letter-spacing: 0.04em;
   color: var(--pet-muted);
@@ -764,7 +764,7 @@ watch(pet, (value) => {
   border-radius: 999px;
   background: #fff;
   color: var(--pet-ink-2);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -795,7 +795,7 @@ watch(pet, (value) => {
   border-radius: 999px;
   background: #fff;
   color: var(--pet-accent-deep);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
@@ -871,12 +871,12 @@ watch(pet, (value) => {
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-ink-2);
 }
 
 .pet-wallet__row strong {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
   color: var(--pet-ink);
 }
@@ -885,7 +885,7 @@ watch(pet, (value) => {
   margin: 0;
   padding-top: 8px;
   border-top: 1px dashed var(--pet-line-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -935,7 +935,7 @@ watch(pet, (value) => {
   border: 1px solid var(--pet-line);
   border-radius: 10px;
   background: #fff;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   color: var(--pet-ink-2);
 }
@@ -953,7 +953,7 @@ watch(pet, (value) => {
   border-radius: 8px;
   background: transparent;
   color: inherit;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   cursor: pointer;
 }
@@ -977,6 +977,9 @@ watch(pet, (value) => {
 }
 /* ---------- 滚动区 ---------- */
 .pet-body {
+  display: grid;
+  align-content: start;
+  justify-items: center;
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
@@ -995,7 +998,6 @@ watch(pet, (value) => {
   gap: 12px;
   width: 100%;
   max-width: 1060px;
-  margin: 0 auto;
   padding: 18px 20px 26px;
 }
 
@@ -1043,7 +1045,7 @@ watch(pet, (value) => {
   min-height: var(--ui-content-item-control-height-30);
   padding: 0 13px;
   border-radius: 9px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .pet-button--primary {
@@ -1071,7 +1073,7 @@ watch(pet, (value) => {
   border-radius: 999px;
   background: #fff;
   color: var(--pet-ink-2);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   white-space: nowrap;
 }
@@ -1090,7 +1092,7 @@ watch(pet, (value) => {
 
 .pet-note {
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -1109,7 +1111,7 @@ watch(pet, (value) => {
   border: 1px dashed var(--pet-line-strong);
   border-radius: 12px;
   color: var(--pet-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-align: center;
 }
 
@@ -1170,17 +1172,18 @@ watch(pet, (value) => {
   color: var(--pet-accent-deep);
 }
 
-.pet-card__head > span:not(.pet-card__toggle) {
+.pet-card__head > span:not(.pet-card__toggle, .pet-paw) {
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .pet-card__head small {
-  margin-left: auto;
+  flex: none;
   padding: 2px 9px;
   border-radius: 999px;
   background: var(--pet-paper-2);
   color: var(--pet-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   white-space: nowrap;
 }
@@ -1189,13 +1192,8 @@ watch(pet, (value) => {
   width: 16px;
   height: 16px;
   flex: none;
-  margin-left: auto;
   color: var(--pet-muted);
   transition: transform 0.18s ease;
-}
-
-.pet-card__head small + .pet-card__toggle {
-  margin-left: 0;
 }
 
 .pet-card summary.pet-card__head {
@@ -1213,13 +1211,9 @@ watch(pet, (value) => {
 
 .pet-card__text {
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.75;
   color: var(--pet-ink-2);
-}
-
-.pet-card > .pet-button:last-child {
-  margin-top: auto;
 }
 
 /* ---------- 奖励格 ---------- */
@@ -1227,7 +1221,7 @@ watch(pet, (value) => {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin: 2px 0;
+  padding-block: 2px;
 }
 
 .pet-reward {
@@ -1252,7 +1246,7 @@ watch(pet, (value) => {
 }
 
 .pet-reward strong {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   color: var(--pet-ink);
 }
@@ -1260,7 +1254,7 @@ watch(pet, (value) => {
 .pet-reward small {
   overflow: hidden;
   width: 100%;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.35;
   color: var(--pet-muted);
   text-overflow: ellipsis;
@@ -1343,8 +1337,8 @@ watch(pet, (value) => {
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 6px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding-block-end: 6px;
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   color: var(--pet-muted);
 }
@@ -1385,14 +1379,14 @@ watch(pet, (value) => {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin-top: 4px;
+  padding-block-start: 4px;
 }
 
 .pet-cost {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   color: var(--pet-ink-2);
   font-variant-numeric: tabular-nums;
@@ -1412,7 +1406,7 @@ watch(pet, (value) => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 2px;
+  padding-block-start: 2px;
 }
 
 .pet-quick__item {
@@ -1425,7 +1419,7 @@ watch(pet, (value) => {
   border-radius: 999px;
   background: var(--ui-primary-soft);
   color: var(--ui-primary);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   cursor: pointer;
 }
@@ -1447,7 +1441,7 @@ watch(pet, (value) => {
   border-radius: 999px;
   background: #fff;
   color: var(--pet-accent-deep);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-style: normal;
   font-weight: var(--fw-400);
 }
@@ -1494,20 +1488,20 @@ watch(pet, (value) => {
   border-radius: 999px;
   background: var(--ui-primary-soft, #e4f1e7);
   color: var(--ui-primary, #438d63);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   line-height: 1.7;
 }
 
 .pet-charm p {
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
   color: var(--pet-ink-2);
 }
 
 .pet-charm > div > span {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -1528,14 +1522,14 @@ watch(pet, (value) => {
   border-radius: 10px;
   background: #fff;
   color: var(--pet-ink);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .pet-steal__list {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 4px;
+  padding-block-start: 4px;
 }
 
 .pet-steal__treasure {
@@ -1554,7 +1548,7 @@ watch(pet, (value) => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -1571,12 +1565,12 @@ watch(pet, (value) => {
   padding: 8px 10px;
   border-radius: 10px;
   background: var(--pet-paper-2);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-ink-2);
 }
 
-.pet-steal__preview .pet-button {
-  margin-left: auto;
+.pet-steal__tradeoff {
+  flex: 1 1 auto;
 }
 /* ---------- 爪印手记 ---------- */
 .pet-album__head {
@@ -1594,8 +1588,8 @@ watch(pet, (value) => {
 }
 
 .pet-album__head p {
-  margin: 2px 0 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding-block-start: 2px;
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -1670,7 +1664,7 @@ watch(pet, (value) => {
 }
 
 .pet-photo__empty small {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -1714,7 +1708,7 @@ watch(pet, (value) => {
   border-radius: 12px;
   background: var(--pet-accent-soft);
   color: #8a6520;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -1770,7 +1764,7 @@ watch(pet, (value) => {
 }
 
 .pet-goods__item strong {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   line-height: 1.4;
   text-align: center;
@@ -1781,7 +1775,7 @@ watch(pet, (value) => {
   flex-wrap: wrap;
   justify-content: center;
   gap: 4px 10px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   color: var(--pet-accent-deep);
   font-variant-numeric: tabular-nums;
@@ -1807,7 +1801,7 @@ watch(pet, (value) => {
   border-radius: 999px;
   background: #f1eee8;
   color: var(--pet-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -1833,7 +1827,7 @@ watch(pet, (value) => {
   border-radius: 999px;
   background: #fff;
   color: var(--pet-ink-2);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   cursor: pointer;
 }
@@ -1882,10 +1876,15 @@ watch(pet, (value) => {
 
 .pet-solar__info .pet-button {
   align-self: flex-start;
-  margin-top: auto;
+}
+.pet-solar__info > .pet-rewards {
+  flex: 1 1 auto;
+  align-content: start;
 }
 /* ---------- 底部栏目 ---------- */
 .pet-nav {
+  display: grid;
+  justify-items: center;
   flex: none;
   padding: 6px 10px;
   border-top: 1px solid var(--pet-line-soft);
@@ -1896,8 +1895,7 @@ watch(pet, (value) => {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
-  max-width: 560px;
-  margin: 0 auto;
+  width: min(100%, 560px);
 }
 
 .pet-nav__inner > button {
@@ -1914,7 +1912,7 @@ watch(pet, (value) => {
   border-radius: 11px;
   background: transparent;
   color: var(--pet-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   line-height: 1.2;
   white-space: nowrap;
@@ -1939,10 +1937,9 @@ watch(pet, (value) => {
 .pet-nav__badge {
   position: absolute;
   top: 9px;
-  left: 50%;
+  left: calc(50% + 8px);
   width: 7px;
   height: 7px;
-  margin-left: 8px;
   border-radius: 50%;
   background: var(--ui-danger);
 }
@@ -2056,13 +2053,13 @@ watch(pet, (value) => {
 }
 
 .pet-dialog__product p {
-  margin: 2px 0 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding-block-start: 2px;
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-ink-2);
 }
 
 .pet-field {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   color: var(--pet-ink-2);
 }
@@ -2108,7 +2105,7 @@ watch(pet, (value) => {
   border-radius: 999px;
   background: var(--pet-accent-soft);
   color: #8a6520;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
 }
@@ -2133,11 +2130,11 @@ watch(pet, (value) => {
   border: 1px solid var(--pet-line-soft);
   border-radius: 10px;
   background: var(--pet-paper);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .pet-log time {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -2158,7 +2155,4 @@ watch(pet, (value) => {
   }
 }
 
-.pet-empty--tall .activity-spinner {
-  flex: none;
-}
 </style>

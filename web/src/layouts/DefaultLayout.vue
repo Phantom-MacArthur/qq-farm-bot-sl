@@ -80,7 +80,7 @@ onBeforeUnmount(() => {
           @scroll.passive="onPageScroll"
         >
           <RouterView v-slot="{ Component, route: currentRoute }">
-            <div :key="currentRoute.path" class="page-view min-h-0 min-w-0 w-full flex flex-1 flex-col">
+            <div :key="currentRoute.name ?? currentRoute.path" class="page-view min-h-0 min-w-0 w-full flex flex-1 flex-col">
               <component :is="Component" />
             </div>
           </RouterView>
@@ -97,6 +97,10 @@ onBeforeUnmount(() => {
   min-height: 0;
   /* 最小宽度包含侧栏；外层统一横向滚动，页头、侧栏与正文一起移动。 */
   min-width: var(--app-min-width);
+}
+
+.liquid-layout:has(.pet-travel__body--coop) {
+  min-width: min(var(--app-min-width), 640px);
 }
 
 /* 滚动条补偿直接生效，不能被全局动效规则变成 padding/margin 过渡。 */

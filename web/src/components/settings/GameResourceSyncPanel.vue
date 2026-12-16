@@ -373,17 +373,18 @@ onBeforeUnmount(() => {
 
 <template>
   <SettingsPanel class="settings-panel--solid resource-sync-panel" aria-label="资源同步" end-space>
-    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ui-text-medium-14">
       <span class="text-[var(--ui-muted)]">当前资源</span>
-      <span v-if="status" class="inline-flex rounded-lg bg-[var(--ui-surface-soft)]"><span class="mx-2 my-1">{{ activeSourceLabel }}</span></span>
-      <span v-if="status" class="text-xs text-[var(--ui-muted)] tabular-nums">
+      <span v-if="status" class="inline-flex rounded-lg bg-[var(--ui-surface-soft)] px-2 py-1">{{ activeSourceLabel }}</span>
+      <span v-if="status" class="ui-text-tiny-12 text-[var(--ui-muted)] tabular-nums">
         （植物 {{ status.activeCounts.plants }}
         · 物品 {{ status.activeCounts.items }}
         · 图鉴 {{ status.activeCounts.illustrated }}
         · 图标 {{ status.activeCounts.images }}）
       </span>
     </div>
-    <div class="ml-auto flex shrink-0 items-center gap-2">
+    <span class="layout-flex-spacer" aria-hidden="true" />
+    <div class="flex shrink-0 items-center gap-2">
       <BaseButton
         variant="secondary"
         size="sm"
@@ -408,13 +409,13 @@ onBeforeUnmount(() => {
       </BaseButton>
     </div>
     <template #body>
-      <p v-if="loading && !status" role="status" aria-label="正在读取资源状态" class="text-sm text-[var(--ui-muted)]">
-        <span class="i-svg-spinners-90-ring-with-bg" aria-hidden="true" />
+      <p v-if="loading && !status" role="status" aria-label="正在读取资源状态" class="ui-text-medium-14 text-[var(--ui-muted)]">
+        <span class="ui-loading-ring" aria-hidden="true" />
       </p>
       <div v-else-if="status" class="sync-workspace">
         <div class="sync-options">
           <div class="sync-sources" role="group" aria-label="选择同步来源">
-            <span class="text-sm text-[var(--ui-muted)]">选择来源</span>
+            <span class="ui-text-medium-14 text-[var(--ui-muted)]">选择来源</span>
             <BaseButton
               v-for="mode in sourceModes"
               :key="mode.id"
@@ -427,7 +428,7 @@ onBeforeUnmount(() => {
               {{ mode.label }}
             </BaseButton>
           </div>
-          <div class="sync-force-toggle ml-auto" title="默认只拉取新增或变更的图标与变异贴图">
+          <div class="sync-force-toggle" title="默认只拉取新增或变更的图标与变异贴图">
             <NSwitch v-model:value="forceAllImages" size="small" :disabled="isBusy" aria-label="重新校验全部图标" />
             <span>重新校验全部图标</span>
           </div>
@@ -447,7 +448,7 @@ onBeforeUnmount(() => {
           >
             {{ src.label }}
           </BaseButton>
-          <p v-if="!status.detectedSources.length" class="text-sm text-[var(--ui-muted)]">暂无可用的本地缓存</p>
+          <p v-if="!status.detectedSources.length" class="ui-text-medium-14 text-[var(--ui-muted)]">暂无可用的本地缓存</p>
         </div>
 
         <div v-else-if="sourceMode === 'file'" class="sync-import">
@@ -509,12 +510,12 @@ onBeforeUnmount(() => {
             :disabled="isBusy"
             aria-label="资源清单 JSON"
             placeholder="把 settings.*.json 的完整内容粘贴到这里"
-            class="text-xs font-mono"
+            class="ui-text-tiny-12 font-mono"
           />
-          <p v-if="parsedPreview.valid" class="text-xs text-[var(--ui-muted)]">
+          <p v-if="parsedPreview.valid" class="ui-text-tiny-12 text-[var(--ui-muted)]">
             mainscene@{{ parsedPreview.mainscene }} · {{ parsedPreview.bundleCount }} 个资源包
           </p>
-          <p v-else-if="parsedPreview.message" role="status" class="text-xs text-[var(--ui-warning)]">
+          <p v-else-if="parsedPreview.message" role="status" class="ui-text-tiny-12 text-[var(--ui-warning)]">
             {{ parsedPreview.message }}
           </p>
         </div>
@@ -528,7 +529,7 @@ onBeforeUnmount(() => {
           <div class="sync-job__head">
             <span
               v-if="status.job.status === 'running'"
-              class="sync-job__icon i-svg-spinners-90-ring-with-bg"
+              class="sync-job__icon ui-loading-ring"
               aria-hidden="true"
             />
             <span
@@ -590,27 +591,34 @@ onBeforeUnmount(() => {
           @cancel="confirmResetOpen = false"
         />
       </div>
-      <p v-if="actionError" role="alert" class="text-xs text-red-600 dark:text-red-400">{{ actionError }}</p>
+      <p v-if="actionError" role="alert" class="ui-text-tiny-12 text-red-600 dark:text-red-400">{{ actionError }}</p>
     </template>
   </SettingsPanel>
 </template>
 
 <style scoped>
-.resource-sync-panel :deep(.settings-panel__body) > p,
-.sync-workspace > :not(.sync-job),
-.sync-job > :not(.sync-job__divider) {
-  margin-inline: var(--ui-settings-space);
+.resource-sync-panel :deep(.settings-panel__body) > p {
+  padding-inline: var(--ui-settings-space);
 }
 
-.sync-workspace > :first-child,
 .resource-sync-panel :deep(.settings-panel__body) > p:first-child {
-  margin-block-start: var(--ui-settings-space);
+  padding-block-start: var(--ui-settings-space);
 }
 
 .sync-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: var(--ui-settings-space) minmax(0, 1fr) var(--ui-settings-space);
+  row-gap: 12px;
+  padding-block-start: var(--ui-settings-space);
+}
+.sync-workspace > :not(.sync-job) {
+  grid-column: 2;
+}
+.sync-workspace > .sync-job {
+  grid-column: 1 / -1;
+}
+.sync-job > :not(.sync-job__divider) {
+  padding-inline: var(--ui-settings-space);
 }
 
 .sync-options,
@@ -619,6 +627,9 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+.sync-options {
+  justify-content: space-between;
 }
 
 .sync-cache-option[aria-pressed="true"] {
@@ -665,7 +676,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 12px;
-  margin: 12px;
+  padding: 12px;
 }
 
 .sync-drop.is-over {
@@ -687,7 +698,7 @@ onBeforeUnmount(() => {
 .sync-drop__icon {
   flex-shrink: 0;
   color: var(--ui-muted);
-  font-size: 22px;
+  font-size: var(--ui-font-size-large-22);
 }
 
 .sync-drop.is-loaded .sync-drop__icon {
@@ -705,7 +716,7 @@ onBeforeUnmount(() => {
 .sync-drop__text strong {
   overflow: hidden;
   color: var(--ui-ink);
-  font-size: 13px;
+  font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-600);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -713,7 +724,7 @@ onBeforeUnmount(() => {
 
 .sync-drop__text small {
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -727,7 +738,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px 8px;
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 20px;
 }
 
@@ -735,7 +746,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   color: var(--ui-ink);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
+  font-size: var(--ui-font-size-tiny-12);
   word-break: break-all;
 }
 
@@ -745,7 +756,7 @@ onBeforeUnmount(() => {
   color: var(--ui-primary);
   background: transparent;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   cursor: pointer;
 }
 
@@ -758,7 +769,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   cursor: pointer;
   user-select: none;
 }
@@ -774,21 +785,21 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 12px;
+  padding-block-start: 12px;
   color: var(--ui-ink);
-  font-size: 13px;
+  font-size: var(--ui-font-size-small-13);
 }
 
 .sync-job__progress-text {
   flex-shrink: 0;
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
 .sync-job__icon {
   flex-shrink: 0;
-  font-size: 16px;
+  font-size: var(--ui-font-size-large-15);
 }
 
 .sync-job--running .sync-job__icon {
@@ -818,13 +829,13 @@ onBeforeUnmount(() => {
 
 .sync-job__summary {
   color: var(--ui-ink);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.5;
 }
 
 .sync-job__error {
   color: var(--ui-danger);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.5;
 }
 
@@ -840,7 +851,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--ui-muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-all;

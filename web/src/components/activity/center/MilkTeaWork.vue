@@ -183,7 +183,7 @@ dd {
 small {
   display: block;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
 }
 
@@ -198,7 +198,7 @@ small {
   border-radius: 999px;
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 20px;
   white-space: nowrap;
@@ -346,7 +346,7 @@ small {
 
 .work-clock__text time {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .work-clock__track {
@@ -457,8 +457,7 @@ small {
   gap: 8px;
   overflow: auto;
   overscroll-behavior: contain;
-  margin-inline: -4px;
-  padding: 2px 4px 4px;
+  padding-block: 2px 4px;
 }
 
 .work-choice {
@@ -517,7 +516,7 @@ small {
 
 .work-choice__text strong {
   display: block;
-  margin-bottom: 2px;
+  padding-block-end: 2px;
   font-size: var(--ui-font-size-medium-14);
   font-weight: var(--fw-650);
 }

@@ -44,11 +44,13 @@ watch(() => props.image, () => failed.value = false)
     :aria-label="label || undefined"
     @click="interactive && $emit('select')"
   ><span class="margin-content">
-    <span class="book-tile__well">
-      <img v-if="image && !failed" v-lazy-src="image" alt="" loading="lazy" decoding="async" @error="failed = true">
-      <span v-else class="book-tile__fallback i-carbon-image" aria-hidden="true" />
-      <span v-if="fresh" class="book-tile__fresh">新</span>
-      <slot name="corner" />
+    <span class="book-tile__well-spacing">
+      <span class="book-tile__well">
+        <img v-if="image && !failed" v-lazy-src="image" alt="" loading="lazy" decoding="async" @error="failed = true">
+        <span v-else class="book-tile__fallback i-carbon-image" aria-hidden="true" />
+        <span v-if="fresh" class="book-tile__fresh">新</span>
+        <slot name="corner" />
+      </span>
     </span>
     <span class="book-tile__name">{{ name }}</span>
     <slot name="extra" />
@@ -103,8 +105,12 @@ watch(() => props.image, () => failed.value = false)
   aspect-ratio: 1;
   align-self: center;
   place-items: center;
-  margin-bottom: 8px;
   border-radius: 9px;
+}
+.book-tile__well-spacing {
+  display: grid;
+  justify-items: center;
+  padding-block-end: 8px;
 }
 
 .book-tile__well > img {
@@ -138,7 +144,7 @@ watch(() => props.image, () => failed.value = false)
   border-radius: 5px;
   color: #fff;
   background: var(--ui-danger-fill);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 16px;
 }
@@ -162,7 +168,7 @@ watch(() => props.image, () => failed.value = false)
   gap: 3px;
   overflow: hidden;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;

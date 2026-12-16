@@ -66,10 +66,10 @@ test('heartbeat request body reproduces the official capture byte for byte', asy
 });
 
 test('default QQ and WeChat client versions carry the current release timestamp', () => {
-    assert.equal(DEFAULT_CLIENT_VERSION, '1.18.1.14_20261210');
-    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1796955780000);
-    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.1.14_20261210');
-    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1796955780000);
+    assert.equal(DEFAULT_CLIENT_VERSION, '1.18.1.20_20261210');
+    assert.equal(DEFAULT_CLIENT_VERSION_UPDATED_AT, 1797156300000);
+    assert.equal(DEFAULT_WX_CLIENT_VERSION, '1.18.1.20_20261210');
+    assert.equal(DEFAULT_WX_CLIENT_VERSION_UPDATED_AT, 1797156300000);
 });
 
 test('saved versions must be newer than their platform default', () => {
@@ -165,6 +165,7 @@ test('a background only backlog is not reported as gateway pressure', () => {
     assert.equal(countBlockingQueuedRequests(backgroundOnly), 0);
     assert.equal(shouldLogRequestPressure(backgroundOnly, 60000, 0), false);
     assert.equal(shouldLogRequestPressure([], 60000, 0), false);
+    assert.equal(shouldLogRequestPressure([{ requestClass: 'farm' }, ...backgroundOnly], 60000, 0), false);
 });
 
 test('undispatchable requests are reported once per throttle window', () => {

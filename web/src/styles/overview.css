@@ -43,7 +43,6 @@
 .ov-card__title {
   margin: 0;
   color: var(--ui-muted);
-  font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-600);
   line-height: 1.4;
 }
@@ -65,7 +64,6 @@
   border-radius: 16px;
   color: var(--ui-subtle);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-font-size-large-15);
 }
 
 .ov-avatar img {
@@ -101,7 +99,6 @@
   min-width: 0;
   overflow: hidden;
   color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-700);
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -114,54 +111,8 @@
   border-radius: 999px;
   color: var(--ui-blue);
   background: var(--ui-blue-soft);
-  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
   line-height: 20px;
-  font-variant-numeric: tabular-nums;
-}
-
-.ov-presence {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  margin-top: 5px;
-  color: var(--ui-muted);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-.ov-presence__state {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 9px 1px 7px;
-  border-radius: 999px;
-  font-weight: var(--fw-600);
-  line-height: 20px;
-}
-
-.ov-presence__state::before {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: currentColor;
-  content: '';
-}
-
-.ov-presence__state.is-online {
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-}
-
-.ov-presence__state.is-offline {
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
-}
-
-.ov-presence__item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -171,53 +122,12 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 7px;
+  padding-block-end: 7px;
   color: var(--ui-muted);
-  font-size: var(--ui-font-size-tiny-12);
 }
 
 .ov-exp__value {
   font-variant-numeric: tabular-nums;
-}
-
-.ov-exp__value b {
-  margin-left: 6px;
-  color: var(--ui-ink);
-  font-weight: var(--fw-700);
-}
-
-.ov-exp__track {
-  height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--ui-surface-soft);
-}
-
-.ov-exp__bar {
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--ov-exp-from, #5c9fd0), var(--ov-exp-to, #4b86c5));
-  transition: width 0.5s ease;
-}
-
-.ov-account__foot {
-  display: grid;
-  gap: 4px;
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px dashed var(--ui-border-strong);
-  color: var(--ui-muted);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-.ov-account__foot b {
-  color: var(--ui-ink);
-  font-weight: var(--fw-600);
-  font-variant-numeric: tabular-nums;
-}
-
-.ov-forecast {
-  margin-top: 0 !important;
 }
 
 /* 资产 / 库存数据格 */
@@ -245,19 +155,16 @@
   gap: 6px;
   overflow: hidden;
   color: var(--ui-muted);
-  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
 }
 
 .ov-tile__label > span {
   flex: none;
-  font-size: var(--ui-font-size-small-13);
 }
 
 .ov-tile__value {
   overflow: hidden;
   color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-700);
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
@@ -266,7 +173,6 @@
 }
 
 .ov-tile__delta {
-  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -287,7 +193,4 @@
     padding: 10px 12px;
   }
 
-  .ov-tile__value {
-    font-size: clamp(15px, 4.5vw, 18px);
-  }
 }

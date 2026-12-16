@@ -81,7 +81,7 @@ async function switchSpace() {
 <template>
   <NButton quaternary class="game-space-switch" :disabled="app.spaceSwitching || ranch.busy" :title="label" :aria-label="label" @click="switchSpace">
     <template #icon>
-      <span class="text-xl i-carbon-arrows-horizontal" aria-hidden="true" />
+      <span class="ui-text-large-20 i-carbon-arrows-horizontal" aria-hidden="true" />
     </template>
     {{ label }}
   </NButton>

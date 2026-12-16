@@ -137,7 +137,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
             :disabled="pendingBridge || !activity.actions.bridge.enabled"
             @click="emit('claimBridge')"
           >
-            <span v-if="pendingBridge" class="i-carbon-circle-dash animate-spin" />
+            <span v-if="pendingBridge" class="ui-loading-ring" />
             <span v-else class="i-carbon-gift" />
             {{ pendingBridge ? '领取中' : activity.bridge.claimable ? '筑桥并领取' : '暂无奖励' }}
           </button>
@@ -185,7 +185,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
             <h2>赠送鹊羽香囊</h2>
           </div>
           <button type="button" class="icon-command" :disabled="friendsLoading" title="刷新好友" @click="emit('refreshFriends')">
-            <span v-if="friendsLoading" class="i-carbon-circle-dash animate-spin" />
+            <span v-if="friendsLoading" class="ui-loading-ring" />
             <span v-else class="i-carbon-renew" />
           </button>
         </div>
@@ -254,11 +254,13 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
               </div>
             </div>
 
-            <button type="button" class="gift-command" :disabled="giftDisabled" @click="submitGift">
-              <span v-if="pendingGift" class="i-carbon-circle-dash animate-spin" />
-              <span v-else class="i-carbon-send-alt" />
-              {{ pendingGift ? '赠送中' : '赠送 1 个香囊' }}
-            </button>
+            <div class="gift-command-row">
+              <button type="button" class="gift-command" :disabled="giftDisabled" @click="submitGift">
+                <span v-if="pendingGift" class="ui-loading-ring" />
+                <span v-else class="i-carbon-send-alt" />
+                {{ pendingGift ? '赠送中' : '赠送 1 个香囊' }}
+              </button>
+            </div>
           </div>
         </div>
       </section>
@@ -280,6 +282,9 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
 
 <style scoped>
 .qixi-page {
+  display: grid;
+  align-content: start;
+  gap: 12px;
   min-height: 100%;
   overflow: visible;
   padding: 24px 14px 60px;
@@ -294,7 +299,6 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
 .resource-band {
   display: grid;
   gap: 14px;
-  margin-bottom: 12px;
   padding: 12px;
   border: 1px solid rgba(49, 82, 70, 0.12);
   border-radius: 14px;
@@ -324,7 +328,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
 .resource-band__title span,
 .resource-item span {
   color: #6b8177;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .resource-list {
   min-width: 0;
@@ -357,11 +361,10 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   font-size: var(--ui-font-size-large-15);
 }
 .resource-item strong {
-  margin-top: 2px;
+  padding-block-start: 2px;
   font-size: var(--ui-font-size-large-15);
 }
 .qixi-section {
-  margin-bottom: 12px;
   padding: 18px;
   border: 1px solid rgba(49, 82, 70, 0.12);
   border-radius: 14px;
@@ -372,14 +375,12 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0;
-  margin: 0 0 12px;
   padding: 11px 14px;
   border: 1px solid rgba(49, 82, 70, 0.1);
   border-radius: 12px;
   color: #557367;
   background: rgba(239, 247, 243, 0.78);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .dew-hint > span {
   flex: 0 0 auto;
@@ -390,18 +391,18 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 18px;
+  padding-block-end: 18px;
 }
 .section-heading div {
   min-width: 0;
 }
 .section-heading small {
   color: #6c887a;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 .section-heading h2 {
-  margin: 2px 0 0;
+  padding-block-start: 2px;
   color: #2b493f;
   font-size: var(--ui-font-size-large-15);
   letter-spacing: 0;
@@ -432,7 +433,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
-  margin: 0 4px 14px;
+  padding: 0 4px 14px;
 }
 .bridge-track span {
   border-radius: 4px;
@@ -474,7 +475,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
 .stage-card header {
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 12px;
+  padding-block-end: 12px;
 }
 .stage-card header span {
   font-size: var(--ui-font-size-small-13);
@@ -482,14 +483,14 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
 }
 .stage-card header strong {
   color: #6c887a;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .stage-cost {
   gap: 7px;
   padding-bottom: 10px;
   border-bottom: 1px solid #dde2df;
   color: #657275;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .stage-cost img,
 .reward-item img {
@@ -499,8 +500,11 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
 }
 .stage-cost b,
 .reward-item b {
-  margin-left: auto;
   color: #26373a;
+}
+.stage-cost > span,
+.reward-item > span {
+  flex: 1;
 }
 .reward-list {
   display: grid;
@@ -510,7 +514,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
 .reward-item {
   min-width: 0;
   gap: 7px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .reward-item span {
   min-width: 0;
@@ -561,12 +565,12 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   background: transparent;
 }
 .friend-list {
-  max-height: 318px;
+  max-height: 328px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   overflow: auto;
-  margin-top: 10px;
+  padding-block-start: 10px;
   padding-right: 3px;
 }
 .friend-option {
@@ -607,6 +611,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 3px;
 }
 .friend-option__name strong,
 .friend-option__name small {
@@ -615,12 +620,11 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   white-space: nowrap;
 }
 .friend-option__name strong {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .friend-option__name small {
-  margin-top: 3px;
   color: #80908f;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .friend-option__mark {
   color: #2e8a66;
@@ -630,7 +634,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   display: grid;
   place-items: center;
   color: #7b8989;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .gift-composer {
   min-width: 0;
@@ -645,6 +649,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   min-height: 58px;
   display: flex;
   flex-direction: column;
+  gap: 3px;
   justify-content: center;
   padding-bottom: 12px;
   border-bottom: 1px solid #e0e5e3;
@@ -652,10 +657,9 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
 .selected-friend span,
 .selected-friend small {
   color: #7b8989;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .selected-friend strong {
-  margin: 3px 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -681,13 +685,13 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 3px;
 }
 .gift-item span {
   color: #7b8989;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .gift-item strong {
-  margin-top: 3px;
   font-size: var(--ui-font-size-medium-14);
 }
 .gift-protocol-note {
@@ -708,28 +712,33 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 .gift-protocol-note strong {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .gift-protocol-note small {
-  margin-top: 2px;
   color: #72817f;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .gift-command {
   width: 100%;
-  margin-top: 10px;
   background: #2e8a66;
 }
+.gift-command-row {
+  display: grid;
+  grid-template-rows: 10px auto;
+}
+.gift-command-row > button {
+  grid-row: 2;
+}
 .rules-section {
-  margin-top: 12px;
   padding: 12px 18px 20px;
   border: 1px solid rgba(49, 82, 70, 0.1);
   border-radius: 14px;
   color: #657275;
   background: rgba(255, 255, 255, 0.42);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.7;
 }
 .rules-section summary {
@@ -739,7 +748,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
   cursor: pointer;
 }
 .rules-section p {
-  margin: 7px 0 0;
+  padding-block-start: 7px;
 }
 .qixi-empty {
   min-height: 440px;

@@ -97,7 +97,7 @@ function dropBagSeed(seedId: number, event: DragEvent) {
         <h5 id="bag-seeds-dialog-title" class="settings-dialog__title">背包种子优先顺序</h5>
         <BaseButton variant="secondary" size="sm" :loading="saving" @click="emit('save')">保存</BaseButton>
       </header>
-      <div class="bag-seeds-dialog__body min-h-0 overflow-y-auto space-y-2" :inert="saving">
+      <div class="bag-seeds-dialog__body min-h-0 overflow-y-auto gap-y-2 flex flex-col" :inert="saving">
         <div v-if="loading" class="settings-note py-3 text-center">
           加载中...
         </div>
@@ -129,14 +129,14 @@ function dropBagSeed(seedId: number, event: DragEvent) {
           <div class="settings-note">
             未持有但已配限制
           </div>
-          <p class="settings-note mt-1">
+          <p class="settings-note pt-1">
             这些种子当前不在背包中，限制已保留，重新入库后仍生效。
           </p>
-          <div class="mt-2 flex flex-wrap gap-1.5">
+          <div class="flex flex-wrap gap-1.5 pt-2">
             <span
               v-for="item in orphanRestrictedSeeds"
               :key="item.seedId"
-              class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-1 text-[11px] text-gray-700 dark:bg-gray-700 dark:text-gray-200"
+              class="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2 py-1 ui-text-tiny-11 text-gray-700 dark:bg-gray-700 dark:text-gray-200"
             >
               {{ item.name }} · {{ item.scope }}
               <button

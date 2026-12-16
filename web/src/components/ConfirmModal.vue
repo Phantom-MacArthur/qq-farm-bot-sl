@@ -7,6 +7,7 @@ const props = defineProps<{
   show: boolean
   title?: string
   message?: string
+  messageClass?: string
   confirmText?: string
   cancelText?: string
   type?: 'danger' | 'primary'
@@ -36,20 +37,23 @@ function handleShowChange(show: boolean) {
   >
     <NCard
       class="confirm-card"
-      :class="{ 'confirm-card--compact': compact }"
       role="dialog"
       aria-modal="true"
       :aria-label="compact ? title || '确认操作' : undefined"
       :bordered="false"
       :title="compact ? undefined : title || '确认操作'"
+      :content-style="compact ? { padding: 0 } : undefined"
+      :footer-style="compact ? { padding: 0 } : undefined"
       size="medium"
     >
-      <p v-if="message !== ''" class="confirm-card__message">
-        {{ message ?? '确定要执行此操作吗？' }}
-      </p>
-      <slot />
+      <div :class="{ 'confirm-card__body--compact': compact }">
+        <div v-if="message !== ''" class="confirm-card__message" :class="messageClass">
+          {{ message ?? '确定要执行此操作吗？' }}
+        </div>
+        <slot />
+      </div>
       <template #footer>
-        <div class="flex justify-end gap-2">
+        <div class="flex justify-end" :class="compact ? 'confirm-card__actions--compact' : 'gap-2'">
           <button
             v-if="confirmText === '关闭'"
             type="button"
@@ -70,6 +74,7 @@ function handleShowChange(show: boolean) {
           </BaseButton>
           <BaseButton
             v-if="!isAlert"
+            class="confirm-card__cancel"
             variant="secondary"
             :disabled="loading"
             @click="emit('cancel')"
@@ -88,32 +93,27 @@ function handleShowChange(show: boolean) {
 }
 
 .confirm-card__message {
-  margin: 0;
   white-space: pre-line;
   color: var(--n-text-color);
   line-height: 1.65;
 }
 
-.confirm-card--compact :deep(.n-card__content),
-.confirm-card--compact :deep(.n-card__footer) {
+.confirm-card__body--compact {
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) 12px;
-  padding: 0;
+  gap: 12px;
+  padding: 12px;
 }
 
-.confirm-card--compact :deep(.n-card__content) {
-  grid-template-rows: 12px auto 12px;
+.confirm-card__actions--compact {
+  gap: 12px;
+  padding: 0 12px 12px;
 }
 
-.confirm-card--compact :deep(.n-card__footer) {
-  grid-template-rows: auto 12px;
+.confirm-card__actions--compact .confirm-card__cancel {
+  background-color: color-mix(in srgb, var(--ui-ink) 12%, var(--ui-surface-strong));
 }
 
-.confirm-card--compact :deep(.n-card__content) > * {
-  grid-area: 2 / 2;
-}
-
-.confirm-card--compact :deep(.n-card__footer) > * {
-  grid-column: 2;
+.confirm-card__actions--compact .confirm-card__cancel:enabled:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, var(--ui-ink) 18%, var(--ui-surface-strong));
 }
 </style>

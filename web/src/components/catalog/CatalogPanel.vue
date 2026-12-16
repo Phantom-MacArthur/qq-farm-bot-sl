@@ -21,9 +21,9 @@ const page = defineModel<number>('page', { default: 1 })
     </span></div>
 
     <div v-if="loading" class="flex justify-center py-16">
-      <div class="i-svg-spinners-90-ring-with-bg text-4xl text-green-500" />
+      <div class="ui-loading-ring text-green-500" />
     </div>
-    <div v-else class="catalog-body panel-scroll-body">
+    <div v-else class="catalog-body panel-scroll-body panel-scroll-body--bleed">
       <slot />
     </div>
 
@@ -34,7 +34,7 @@ const page = defineModel<number>('page', { default: 1 })
 </template>
 
 <style scoped>
-/* 面板：padding 16px 作基准，标题栏和内容区用负 margin 出血贴边。
+/* 标题栏和内容区在卡片内独立控制留白。
    必须铺不透明白底——沿用半透的 --glass-card 会透出页面底色发灰。
    overflow: clip 只裁出血内容贴合圆角、不形成滚动容器，
    否则会把标题栏的吸顶困死在面板内（同 BookToolbar .book-card 的做法）。 */
@@ -54,7 +54,7 @@ const page = defineModel<number>('page', { default: 1 })
   margin: 0;
 }
 
-/* 标题栏格式走全局 .panel-titlebar；以卡片留白为基准，内容区用负 margin 出血贴边。 */
+/* 标题栏使用全局 .panel-titlebar，目录滚动区贴齐卡片边缘。 */
 /* 内容区左右贴边，纵向和横向滚动都交给同一个表格容器。 */
 .catalog-body {
   display: flex;
@@ -100,24 +100,25 @@ const page = defineModel<number>('page', { default: 1 })
   gap: 8px;
 }
 
-/* 果实/道具表的内框；种子表直接贴边，不加这一层 */
-:deep(.catalog-table-frame) {
-  overflow: hidden;
-  margin: 0 var(--ui-main-card-inset) var(--ui-main-card-inset);
-  border: 1px solid var(--ui-border);
-  border-radius: 10px;
-  isolation: isolate;
-}
-
 :deep(.catalog-table-scroll) {
   --catalog-table-head-height: 42px;
+  --catalog-head-divider-top: calc(var(--catalog-table-head-height) - 1px);
+  --catalog-head-gutter: var(--ui-table-head) 0 var(--catalog-head-divider-top),
+    var(--ui-border) var(--catalog-head-divider-top) var(--catalog-table-head-height);
   min-height: 0;
   overflow: auto;
   overscroll-behavior-x: contain;
+  scrollbar-gutter: stable;
+  background: linear-gradient(var(--catalog-head-gutter), var(--ui-surface-solid) var(--catalog-table-head-height));
+}
+
+/* 只缩短原生纵向滚动条的轨道，表格仍使用同一滚动容器。 */
+:deep(.catalog-table-scroll::-webkit-scrollbar:vertical) {
+  background: linear-gradient(var(--catalog-head-gutter), transparent var(--catalog-table-head-height));
 }
 
 :deep(.catalog-table-scroll::-webkit-scrollbar-track:vertical) {
-  margin-top: var(--catalog-table-head-height);
+  margin-block-start: var(--catalog-table-head-height);
 }
 
 :deep(.catalog-table) {

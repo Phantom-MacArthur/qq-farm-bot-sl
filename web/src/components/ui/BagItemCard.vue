@@ -66,14 +66,15 @@ function toggle(event: MouseEvent | KeyboardEvent) {
     @keydown.enter.self="toggle"
   >
     <div class="margin-content">
+      <div class="bag-item__body">
       <span v-if="selecting && selectable" class="bag-item__check" :class="{ 'is-checked': selected }" aria-hidden="true">
         <span v-if="selected" class="i-carbon-checkmark" />
       </span>
-      <div class="bag-item__thumb">
+      <div class="bag-item__thumb-slot"><div class="bag-item__thumb">
         <img v-if="image && !imageFailed" :src="image" :alt="name" loading="lazy" @error="emit('imageError')">
         <span v-else class="bag-item__fallback">{{ (name || '物').slice(0, 1) }}</span>
         <span v-if="locked" class="bag-item__lock" title="已锁定" role="img" aria-label="已锁定"><span class="i-carbon-locked" /></span>
-      </div>
+      </div></div>
       <span class="bag-item__name" :title="name">{{ name }}</span>
       <div class="bag-item__meta">
         <span class="bag-type" :class="`bag-type--${categoryTone}`">{{ categoryLabel }}</span>
@@ -89,6 +90,7 @@ function toggle(event: MouseEvent | KeyboardEvent) {
       <div v-if="detail" class="bag-item__line" :title="detailTitle || detail">
         {{ detail }}
       </div>
+      </div>
 
       <footer class="bag-item__foot divider-top margin-shell">
         <div class="margin-content">
@@ -98,7 +100,7 @@ function toggle(event: MouseEvent | KeyboardEvent) {
               :key="action.key"
               size="tiny"
               class="bag-item__action-tiny"
-              :type="action.primary ? 'primary' : 'default'"
+              type="primary"
               secondary
               :disabled="actionsDisabled"
               :title="action.title"
@@ -146,7 +148,7 @@ function toggle(event: MouseEvent | KeyboardEvent) {
   gap: 4px;
   --inset-top: 12px;
   --inset-right: 8px;
-  --inset-bottom: var(--ui-card-content-bottom-margin);
+  --inset-bottom: var(--ui-card-content-bottom-inset);
   --inset-left: 8px;
   text-align: center;
   background: transparent !important;
@@ -156,13 +158,32 @@ function toggle(event: MouseEvent | KeyboardEvent) {
 .bag-item :deep(*) {
   font-weight: var(--fw-400) !important;
 }
+.bag-item > .margin-content {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) 8px;
+  grid-template-rows: minmax(min-content, 1fr) auto;
+  gap: 4px 0;
+  padding-inline: 0;
+}
+.bag-item__body {
+  grid-column: 2;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-self: start;
+  align-items: center;
+  gap: 4px;
+}
+.bag-item__thumb-slot {
+  display: grid;
+  grid-template-rows: 46px 8px;
+}
 
 .bag-item__thumb {
   position: relative;
   display: grid;
   width: 46px;
   height: 46px;
-  margin-bottom: 8px;
   place-items: center;
 }
 
@@ -189,7 +210,7 @@ function toggle(event: MouseEvent | KeyboardEvent) {
   color: #fff;
   background: var(--ui-warning-fill);
   box-shadow: 0 0 0 2px var(--ui-surface-strong);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .bag-item__name,
@@ -219,7 +240,7 @@ function toggle(event: MouseEvent | KeyboardEvent) {
 
 .bag-item__line {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .bag-item__prices {
@@ -245,10 +266,8 @@ function toggle(event: MouseEvent | KeyboardEvent) {
   object-fit: contain;
 }
 
-.bag-item__meta:has(+ .bag-item__foot),
-.bag-item__prices:has(+ .bag-item__foot),
-.bag-item__line {
-  margin-block-end: max(0px, calc(var(--ui-content-vertical-gap) - 4px));
+.bag-item__body > :last-child {
+  padding-block-end: max(0px, calc(var(--ui-content-vertical-gap) - 4px));
 }
 
 .bag-type {
@@ -279,22 +298,32 @@ function toggle(event: MouseEvent | KeyboardEvent) {
 }
 
 .bag-item__foot {
+  grid-column: 1 / -1;
   display: flex;
-  width: calc(100% + 16px);
+  width: 100%;
   min-height: 30px;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
-  margin-block-start: auto;
-  margin-inline: -8px;
   --inset-top: 8px;
   --inset-left: 8px;
   --inset-right: 8px;
 }
+.bag-item__foot > .margin-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 4px;
+  padding-inline: 12px;
+}
+
+.bag-item__qty {
+  grid-column: 2;
+}
 
 .bag-item__qty {
   max-width: 100%;
-  margin-inline-start: auto;
   overflow: hidden;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-small-13);
@@ -310,8 +339,8 @@ function toggle(event: MouseEvent | KeyboardEvent) {
 
 .bag-item__ops {
   display: inline-flex;
-  flex: none;
   align-items: center;
+  justify-content: flex-start;
   gap: 2px;
 }
 
@@ -353,7 +382,7 @@ function toggle(event: MouseEvent | KeyboardEvent) {
   border-radius: 50%;
   color: #fff;
   background: var(--ui-surface-strong);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   transition:
     background-color 0.15s ease,
     border-color 0.15s ease;

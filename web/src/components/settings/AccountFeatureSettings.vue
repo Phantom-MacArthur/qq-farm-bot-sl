@@ -5,7 +5,6 @@ import { NCheckbox } from 'naive-ui/es/checkbox'
 import { NModal } from 'naive-ui/es/modal'
 import { NTimePicker } from 'naive-ui/es/time-picker'
 import { computed, ref, watch } from 'vue'
-import travelCatalog from '../../../../core/src/activity-data/travel-2026122501.json'
 import ActivitySettingsButtons from '@/components/settings/ActivitySettingsButtons.vue'
 import RanchCubPriorityDialog from '@/components/settings/RanchCubPriorityDialog.vue'
 import RanchStrategyPreview from '@/components/settings/RanchStrategyPreview.vue'
@@ -17,6 +16,8 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useFriendStore } from '@/stores/friend'
 import { applyAllowedMysteryShopCurrency, applyModuleEnabled, FEATURE_MODULES, getAllowedMysteryShopCurrency, getSharedFriendAction, isModuleEnabled, MYSTERY_SHOP_CURRENCIES, setSharedFriendAction } from '@/utils/account-feature-modules'
+
+const friendStore = useFriendStore()
 
 const props = defineProps<{
   accountId: string
@@ -49,64 +50,6 @@ const moduleContext = computed(() => ({ strategy: strategy.value, automation: au
 const activeInfo = computed(() => FEATURE_MODULES.find(item => item.key === activeModule.value) || null)
 const auto = computed(() => automation.value.automation)
 
-const travelPlanFeedback = ref('')
-watch([activeModule, () => props.accountId], () => { travelPlanFeedback.value = '' })
-const travelDogOptions = [
-  { label: '从候选宠物中自动选择', value: 'auto' },
-  ...travelCatalog.dogs.map(dog => ({ label: dog.name, value: String(dog.dog_id) })),
-]
-function setTravelDogCandidate(id: string, checked: boolean) {
-  const selected = new Set(auto.value.travel_auto_dog_candidates ?? [])
-  if (checked)
-    selected.add(id)
-  else
-    selected.delete(id)
-  auto.value.travel_auto_dog_candidates = [...selected]
-}
-
-const travelFoodOptions = [
-  { label: '自动选择已解锁的高档食物', value: 'auto' },
-  { label: '自动选择金币粮', value: 'gold' },
-  { label: '按缺卡城市选择（零氪）', value: 'collection' },
-  ...travelCatalog.foods.map(food => ({ label: food.name, value: String(food.food_id) })),
-]
-const travelToyOptions = [
-  { label: '不带玩具', value: 'none' },
-  { label: '熊猫藏品优先', value: 'panda' },
-  ...travelCatalog.toys.filter(toy => toy.toy_id !== 70110000).map(toy => ({ label: toy.name, value: String(toy.toy_id) })),
-]
-const travelToyChoice = computed({
-  get: () => auto.value.travel_auto_panda_collection ? 'panda' : (auto.value.travel_auto_toy_choice || 'none'),
-  set: (value: string | number) => {
-    auto.value.travel_auto_toy_choice = String(value)
-    auto.value.travel_auto_panda_collection = value === 'panda'
-  },
-})
-
-function applyFreeTravelPlan() {
-  Object.assign(auto.value, {
-    travel_auto_enabled: true,
-    travel_auto_start_trip: true,
-    travel_auto_guard_swap: true,
-    travel_auto_panda_collection: false,
-    travel_auto_dog_choice: 'auto',
-    travel_auto_dog_candidates: [],
-    travel_auto_food_choice: 'collection',
-    travel_auto_coop: true,
-    travel_auto_toy_choice: 'none',
-    travel_auto_food_count: 1,
-    travel_auto_buy_food: true,
-    travel_auto_buy_allow_gold: true,
-    travel_auto_buy_allow_coupon: false,
-    travel_auto_buy_allow_diamond: false,
-    travel_auto_claim_settle: true,
-    travel_auto_claim_letter: true,
-    travel_auto_claim_pass: true,
-  })
-  travelPlanFeedback.value = '已填入零氪方案，点击底部「保存」后生效。'
-}
-
-const friendStore = useFriendStore()
 const closeFriendPickerOpen = ref(false)
 const closeFriendSearch = ref('')
 const selectedCloseFriendGids = ref<string[]>([])
@@ -297,9 +240,9 @@ async function saveRanchCubs() {
 </script>
 
 <template>
-  <div class="space-y-3">
-    <div v-if="!strategy || !automation" class="py-8 text-center text-gray-500">
-      <div class="i-carbon-settings mx-auto mb-2 text-3xl text-gray-400" />
+  <div class="gap-y-3 flex flex-col">
+    <div v-if="!strategy || !automation" class="grid justify-items-center gap-2 py-8 text-center text-gray-500">
+      <div class="i-carbon-settings ui-text-large-30 text-gray-400" />
       <p>账号设置加载失败，请切换账号或刷新页面重试</p>
     </div>
     <template v-else>
@@ -330,7 +273,7 @@ async function saveRanchCubs() {
               />
             </div>
 
-            <div class="mt-2 flex items-center justify-between gap-2">
+            <div class="flex items-center justify-between gap-2">
               <span class="settings-note min-w-0 flex items-center gap-1.5">
                 <span class="h-2 w-2 shrink-0 rounded-full" :class="isModuleEnabled(info.key, moduleContext) ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'" />
                 {{ isModuleEnabled(info.key, moduleContext) ? '已启用' : '已暂停' }}
@@ -347,11 +290,11 @@ async function saveRanchCubs() {
     <Teleport to="body">
       <div
         v-if="activeModule && activeInfo"
-        class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-gray-950/45 backdrop-blur-[2px]"
+        class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-gray-950/45 p-[var(--ui-settings-space)] backdrop-blur-[2px]"
         @click.self="cancel"
       >
         <section
-          class="settings-dialog m-[var(--ui-settings-space)] max-w-[560px] w-full flex flex-col overflow-hidden"
+          class="settings-dialog max-w-[560px] w-full flex flex-col overflow-hidden"
           :class="activeModule === 'activity' ? 'max-h-[calc(75dvh-18px)]' : 'max-h-[calc(100dvh-24px)]'"
           role="dialog"
           aria-modal="true"
@@ -375,9 +318,9 @@ async function saveRanchCubs() {
           </header>
 
           <div class="min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <fieldset class="settings-dialog__body m-0 min-w-0 border-0 p-0" :disabled="saving">
+          <fieldset class="settings-dialog__body min-w-0 border-0" :disabled="saving">
             <!-- ========== 种植与收获 ========== -->
-            <div v-if="activeModule === 'planting'" class="space-y-3">
+            <div v-if="activeModule === 'planting'" class="gap-y-3 flex flex-col">
               <section class="settings-group settings-group--spaced">
                 <div class="settings-group__title">
                   基础功能
@@ -400,7 +343,7 @@ async function saveRanchCubs() {
               <PatrolIntervalFields v-model:minimum="strategy.intervals.farmMin" v-model:maximum="strategy.intervals.farmMax" title="农场巡查间隔(秒)" />
             </div>
 
-            <div v-else-if="activeModule === 'ranchProduction'" class="space-y-3">
+            <div v-else-if="activeModule === 'ranchProduction'" class="gap-y-3 flex flex-col">
               <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">生产与补栏</h4>
                 <div class="grid grid-cols-2 gap-2">
@@ -436,7 +379,7 @@ async function saveRanchCubs() {
                     </div>
                   </template>
                 </div>
-                <div v-if="['bag_priority', 'illustrated'].includes(auto.ranch_strategy || '')" class="mt-2 space-y-2">
+                <div v-if="['bag_priority', 'illustrated'].includes(auto.ranch_strategy || '')" class="gap-y-2 flex flex-col pt-2">
                   <div class="grid grid-cols-2 gap-2">
                     <BaseSelect v-model="auto.ranch_bag_fallback" label="第二优先策略" :options="auto.ranch_strategy === 'illustrated' ? ranchStrategies.slice(0, 3) : ranchStrategies.slice(0, 2)" />
                     <div v-if="auto.ranch_bag_fallback === 'bag_priority'" class="base-field">
@@ -469,7 +412,7 @@ async function saveRanchCubs() {
             </div>
 
             <!-- ========== 土地与施肥 ========== -->
-            <div v-else-if="activeModule === 'fertilizer'" class="space-y-3">
+            <div v-else-if="activeModule === 'fertilizer'" class="gap-y-3 flex flex-col">
               <section class="settings-group settings-group--spaced">
                 <div class="settings-group__title">
                   基础功能
@@ -490,7 +433,7 @@ async function saveRanchCubs() {
                 </h4>
                 <div class="grid grid-cols-2 gap-x-3 gap-y-2">
                   <div v-for="option in fertilizerLandTypeOptions" :key="option.value" class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
-                    <span class="text-[13px]">{{ option.value === 'normal' ? '黄' : option.short }}</span>
+                    <span class="ui-text-small-13">{{ option.value === 'normal' ? '黄' : option.short }}</span>
                     <BaseSelect
                       :model-value="landFertilizerStrategies[option.value]"
                       :options="fertilizerOptions"
@@ -499,7 +442,7 @@ async function saveRanchCubs() {
                     />
                   </div>
                 </div>
-                <div v-if="hasRipeningStrategy" class="flex flex-wrap items-end gap-2 rounded-lg bg-amber-50 p-3 text-sm dark:bg-amber-900/20">
+                <div v-if="hasRipeningStrategy" class="flex flex-wrap items-end gap-2 rounded-lg bg-amber-50 p-3 ui-text-medium-14 dark:bg-amber-900/20">
                   <BaseInput
                     v-model.number="auto.fertilizer_smart_seconds"
                     label="快成熟判定秒数"
@@ -532,7 +475,7 @@ async function saveRanchCubs() {
               </section>
             </div>
 
-            <div v-else-if="activeModule === 'ranchFacilities'" class="space-y-3">
+            <div v-else-if="activeModule === 'ranchFacilities'" class="gap-y-3 flex flex-col">
               <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">设施维护</h4>
                 <div class="grid grid-cols-2 gap-2">
@@ -554,9 +497,9 @@ async function saveRanchCubs() {
               <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">罐头</h4>
                 <BaseSwitch v-model="auto.ranch_fill_cans" label="自动填充库存罐头" />
-                <div class="space-y-2">
+                <div class="gap-y-2 flex flex-col">
                   <div v-for="can in ranchCanTypes" :key="can.enabled" class="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-2">
-                    <span class="text-[13px]">{{ can.label }}</span>
+                    <span class="ui-text-small-13">{{ can.label }}</span>
                     <BaseSelect
                       :model-value="auto[can.enabled] ? auto[can.stage] ?? can.defaultStage : 'none'"
                       :options="ranchFeedStages"
@@ -569,7 +512,7 @@ async function saveRanchCubs() {
             </div>
 
             <!-- ========== 好友 ========== -->
-            <div v-else-if="activeModule === 'friends'" class="space-y-3">
+            <div v-else-if="activeModule === 'friends'" class="gap-y-3 flex flex-col">
               <section class="settings-group settings-group--spaced">
                 <div class="settings-group__title">
                   互动行为
@@ -709,88 +652,7 @@ async function saveRanchCubs() {
             </div>
 
             <!-- ========== 日常与活动 ========== -->
-            <div v-else class="space-y-3">
-              <section class="settings-group settings-group--spaced">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <h4 class="settings-group__title">宠物旅行</h4>
-                  <BaseSwitch v-model="auto.travel_auto_enabled" label="开启旅行自动化" />
-                </div>
-                <div class="rounded-lg border border-[var(--ui-border)] p-3 space-y-2">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <h5>零氪收藏方案</h5>
-                    <BaseButton size="sm" variant="secondary" @click="applyFreeTravelPlan">
-                      应用方案
-                    </BaseButton>
-                  </div>
-                  <p class="settings-note">
-                    按缺卡城市选食物，每趟带 1 份，缺货只用金币补买。默认不带玩具，优先和已登录的其他账号同游。
-                  </p>
-                  <p v-if="travelPlanFeedback" role="status" class="settings-note">{{ travelPlanFeedback }}</p>
-                </div>
-                <div v-if="auto.travel_auto_enabled">
-                  <div class="py-3 space-y-2">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <h5>出发与宠物</h5>
-                      <BaseSwitch v-model="auto.travel_auto_start_trip" label="自动出发" />
-                    </div>
-                    <template v-if="auto.travel_auto_start_trip">
-                      <BaseSelect v-model="auto.travel_auto_dog_choice" label="出发宠物" :options="travelDogOptions" />
-                      <template v-if="!auto.travel_auto_dog_choice || auto.travel_auto_dog_choice === 'auto'">
-                        <div class="grid grid-cols-2 gap-2">
-                          <NCheckbox
-                            v-for="dog in travelCatalog.dogs"
-                            :key="dog.dog_id"
-                            :checked="auto.travel_auto_dog_candidates?.includes(String(dog.dog_id)) ?? false"
-                            @update:checked="setTravelDogCandidate(String(dog.dog_id), $event)"
-                          >
-                            {{ dog.name }}
-                          </NCheckbox>
-                        </div>
-                        <p class="settings-note">按旅行加成从高到低检查已勾选宠物。</p>
-                      </template>
-                      <BaseSwitch v-model="auto.travel_auto_guard_swap" label="允许收回守护犬出游并自动补看护" />
-                      <p class="settings-note">未勾选宠物或当前账号没有所选宠物时，从已拥有的宠物中按加成选择。</p>
-                    </template>
-                  </div>
-                  <template v-if="auto.travel_auto_start_trip">
-                    <div class="py-3 space-y-2">
-                      <div class="flex flex-wrap items-center justify-between gap-2">
-                        <h5>行囊 · 食物</h5>
-                      </div>
-                      <BaseSelect v-model="auto.travel_auto_food_choice" label="食物选择" :options="travelFoodOptions" />
-                      <BaseInput v-model.number="auto.travel_auto_food_count" label="每趟最多携带份数" type="number" min="1" max="99" />
-                      <p class="settings-note">实际份数受库存和单次携带上限约束。指定食物未解锁或无法补买时，本轮不出发。</p>
-                      <BaseSwitch v-model="auto.travel_auto_buy_food" label="允许缺货补买" />
-                      <div v-if="auto.travel_auto_buy_food" class="flex flex-wrap gap-x-4 gap-y-2">
-                        <BaseSwitch v-model="auto.travel_auto_buy_allow_gold" label="金币" />
-                        <BaseSwitch v-model="auto.travel_auto_buy_allow_coupon" label="点券" />
-                        <BaseSwitch v-model="auto.travel_auto_buy_allow_diamond" label="钻石" />
-                      </div>
-                    </div>
-                    <div class="py-3 space-y-2">
-                      <div class="flex flex-wrap items-center justify-between gap-2">
-                        <h5>行囊 · 玩具</h5>
-                      </div>
-                      <BaseSelect v-model="travelToyChoice" label="玩具选择" :options="travelToyOptions" />
-                      <p v-if="travelToyChoice === 'panda'" class="settings-note">熊猫藏品缺件且有库存时带 1 份绣花。</p>
-                      <p v-else-if="travelToyChoice !== 'none'" class="settings-note">每趟带 1 份指定玩具，库存为空时照常出发。</p>
-                    </div>
-                    <div class="py-3 space-y-2">
-                      <h5>好友同游</h5>
-                      <BaseSwitch v-model="auto.travel_auto_coop" label="自动邀请和接受同游" />
-                      <p class="settings-note">优先匹配可用的已登录账号，其次选择其他可同游好友。</p>
-                    </div>
-                  </template>
-                  <div class="py-3 space-y-2">
-                    <h5>奖励领取</h5>
-                    <div class="flex flex-wrap gap-x-4 gap-y-2">
-                      <BaseSwitch v-model="auto.travel_auto_claim_settle" label="游历结算" />
-                      <BaseSwitch v-model="auto.travel_auto_claim_letter" label="宠物来信" />
-                      <BaseSwitch v-model="auto.travel_auto_claim_pass" label="免费战令" />
-                    </div>
-                  </div>
-                </div>
-              </section>
+            <div v-else class="gap-y-3 flex flex-col">
               <section class="settings-group settings-group--spaced">
                 <h4 class="settings-group__title">农场日常任务</h4>
                 <div class="grid grid-cols-2 gap-2">
@@ -819,7 +681,7 @@ async function saveRanchCubs() {
                   钻石属于付费货币，自动购买可能消耗充值余额。
                 </p>
                 <BaseSwitch v-model="auto.rare_shop_auto_refresh" label="稀有商店自动刷新并购买" />
-                <div v-if="auto.rare_shop_auto_refresh" class="space-y-2">
+                <div v-if="auto.rare_shop_auto_refresh" class="gap-y-2 flex flex-col">
                   <div class="flex flex-wrap gap-x-5 gap-y-2">
                     <BaseSwitch v-model="auto.rare_shop_allow_gold" label="使用金币" />
                     <BaseSwitch v-model="auto.rare_shop_allow_diamond" label="使用钻石" />
@@ -887,13 +749,13 @@ async function saveRanchCubs() {
     content-style="padding: 0"
     style="width: min(520px, calc(100vw - 32px))"
   >
-    <div class="m-3 space-y-3">
+    <div class="gap-y-3 flex flex-col p-3">
       <BaseInput v-model="closeFriendSearch" placeholder="搜索好友昵称或 GID" aria-label="搜索好友昵称或 GID" clearable />
-      <p v-if="friendStore.loading" role="status" class="text-sm ui-text-muted">正在加载好友…</p>
-      <p v-else-if="friendStore.friendsListState === 'error'" role="status" class="text-sm text-rose-500">
+      <p v-if="friendStore.loading" role="status" class="ui-text-medium-14 ui-text-muted">正在加载好友…</p>
+      <p v-else-if="friendStore.friendsListState === 'error'" role="status" class="ui-text-medium-14 text-rose-500">
         {{ friendStore.friendsError || '读取好友列表失败' }}
       </p>
-      <p v-else-if="!visibleCloseFriends.length" role="status" class="text-sm ui-text-muted">
+      <p v-else-if="!visibleCloseFriends.length" role="status" class="ui-text-medium-14 ui-text-muted">
         {{ friendStore.friends.length ? '没有匹配的好友' : '暂无好友可选' }}
       </p>
       <div v-if="visibleCloseFriends.length" class="max-h-[min(40vh,24rem)] overflow-y-auto">
@@ -903,12 +765,12 @@ async function saveRanchCubs() {
             :checked="selectedCloseFriendGids.includes(String(friend.gid))"
             @update:checked="setCloseFriendSelected(String(friend.gid), $event)"
           >
-            {{ friend.name || '未命名好友' }} <span class="text-sm ui-text-muted">· {{ friend.gid }}</span>
+            {{ friend.name || '未命名好友' }} <span class="ui-text-medium-14 ui-text-muted">· {{ friend.gid }}</span>
           </NCheckbox>
         </div>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <span class="text-xs ui-text-muted">已选 {{ selectedCloseFriendCount }} 人</span>
+        <span class="ui-text-tiny-12 ui-text-muted">已选 {{ selectedCloseFriendCount }} 人</span>
         <div class="flex gap-2">
           <BaseButton size="sm" @click="confirmCloseFriends">确定</BaseButton>
           <BaseButton size="sm" variant="secondary" @click="closeFriendPickerOpen = false">取消</BaseButton>
@@ -937,7 +799,7 @@ async function saveRanchCubs() {
 
 .n-button.close-friend-picker-button {
   --n-height: 20px !important;
-  --n-font-size: 12px !important;
+  --n-font-size: var(--ui-font-size-tiny-12) !important;
   --n-border-radius: 4px !important;
   block-size: 20px !important;
   min-block-size: 20px;
@@ -984,14 +846,13 @@ async function saveRanchCubs() {
   display: flex;
   min-width: 0;
   flex-direction: column;
+  gap: 8px;
+  padding: var(--ui-settings-space);
   border: 1px solid color-mix(in srgb, var(--ui-primary) 30%, var(--ui-border));
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface-solid);
 }
 
-.feature-card > * { margin-inline: var(--ui-settings-space); }
-.feature-card > :first-child { margin-block-start: var(--ui-settings-space); }
-.feature-card > :last-child { margin-block-end: var(--ui-settings-space); }
 
 /* 4 列阈值仍按 1000px 切（用户要求其他不变），列宽下限收到 220px 后
    实际每张卡仍有 (1000 - 36) / 4 = 241px，不会碰线。 */

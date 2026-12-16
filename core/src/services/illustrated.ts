@@ -191,15 +191,16 @@ function claimIllustratedRewards(type: number, automation?: AutomaticIllustrated
     return request;
 }
 
-async function clearIllustratedNew(fruitIds: number[]): Promise<{ cleared: number[] }> {
-    const ids: number[] = (Array.isArray(fruitIds) ? fruitIds : []).map((id: any) => toNum(id)).filter((id: number) => id > 0);
-    if (!ids.length) return { cleared: [] };
+async function clearIllustratedNew(type: number, canContinue: () => boolean): Promise<void> {
+    const { list = [] } = await getIllustratedList(type);
+    const ids = new Set<number>(list.filter((item: any) => item.is_new === true)
+        .map((item: any) => toNum(item.fruit_id)).filter((id: number) => id > 0));
+    if (!ids.size || !canContinue()) return;
     const body = types.ClearNewUnlockedFruitsV2Request.encode(types.ClearNewUnlockedFruitsV2Request.create({
-        fruit_ids: ids.map((id: number) => toLong(id)),
+        fruit_ids: Array.from(ids, toLong),
         scope: 1,
     })).finish();
-    const { body: replyBody } = await sendMsgAsync(SERVICE, 'ClearNewUnlockedFruitsV2', body);
-    return { cleared: (types.ClearNewUnlockedFruitsV2Reply.decode(replyBody).cleared_fruit_ids || []).map((id: any) => toNum(id)) };
+    await sendMsgAsync(SERVICE, 'ClearNewUnlockedFruitsV2', body);
 }
 
 module.exports = {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ActivityTab } from '@/components/activity/BottomNav.vue'
 import type { ActivityDirectoryItemDto, ActivityGameplayKey } from '@/stores/activity-center'
+import { useNow } from '@vueuse/core'
 import { useNotification } from 'naive-ui/es/notification'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
@@ -24,7 +25,6 @@ import QixiActivityPage from './QixiActivityPage.vue'
 import ShareRewardActivity from './ShareRewardActivity.vue'
 import StellarActivityPage from './StellarActivityPage.vue'
 import WeatherActivityPage from './WeatherActivityPage.vue'
-import YishuHuanfuActivityPage from './YishuHuanfuActivityPage.vue'
 
 const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' }>(), { space: 'farm' })
 const route = useRoute()
@@ -40,16 +40,19 @@ const linkedActivity = computed(() => {
   if (!isDirectoryRoute.value)
     return null
   const activity = route.query.activity
-  return activity === 'muge' || (props.space === 'farm' && activity === 'yishuhuanfu') ? activity : null
+  return activity === 'muge' ? activity : null
 })
 const selectedActivity = ref<ActivityGameplayKey | null>(null)
 const selectedInstanceId = ref('')
 const selectedActivityName = ref('')
+const selectedActivityEnd = ref<number | null>(null)
+const clock = useNow({ interval: 1000 })
+const activityNow = computed(() => clock.value.getTime() + activityStore.serverClockOffset)
 const isOffline = useAccountOffline()
 const canReadAccountDetails = computed(() => !!currentAccountId.value && !isOffline.value)
 const appStore = useAppStore()
 watch([selectedActivity, canReadAccountDetails], ([activity, canRead]) => {
-  appStore.activityUsesCustomLayout = !!activity && canRead && activity !== 'muge' && activity !== 'yishuhuanfu'
+  appStore.activityUsesCustomLayout = !!activity && canRead && activity !== 'muge'
 }, { immediate: true })
 const stellarEntryTab = ref<ActivityTab>('travel')
 
@@ -59,7 +62,9 @@ function accountId() {
 
 async function openActivity(activity: ActivityDirectoryItemDto) {
   const gameplay = resolveActivityGameplay(activity)
-  if (!gameplay)
+  if (!gameplay || gameplay.module.key === 'yishuhuanfu'
+    || (activity.startTime && activityNow.value < activity.startTime)
+    || (activity.endTime && activityNow.value >= activity.endTime))
     return
   if (gameplay.module.key === 'stellar')
     stellarEntryTab.value = gameplay.entryTab as ActivityTab
@@ -67,6 +72,7 @@ async function openActivity(activity: ActivityDirectoryItemDto) {
   selectedActivity.value = gameplay.module.key
   selectedInstanceId.value = activity.instanceId || activity.activityIds.find(id => ['2026092501', '2026110104'].includes(id)) || ''
   selectedActivityName.value = activity.name
+  selectedActivityEnd.value = activity.endTime
   await loadSelectedActivity()
 }
 
@@ -96,10 +102,18 @@ function goBack() {
   router.back()
 }
 
+watch(activityNow, (now) => {
+  if (selectedActivity.value && selectedActivityEnd.value && now >= selectedActivityEnd.value) {
+    selectedActivityEnd.value = null
+    goBack()
+  }
+})
+
 watch(linkedActivity, (activity, previous) => {
   if (!activity && !previous)
     return
   selectedActivity.value = activity
+  selectedActivityEnd.value = null
   selectedInstanceId.value = ''
   selectedActivityName.value = activity === 'muge' ? '牧歌图鉴手册' : ''
   if (activity)
@@ -196,7 +210,6 @@ onBeforeUnmount(() => {
     @back="goBack"
   />
   <PetDiaryPage v-else-if="selectedActivity === 'pet'" @back="goBack" />
-  <YishuHuanfuActivityPage v-else-if="selectedActivity === 'yishuhuanfu'" @back="goBack" />
 </template>
 
 <style>
@@ -246,7 +259,7 @@ onBeforeUnmount(() => {
   border-radius: 10px;
   color: #9a4048;
   background: rgba(250, 233, 234, 0.94);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .activity-message.success {
@@ -278,23 +291,14 @@ onBeforeUnmount(() => {
 }
 
 .activity-state strong {
-  margin-top: 12px;
+  padding-block-start: 12px;
   font-size: var(--ui-font-size-large-15);
 }
 
 .activity-state span {
-  margin-top: 4px;
+  padding-block-start: 4px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
-}
-
-.activity-spinner {
-  width: 43px;
-  height: 43px;
-  border: 3px solid rgba(67, 141, 99, 0.18);
-  border-top-color: var(--ui-primary);
-  border-radius: 50%;
-  animation: spin 0.85s linear infinite;
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .gameplay-content {
@@ -314,9 +318,4 @@ onBeforeUnmount(() => {
   border-radius: 0;
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 </style>

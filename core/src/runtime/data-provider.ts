@@ -1,5 +1,3 @@
-import { yishuDate } from '../config/yishuhuanfu';
-import { pendingYishuOrder, readYishuHistory } from '../services/yishuhuanfu-history';
 const { findAccountByRef, normalizeAccountRef, resolveAccountId: resolveAccountIdByList } = require('../services/account-resolver');
 const { getAccountRuntimeState, setAccountRuntimeState } = require('../services/account-runtime-state');
 
@@ -105,6 +103,9 @@ function createDataProvider(options: DataProviderOptions) {
 
     return {
         resolveAccountId: (accountRef: string) => resolveAccountRefId(accountRef),
+        // 调试抓包：把裸发协议请求转发到指定账号的 worker（那里持有游戏连接）。
+        rawProto: (accountRef: string, service: string, method: string, payloadHex: string, timeoutMs: number) =>
+            callWorkerApi(resolveAccountRefId(accountRef), 'rawProto', service, method, payloadHex, timeoutMs),
 
         getStatus: (accountRef: string) => {
             const accountId = resolveAccountRefId(accountRef);
@@ -163,11 +164,9 @@ function createDataProvider(options: DataProviderOptions) {
         getCollectionsSnapshot: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getCollectionsSnapshot'),
         operateCollections: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateCollections', action, input),
         getRanchState: (accountRef: string, view: string, shopId?: number, hostGid?: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getRanchState', view, shopId, hostGid),
-        clearRanchIllustratedNew: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'clearRanchIllustratedNew'),
         prepareRanchAction: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'prepareRanchAction', action, input),
         operateRanch: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateRanch', action, input),
         claimIllustratedRewards: (accountRef: string, type: number) => callWorkerApi(resolveAccountRefId(accountRef), 'claimIllustratedRewards', type),
-        clearIllustratedNew: (accountRef: string, fruitIds: number[]) => callWorkerApi(resolveAccountRefId(accountRef), 'clearIllustratedNew', fruitIds),
         getSolarCalendar: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getSolarCalendar'),
         operateSolarCalendar: (accountRef: string, action: string, input: any) => callWorkerApi(resolveAccountRefId(accountRef), 'operateSolarCalendar', action, input),
         getFriends: (accountRef: string, forceSync = false, withStatus = false) => callWorkerApi(resolveAccountRefId(accountRef), 'getFriends', forceSync, true, withStatus),
@@ -271,7 +270,6 @@ function createDataProvider(options: DataProviderOptions) {
         claimQixiBridgeRewards: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimQixiBridgeRewards'),
         getCurrentYishuHuanfuActivity: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getCurrentYishuHuanfuActivity'),
         queryYishuHuanfuCatalog: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'queryYishuHuanfuCatalog'),
-        queryYishuHuanfuRecords: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'queryYishuHuanfuRecords'),
         queryYishuHuanfuShop: (accountRef: string, friendGid: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'queryYishuHuanfuShop', friendGid)
         ),
@@ -291,21 +289,6 @@ function createDataProvider(options: DataProviderOptions) {
         ),
         getYishuFarmStatus: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getYishuFarmStatus'),
         resolveYishuSale: (accountRef: string, orderId: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'resolveYishuSale', orderId),
-        getYishuAutomationHistory: (accountRef: string, requestedDay: unknown) => {
-            const accountId = resolveAccountRefId(accountRef);
-            const today = yishuDate(Math.floor(Date.now() / 1000));
-            const history = readYishuHistory(accountId);
-            const events = history.filter(entry => entry.type === 'harvest' || entry.type === 'sale');
-            const days = [...new Set([today, ...events.map(entry => entry.day)])].sort().reverse();
-            const day = typeof requestedDay === 'string' && days.includes(requestedDay) ? requestedDay : today;
-            const pendingOrder = pendingYishuOrder(history);
-            return {
-                day, days,
-                entries: events.filter(entry => entry.day === day).reverse().map(({ type, at, count, targetGid, targetName }) =>
-                    type === 'harvest' ? { type, at, count } : { type, at, count, targetGid, targetName }),
-                pendingOrder: pendingOrder ? { orderId: pendingOrder.orderId } : null,
-            };
-        },
         refreshYishuHuanfuQuote: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'refreshYishuHuanfuQuote'),
         claimYishuHuanfuCommission: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimYishuHuanfuCommission'),
         shareYishuHuanfuShop: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'shareYishuHuanfuShop'),
@@ -315,6 +298,9 @@ function createDataProvider(options: DataProviderOptions) {
             callWorkerApi(resolveAccountRefId(accountRef), 'forgetYishuHuanfuShareKey', gid),
         // 川蜀纪行 · 宠物旅行（活动 2026122501）。路由方法名与 activity-center 导出一一对应。
         getTravelActivity: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelActivity'),
+        getTravelTrip: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelTrip'),
+        getTravelMemory: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelMemory'),
+        getTravelInvites: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelInvites'),
         getTravelMap: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelMap'),
         getTravelDiaries: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelDiaries'),
         getTravelPass: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelPass'),
@@ -327,9 +313,6 @@ function createDataProvider(options: DataProviderOptions) {
         ),
         acceptTravelInvite: (accountRef: string, uid: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'acceptTravelInvite', uid)
-        ),
-        refuseTravelInvite: (accountRef: string, uid: unknown) => (
-            callWorkerApi(resolveAccountRefId(accountRef), 'refuseTravelInvite', uid)
         ),
         claimTravelInitialItem: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelInitialItem'),
         claimTravelLetter: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelLetter'),
@@ -347,6 +330,29 @@ function createDataProvider(options: DataProviderOptions) {
         ),
         getTravelCardHolders: (accountRef: string, cardId: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'getTravelCardHolders', cardId)
+        ),
+        /** 明信片社交（CardBookService）：收件箱与赠卡/求卡/收赠卡/同意/谢绝/标已读 */
+        getTravelCardInbox: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getTravelCardInbox'),
+        giftTravelCard: (accountRef: string, uid: unknown, cardId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'giftTravelCard', uid, cardId)
+        ),
+        requestTravelCard: (accountRef: string, uid: unknown, cardId: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'requestTravelCard', uid, cardId)
+        ),
+        claimTravelCardGift: (accountRef: string, message: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimTravelCardGift', message)
+        ),
+        agreeTravelCardRequest: (accountRef: string, message: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'agreeTravelCardRequest', message)
+        ),
+        declineTravelCardRequest: (accountRef: string, message: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'declineTravelCardRequest', message)
+        ),
+        claimBookProgressReward: (accountRef: string, target: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimBookProgressReward', target)
+        ),
+        markTravelCardsRead: (accountRef: string, ids: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'markTravelCardsRead', ids)
         ),
         giftQixiSachet: (accountRef: string, friendGid: unknown, messageTextId: unknown = 15) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'giftQixiSachet', friendGid, messageTextId)
@@ -384,6 +390,10 @@ function createDataProvider(options: DataProviderOptions) {
         getAutumnActivity: (accountRef: string, key: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getAutumnActivity', key),
         operateAutumnActivity: (accountRef: string, key: string, action: string, input: unknown) => callWorkerApi(resolveAccountRefId(accountRef), 'operateAutumnActivity', key, action, input),
         getPropsShop: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getPropsShop'),
+        getDecorState: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getDecorState'),
+        getPetDecor: (accountRef: string) => callWorkerApi(resolveAccountRefId(accountRef), 'getPetDecor'),
+        equipSkin: (accountRef: string, skinId: number, slotType: number) => callWorkerApi(resolveAccountRefId(accountRef), 'equipSkin', skinId, slotType),
+        buyShopGoods: (accountRef: string, shopId: number, goodsId: number, price: number, buyNum: number) => callWorkerApi(resolveAccountRefId(accountRef), 'buyShopGoods', shopId, goodsId, price, buyNum),
         purchaseProps: (accountRef: string, goodsId: unknown, count: unknown, expectedOffer: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'purchaseProps', goodsId, count, expectedOffer)
         ),
@@ -420,8 +430,8 @@ function createDataProvider(options: DataProviderOptions) {
         setCloseFriendRemark: (accountRef: string, gid: unknown, remark: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'setCloseFriendRemark', gid, remark)
         ),
-        claimCloseFriendReward: (accountRef: string, gid: unknown, eventType: unknown) => (
-            callWorkerApi(resolveAccountRefId(accountRef), 'claimCloseFriendReward', gid, eventType)
+        claimCloseFriendReward: (accountRef: string, gid: unknown, level: unknown, claimedLevel?: unknown) => (
+            callWorkerApi(resolveAccountRefId(accountRef), 'claimCloseFriendReward', gid, level, claimedLevel)
         ),
         markCloseFriendInteractionsViewed: (accountRef: string, page: unknown) => (
             callWorkerApi(resolveAccountRefId(accountRef), 'markCloseFriendInteractionsViewed', page)

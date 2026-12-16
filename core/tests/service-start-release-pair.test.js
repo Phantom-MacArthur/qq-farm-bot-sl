@@ -115,7 +115,10 @@ async function createInstallation(t) {
     const copy = (source, destination) => fs.cpSync(source, path.join(root, destination), { recursive: true });
     const moduleSource = fn => `const fs = require('node:fs');\nconst path = require('node:path');\n(${fn})();\n`;
 
-    for (const file of ['tools/service-control.mjs', 'core/src/services/update-plan.js', 'core/src/services/release-compat.js']) {
+    for (const file of [
+        'tools/service-control.mjs', 'tools/prebuilt-artifacts.cjs', 'tools/publish-dist.cjs',
+        'core/src/services/update-plan.js', 'core/src/services/release-compat.js',
+    ]) {
         copy(path.join(repoRoot, file), file);
     }
     const contractFiles = path.join(repoRoot, 'packages/session-contract/dist');
@@ -165,6 +168,7 @@ if (process.argv.includes('install')) {
     write('core/dist/session/host.js', moduleSource(runStubHost));
     write('core/dist/session/gateway-worker.js', '');
     write('core/dist/core/worker.js', '');
+    write('core/dist/runtime/runtime-engine.js', '');
     write('core/dist/host-fingerprint', 'host-fingerprint');
     write('core/dist/config/config.js', "const DEFAULT_CLIENT_VERSION = 'QQ-test';\nconst DEFAULT_WX_CLIENT_VERSION = 'WX-test';");
     const setTarget = (version, withArtifacts = true) => {
@@ -394,4 +398,73 @@ test('Git rollback builds an uninstalled mainline commit without changing the ch
     await installation.run('update');
     await assertReady(installation, 'B');
     assert.equal(installation.pin(), null);
+});
+
+test('预构建压缩包可更新前后端，坏包和指纹不符时保留在线版本', async t => {
+    const installation = await createInstallation(t);
+    const { root, run, setTarget, builds } = installation;
+    await run('start');
+    const initial = await assertReady(installation, 'A');
+    setTarget('B');
+    await exec('tar', ['-czf', 'panel.tar.gz', 'core/client.js', 'core/dist', 'web/dist', 'packages/session-contract/dist'], { cwd: root });
+    setTarget('A');
+    setTarget('B', false);
+
+    await run('update', '--prebuilt', '--archive', 'panel.tar.gz');
+    const current = await assertReady(installation, 'B');
+    assert.equal(current.host.hostInstanceId, initial.host.hostInstanceId);
+    assert.equal(fs.readFileSync(path.join(root, 'core/dist/build-fingerprint'), 'utf8'), 'backend-A');
+    assert.equal(builds(), '');
+
+    fs.writeFileSync(path.join(root, 'broken.tar.gz'), 'invalid archive');
+    await assert.rejects(run('update', '--prebuilt', '--archive', 'broken.tar.gz'), /tar -tz 失败/);
+    setTarget('C', false);
+    await assert.rejects(run('update', '--prebuilt', '--archive', 'panel.tar.gz'), /构建指纹与当前源码不匹配/);
+    const unchanged = await assertReady(installation, 'B');
+    assert.equal(unchanged.backend.backendInstanceId, current.backend.backendInstanceId);
+});
+
+test('dist 分支可更新前后端，提交不符和拉取失败时保留在线版本', async t => {
+    const installation = await createInstallation(t);
+    const { root, run, setTarget, builds } = installation;
+    const git = (...args) => exec('git', args, { cwd: root });
+    await run('start');
+    const initial = await assertReady(installation, 'A');
+    setTarget('B');
+    await git('init', '-b', 'main');
+    await git('config', 'user.name', 'Fixture');
+    await git('config', 'user.email', 'fixture@example.invalid');
+    fs.writeFileSync(path.join(root, '.gitignore'), '*\n');
+    await git('add', '-f', 'target-version');
+    await git('commit', '-m', 'source B');
+    await git('init', '--bare', 'remote.git');
+    await git('remote', 'add', 'origin', 'remote.git');
+    await exec(process.execPath, ['tools/publish-dist.cjs', '--no-build'], { cwd: root });
+    setTarget('A');
+    setTarget('B', false);
+
+    await run('update', '--prebuilt');
+    const current = await assertReady(installation, 'B');
+    assert.equal(current.host.hostInstanceId, initial.host.hostInstanceId);
+    assert.equal(builds(), '');
+
+    setTarget('C', false);
+    await git('commit', '-am', 'source C');
+    await assert.rejects(run('update', '--prebuilt'), /源码提交与当前 HEAD 不匹配/);
+    await git('remote', 'set-url', 'origin', 'missing.git');
+    await assert.rejects(run('update', '--prebuilt'), /git fetch 失败/);
+    const unchanged = await assertReady(installation, 'B');
+    assert.equal(unchanged.backend.backendInstanceId, current.backend.backendInstanceId);
+});
+
+test('首次免编译更新使用压缩包内的会话协议组件', async t => {
+    const installation = await createInstallation(t);
+    const { root, run, setTarget, builds } = installation;
+    setTarget('B');
+    await exec('tar', ['-czf', 'panel.tar.gz', 'core/client.js', 'core/dist', 'web/dist', 'packages/session-contract/dist'], { cwd: root });
+    fs.unlinkSync(path.join(root, 'packages/session-contract/dist/index.js'));
+    await run('update', '--prebuilt', '--archive', 'panel.tar.gz');
+    await assertReady(installation, 'B');
+    assert.equal(builds(), '');
+    assert.equal(fs.existsSync(path.join(root, 'packages/session-contract/dist/index.js')), false);
 });

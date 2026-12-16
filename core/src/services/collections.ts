@@ -162,6 +162,11 @@ function getCollectionsSnapshot(options: { fresh?: boolean } = {}): Promise<any>
     return request;
 }
 
+async function getTravelCollectionItems() {
+    const snapshot = await getCollectionsSnapshot();
+    return snapshot.series.find((series: any) => Number(series.id) === 3002)?.items || [];
+}
+
 function collectionError(code: string, message: string): Error {
     return Object.assign(new Error(message), { code });
 }
@@ -333,4 +338,4 @@ function getMutationCatalog(): any {
     };
 }
 
-module.exports = { reloadCollectionsConfigs, getCollectionsSnapshot, normalizeCollections, getMutationCatalog, prepareCollectionUpgrade, upgradeCollection, claimCollectionRewards, setCollectionDisplay, operateCollections };
+module.exports = { reloadCollectionsConfigs, getCollectionsSnapshot, normalizeCollections, getTravelCollectionItems, getMutationCatalog, prepareCollectionUpgrade, upgradeCollection, claimCollectionRewards, setCollectionDisplay, operateCollections };

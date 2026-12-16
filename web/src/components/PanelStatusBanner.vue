@@ -22,7 +22,7 @@ const showRefreshPrompt = computed(() => !showReconnect.value && route.name !== 
         role="status"
         aria-live="polite"
       >
-        <span class="panel-status-pill__icon i-svg-spinners-90-ring-with-bg" aria-hidden="true" />
+        <span class="panel-status-pill__icon ui-loading-ring" aria-hidden="true" />
         <span>正在重新连接</span>
       </div>
       <button
@@ -63,7 +63,7 @@ const showRefreshPrompt = computed(() => !showReconnect.value && route.name !== 
   background: var(--ui-surface-strong);
   box-shadow: var(--ui-shadow-md);
   color: var(--ui-ink);
-  font-size: 13px;
+  font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-500);
   line-height: 1.2;
   white-space: nowrap;
@@ -73,7 +73,6 @@ const showRefreshPrompt = computed(() => !showReconnect.value && route.name !== 
 
 .panel-status-pill--warn .panel-status-pill__icon {
   color: var(--ui-warning);
-  font-size: 15px;
 }
 
 .panel-status-pill--action {
@@ -97,7 +96,7 @@ const showRefreshPrompt = computed(() => !showReconnect.value && route.name !== 
 
 .panel-status-pill--action .panel-status-pill__icon {
   color: var(--ui-primary);
-  font-size: 15px;
+  font-size: var(--ui-font-size-large-15);
 }
 
 .panel-banner-enter-active,

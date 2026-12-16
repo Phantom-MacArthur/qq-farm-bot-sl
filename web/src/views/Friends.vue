@@ -6,7 +6,6 @@ import { NCard } from 'naive-ui/es/card'
 import { NDropdown } from 'naive-ui/es/dropdown'
 import { NModal } from 'naive-ui/es/modal'
 import { NPagination } from 'naive-ui/es/pagination'
-import { NSpin } from 'naive-ui/es/spin'
 import { NTab } from 'naive-ui/es/tabs'
 import { NTooltip } from 'naive-ui/es/tooltip'
 import { storeToRefs } from 'pinia'
@@ -17,6 +16,7 @@ import CloseFriendPanel from '@/components/CloseFriendPanel.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import LandCard from '@/components/farm/FarmLandCard.vue'
 import PageTabs from '@/components/PageTabs.vue'
+import { usePathTab } from '@/router/usePathTab'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
@@ -145,7 +145,7 @@ const TABS = [
 
 type TabKey = typeof TABS[number]['key']
 
-const activeTab = ref<TabKey>('friends')
+const activeTab = usePathTab<TabKey>('friends')
 const isRecordTab = computed(() => activeTab.value === 'blacklist' || activeTab.value === 'visitors')
 const firstReadRetry = computed(() => {
   if (activeTab.value === 'visitors')
@@ -162,9 +162,10 @@ const interactRecordsLoadedAccount = ref('')
 function setActiveTab(value: string) {
   if (TABS.some(tab => tab.key === value)) {
     activeTab.value = value as TabKey
-    loadTabData()
   }
 }
+
+watch(activeTab, loadTabData)
 
 const showConfirm = ref(false)
 const confirmMessage = ref('')
@@ -709,13 +710,13 @@ function friendNeedsCare(friend: any) {
 function friendMoreOptions(friend: any) {
   const blocked = blacklistGidSet.value.has(Number(friend.gid))
   const options: any[] = [
-    { key: 'blacklist', label: blocked ? '移出黑名单' : '加入黑名单' },
+    { key: 'blacklist', label: blocked ? '移出黑名单' : '加入黑名单', props: blocked ? undefined : { style: { '--n-font-size': 'var(--ui-font-size-small-13)' } } },
   ]
   if (isQqAccount.value && knownFriendGidSet.value.has(Number(friend.gid)))
     options.push({ key: 'unsync', label: '移出同步列表' })
   options.push(
     { type: 'divider', key: 'divider' },
-    { key: 'delete', label: '删除好友', disabled: !currentAccountRunning.value, props: { style: 'color: var(--ui-danger)' } },
+    { key: 'delete', label: '删除好友', disabled: !currentAccountRunning.value, props: { style: { color: 'var(--ui-danger)', '--n-font-size': 'var(--ui-font-size-small-13)' } } },
   )
   return options
 }
@@ -1036,7 +1037,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
         <span class="inline-flex items-center gap-2">
           <span :class="tab.icon" />
           {{ tab.label }}
-          <span v-if="tab.key === 'blacklist' && blacklist.length > 0" class="text-xs text-red-500">
+          <span v-if="tab.key === 'blacklist' && blacklist.length > 0" class="ui-text-tiny-12 text-red-500">
             {{ blacklist.length }}
           </span>
         </span>
@@ -1046,7 +1047,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
     <CloseFriendPanel v-if="activeTab === 'closefriends'" />
     <section v-else class="friends-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
       <header class="friends-head panel-titlebar shrink-0 margin-shell" aria-label="好友页面操作栏"><span class="margin-content">
-        <span class="friends-head__summary text-sm text-gray-500">
+        <span class="friends-head__summary ui-text-medium-14 text-gray-500">
           <template v-if="activeTab === 'friends'">共 {{ filteredFriends.length }}<template v-if="filteredFriends.length !== friends.length">/{{ friends.length }}</template> 名好友</template>
           <template v-else-if="activeTab === 'blacklist'">共 {{ blacklist.length }} 人</template>
           <template v-else>共 {{ visibleInteractRecords.length }} 条记录</template>
@@ -1055,6 +1056,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
           <BaseInput
             v-model="searchKeyword"
             type="search"
+            :search-text-width="8"
             placeholder="搜索好友名称"
             clearable
           />
@@ -1095,20 +1097,19 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
       <OfflineState v-else-if="isOffline || !currentAccountId" :disable-reload="isRecordTab" />
 
       <div v-else-if="loading || interactLoading || presence === 'unknown'" class="flex justify-center py-12">
-        <NSpin size="large" />
+        <span class="ui-loading-ring" aria-hidden="true" />
       </div>
 
       <OfflineState v-else-if="firstReadRetry" :retry="firstReadRetry" />
 
       <template v-else>
-        <div v-if="activeTab === 'friends'" class="friends-tab space-y-3">
-          <p v-if="friendListNotice" role="status" class="text-sm text-amber-700 dark:text-amber-300">{{ friendListNotice }}</p>
-          <div v-if="currentAccountId && isQqAccount" class="mb-3 border page-card-surface border-amber-200 rounded-2xl bg-white shadow-md dark:border-amber-700/50 dark:bg-gray-800 margin-shell"><span class="margin-content !m-3">
+        <div v-if="activeTab === 'friends'" class="friends-tab">
+          <p v-if="friendListNotice" role="status" class="ui-text-medium-14 text-amber-700 dark:text-amber-300">{{ friendListNotice }}</p>
+          <div v-if="currentAccountId && isQqAccount" class="border page-card-surface border-amber-200 rounded-2xl bg-white shadow-md dark:border-amber-700/50 dark:bg-gray-800 margin-shell"><span class="margin-content layout-inset-3 friend-sync-content">
             <div class="flex flex-row items-start justify-between gap-3">
-              <div>
+              <div class="grid gap-1">
                 <div class="flex items-center gap-2">
-                  <span class="i-carbon-list-checked text-lg text-amber-500" />
-                  <h3 class="text-lg text-gray-700 font-semibold dark:text-gray-200">
+                  <h3 class="known-friend-sync-title text-gray-700 font-semibold dark:text-gray-200">
                     QQ 好友自动同步
                   </h3>
                   <NButton
@@ -1120,7 +1121,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                     {{ knownFriendGidCount }} 条好友记录
                   </NButton>
                 </div>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                <p class="ui-text-medium-14 text-gray-500 dark:text-gray-400">
                   系统会自动从最近访客补充 QQ 好友记录，并移除已确认失效的记录。
                 </p>
               </div>
@@ -1150,7 +1151,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
               </div>
             </div>
 
-            <div class="grid grid-cols-2 mt-3 gap-3">
+            <div class="grid grid-cols-2 gap-3">
               <BaseInput
                 v-model.number="localKnownFriendGidSyncCooldownSec"
                 type="number"
@@ -1166,7 +1167,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
             </div>
           </span></div>
 
-          <div v-if="friends.length === 0" class="page-card-surface rounded-2xl bg-white text-center text-gray-500 shadow-md dark:bg-gray-800 margin-shell"><span class="margin-content !m-8">
+          <div v-if="friends.length === 0" class="page-card-surface rounded-2xl bg-white text-center text-gray-500 shadow-md dark:bg-gray-800 margin-shell"><span class="margin-content layout-inset-8">
             暂无好友或数据加载失败
           </span></div>
 
@@ -1258,6 +1259,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                         </template>
                       </NButton>
                     </NDropdown>
+                    <span class="layout-flex-spacer" aria-hidden="true" />
                     <NButton class="friend-expand" size="small" quaternary circle :aria-expanded="expandedFriends.has(String(friend.gid))" :aria-label="`${expandedFriends.has(String(friend.gid)) ? '收起' : '展开'}${friend.name}的土地`" @click="toggleFriend(friend.gid)">
                       <template #icon><span class="friend-chevron i-carbon-chevron-down" /></template>
                     </NButton>
@@ -1266,7 +1268,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 
                 <div v-if="expandedFriends.has(String(friend.gid))" class="friend-lands">
                   <div v-if="friendLandsLoading[friend.gid]" class="flex justify-center py-6">
-                    <div class="i-svg-spinners-90-ring-with-bg text-2xl text-green-600" />
+                    <div class="ui-loading-ring text-green-600" />
                   </div>
                   <OfflineState v-else-if="friendLandsError[friend.gid]" class="offline-state--inline" />
                   <EmptyState v-else-if="!friendLandsLoaded[friend.gid]" bare title="尚未读取土地" icon="i-carbon-data-view-alt">
@@ -1275,8 +1277,8 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                     </NButton>
                   </EmptyState>
                   <template v-else>
-                    <div v-if="interactionItemsError || interactionItems.length" class="mb-3 border border-amber-200 rounded-xl bg-amber-50/80 margin-shell dark:border-amber-800 dark:bg-amber-950/25"><span class="margin-content !m-3">
-                      <div v-if="interactionItemsError" class="flex flex-wrap items-center justify-between gap-2 text-sm text-red-600 dark:text-red-300">
+                    <div v-if="interactionItemsError || interactionItems.length" class="border border-amber-200 rounded-xl bg-amber-50/80 margin-shell dark:border-amber-800 dark:bg-amber-950/25"><span class="margin-content layout-inset-3 friend-interaction-content">
+                      <div v-if="interactionItemsError" class="flex flex-wrap items-center justify-between gap-2 ui-text-medium-14 text-red-600 dark:text-red-300">
                         <span>{{ interactionItemsError }}</span>
                         <NButton size="small" secondary type="error" @click="currentAccountId && friendStore.fetchInteractionItems(currentAccountId)">
                           重新读取
@@ -1284,11 +1286,11 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                       </div>
                       <template v-else-if="interactionItems.length > 0">
                         <div class="flex flex-row items-start justify-between gap-3">
-                          <div class="min-w-0 flex-1">
-                            <div class="mb-2 flex items-center gap-2 text-sm text-amber-950 font-bold dark:text-amber-100">
+                          <div class="min-w-0 flex flex-1 flex-col gap-2">
+                            <div class="flex items-center gap-2 ui-text-medium-14 text-amber-950 font-bold dark:text-amber-100">
                               <span class="i-carbon-game-console" />
                               特殊互动道具
-                              <span class="text-xs text-amber-700 font-normal dark:text-amber-300">普通种草、放虫仍由“捣乱”自动化处理</span>
+                              <span class="ui-text-tiny-12 text-amber-700 font-normal dark:text-amber-300">普通种草、放虫仍由“捣乱”自动化处理</span>
                             </div>
                             <div class="flex flex-wrap gap-2">
                               <button
@@ -1304,17 +1306,17 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                               >
                                 <img :src="item.image" alt="" class="h-8 w-8 object-contain">
                                 <span>
-                                  <span class="block text-sm text-gray-800 font-semibold dark:text-gray-100">{{ item.name }}</span>
-                                  <span class="block text-xs text-amber-700 dark:text-amber-300">库存 {{ item.count }}</span>
+                                  <span class="block ui-text-medium-14 text-gray-800 font-semibold dark:text-gray-100">{{ item.name }}</span>
+                                  <span class="block ui-text-tiny-12 text-amber-700 dark:text-amber-300">库存 {{ item.count }}</span>
                                 </span>
                               </button>
                             </div>
-                            <div v-if="selectedInteractionItem" class="mt-2 text-xs text-amber-800 dark:text-amber-200">
+                            <div v-if="selectedInteractionItem" class="grid gap-1 ui-text-tiny-12 text-amber-800 dark:text-amber-200">
                               {{ selectedInteractionItem.description || '选择土地后按编号依次使用。' }}
-                              <div v-if="selectedInteractionItem.saleConditionSatisfiedCount > 0" class="mt-1 text-red-700 font-medium dark:text-red-300">
+                              <div v-if="selectedInteractionItem.saleConditionSatisfiedCount > 0" class="text-red-700 font-medium dark:text-red-300">
                                 其中 {{ selectedInteractionItem.saleConditionSatisfiedCount }} 个已满足游戏配置中的出售条件，可能已过活动或有效期，使用时可能失败。
                               </div>
-                              <div class="mt-1 text-gray-600 dark:text-gray-300">
+                              <div class="text-gray-600 dark:text-gray-300">
                                 仅可选择生长期作物。
                               </div>
                             </div>
@@ -1334,8 +1336,8 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                             </NButton>
                           </div>
                         </div>
-                        <div v-if="interactionFailures(friend.gid).length > 0" class="mt-3 rounded-lg bg-white/75 px-3 py-2 text-xs text-red-700 dark:bg-gray-900/60 dark:text-red-300">
-                          <div class="mb-1 font-semibold">
+                        <div v-if="interactionFailures(friend.gid).length > 0" class="rounded-lg bg-white/75 px-3 py-2 ui-text-tiny-12 text-red-700 dark:bg-gray-900/60 dark:text-red-300">
+                          <div class="pb-1 font-semibold">
                             未成功的地块
                           </div>
                           <div v-for="result in interactionFailures(friend.gid)" :key="`${result.landId}:${result.message}`">
@@ -1369,9 +1371,9 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
             </ul>
 
             <!-- 分页控件 -->
-            <div v-if="filteredFriends.length > pageSize" class="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <div v-if="filteredFriends.length > pageSize" class="flex flex-wrap items-center justify-center gap-2">
               <NPagination v-model:page="currentPage" :page-count="totalPages" />
-              <span class="text-sm text-gray-500 dark:text-gray-400">
+              <span class="ui-text-medium-14 text-gray-500 dark:text-gray-400">
                 共 {{ filteredFriends.length }} 位好友
               </span>
             </div>
@@ -1380,50 +1382,52 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 
         <div v-else-if="activeTab === 'blacklist'" class="blacklist-tab">
           <div v-if="blacklist.length === 0" class="blacklist-empty">
-            <div class="i-carbon-user-x-ray mb-3 text-4xl text-gray-300 dark:text-gray-500" />
+            <div class="i-carbon-user-x-ray ui-text-large-36 text-gray-300 dark:text-gray-500" />
             <span class="text-gray-500 dark:text-gray-400">暂无黑名单好友</span>
           </div>
 
-          <div v-else class="blacklist-list space-y-2">
-            <div
+          <ul v-else class="panel-list list-divider">
+            <li
               v-for="item in blacklist"
               :key="item.gid"
-              class="flex items-center justify-between cartoon-card rounded-2xl bg-white p-3 shadow-md dark:bg-gray-800"
+              class="blacklist-row margin-shell"
             >
-              <div class="flex items-center gap-3">
-                <div class="h-10 w-10 flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gray-200 ring-1 ring-gray-100 dark:bg-gray-600 dark:ring-gray-700">
-                  <img
-                    v-if="item.avatarUrl"
-                    :src="item.avatarUrl"
-                    class="h-full w-full object-cover"
-                    loading="lazy"
-                    @error="($event.target as HTMLImageElement).style.display = 'none'"
-                  >
-                  <span v-else class="i-carbon-user text-gray-400" />
+              <div class="margin-content">
+                <div class="flex items-center gap-3">
+                  <div class="friend-avatar shrink-0">
+                    <img
+                      v-if="item.avatarUrl"
+                      :src="item.avatarUrl"
+                      class="h-full w-full object-cover"
+                      loading="lazy"
+                      @error="($event.target as HTMLImageElement).style.display = 'none'"
+                    >
+                    <span v-else class="i-carbon-user text-gray-400" />
+                  </div>
+                  <div>
+                    <span class="font-medium">{{ item.name || `GID ${item.gid}` }}</span>
+                  </div>
                 </div>
-                <div>
-                  <span class="font-medium">{{ item.name || `GID ${item.gid}` }}</span>
-                </div>
+                <NButton
+                  type="error"
+                  secondary
+                  size="small"
+                  @click="handleRemoveFromBlacklist(item.gid)"
+                >
+                  移出黑名单
+                </NButton>
               </div>
-              <NButton
-                type="error"
-                secondary
-                size="small"
-                @click="handleRemoveFromBlacklist(item.gid)"
-              >
-                移出黑名单
-              </NButton>
-            </div>
-          </div>
+            </li>
+          </ul>
         </div>
 
-        <div v-else-if="activeTab === 'visitors'" class="visitors-tab space-y-3">
-          <div v-if="!!interactError" class="rounded-lg bg-red-50 px-3 py-6 text-center text-sm text-red-600 dark:bg-red-900/20 dark:text-red-300">
+        <div v-else-if="activeTab === 'visitors'" class="visitors-tab">
+          <div v-if="!!interactError" class="rounded-lg bg-red-50 px-3 py-6 text-center ui-text-medium-14 text-red-600 dark:bg-red-900/20 dark:text-red-300">
             {{ interactError }}
           </div>
 
-          <div v-if="visibleInteractRecords.length === 0" class="page-card-surface rounded-2xl bg-white text-center text-gray-500 shadow-md dark:bg-gray-800 margin-shell"><span class="margin-content !m-8">
-            <div class="mx-auto mb-3 text-4xl text-gray-300">
+          <div v-if="visibleInteractRecords.length === 0" class="page-card-surface rounded-2xl bg-white text-center text-gray-500 shadow-md dark:bg-gray-800 margin-shell"><span class="margin-content layout-inset-8">
+            <div class="pb-3 ui-text-large-36 text-gray-300">
               👀
             </div>
             暂无访客记录
@@ -1442,24 +1446,24 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                   loading="lazy"
                   @error="handleInteractAvatarError(record)"
                 >
-                <span v-else class="i-carbon-user text-xl" />
+                <span v-else class="i-carbon-user ui-text-large-20" />
               </div>
               <div class="min-w-0 flex-1">
-                <div class="mb-1 flex flex-wrap items-center gap-2">
-                  <span class="max-w-full truncate text-base text-gray-800 font-medium dark:text-gray-100">
+                <div class="flex flex-wrap items-center gap-2 pb-1">
+                  <span class="max-w-full truncate ui-text-large-15 text-gray-800 font-medium leading-6 dark:text-gray-100">
                     {{ record.nick || '未命名访客' }}
                   </span>
                   <span
-                    class="rounded-full px-2 py-0.5 text-xs font-medium"
+                    class="rounded-full px-2 py-0.5 ui-text-tiny-12 font-medium"
                     :class="getInteractBadgeClass(record.actionType)"
                   >
                     {{ record.actionLabel }}
                   </span>
-                  <span v-if="record.level" class="rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-500 dark:bg-gray-700 dark:text-gray-300">
+                  <span v-if="record.level" class="rounded bg-gray-100 px-2 py-0.5 ui-text-tiny-12 text-gray-500 dark:bg-gray-700 dark:text-gray-300">
                     Lv.{{ record.level }}
                   </span>
                 </div>
-                <div class="text-sm text-gray-600 dark:text-gray-300">
+                <div class="ui-text-medium-14 text-gray-600 dark:text-gray-300">
                   {{ record.actionDetail || record.actionLabel }}
                 </div>
               </div>
@@ -1483,7 +1487,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 
     <NModal :show="showBatchAddGidModal" @update:show="showBatchAddGidModal = $event">
       <NCard class="gid-entry-card" title="批量导入好友" :bordered="false" closable @close="showBatchAddGidModal = false">
-        <p class="mb-3 mt-0 text-sm text-gray-500 dark:text-gray-400">
+        <p class="pb-3 ui-text-medium-14 text-gray-500 dark:text-gray-400">
           支持一行一个或用逗号、空格分隔，提交时自动去重。
         </p>
         <BaseTextarea
@@ -1511,10 +1515,10 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 
     <NModal :show="showGidListModal" @update:show="showGidListModal = $event">
       <NCard class="gid-list-card" title="已导入的好友" :bordered="false" closable @close="showGidListModal = false">
-        <p class="mt-0 text-sm text-gray-500 dark:text-gray-400">
+        <p class="ui-text-medium-14 text-gray-500 dark:text-gray-400">
           共 {{ knownFriendGidCount }} 个，已同步 {{ syncedGidCount }} 个，未同步 {{ unsyncedGidCount }} 个。
         </p>
-        <div class="mb-3 flex gap-2">
+        <div class="flex gap-2 pb-3">
           <BaseInput v-model="gidSearchKeyword" placeholder="搜索好友昵称" clearable class="flex-1" />
           <BaseButton
             variant="danger"
@@ -1539,10 +1543,10 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                 : 'border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-900/20'"
             >
               <div class="min-w-0">
-                <div class="truncate text-sm font-mono">
+                <div class="truncate ui-text-medium-14 font-mono">
                   {{ item.name }}
                 </div>
-                <div class="text-xs" :class="item.synced ? 'text-green-600' : 'text-red-600'">
+                <div class="ui-text-tiny-12" :class="item.synced ? 'text-green-600' : 'text-red-600'">
                   {{ item.synced ? '已同步' : '未同步' }}
                 </div>
               </div>
@@ -1566,6 +1570,10 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 </template>
 
 <style scoped>
+.known-friend-sync-title {
+  font-size: var(--ui-font-size-medium-14);
+  line-height: 1.75rem;
+}
 /* overflow: clip 只裁圆角、不形成滚动容器。 */
 .friends-card {
   --panel-pad: var(--ui-main-card-inset);
@@ -1576,27 +1584,43 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 }
 
 /* 正文铺满卡片，独立卡片、空态和分页仍与工具栏内容对齐。 */
-.friends-tab > :not(.panel-list),
-.visitors-tab > :not(.panel-list),
-.blacklist-tab,
+.friends-tab,
+.visitors-tab {
+  display: grid;
+  grid-template-columns: var(--ui-main-card-inset) minmax(0, 1fr) var(--panel-pad);
+  row-gap: 12px;
+}
+
+.friends-tab > *,
+.visitors-tab > * {
+  grid-column: 2;
+}
+
+.friends-tab > .panel-list,
+.visitors-tab > .panel-list {
+  grid-column: 1 / -1;
+}
+
+.friends-tab:has(> :first-child:not(.panel-list)),
+.visitors-tab:has(> :first-child:not(.panel-list)) {
+  padding-block-start: var(--panel-pad);
+}
 .friends-empty {
-  margin-inline: var(--ui-main-card-inset) var(--panel-pad);
+  padding-inline: var(--ui-main-card-inset) var(--panel-pad);
 }
 
-.friends-tab > :first-child:not(.panel-list),
-.visitors-tab > :first-child:not(.panel-list),
-.blacklist-tab {
-  margin-block-start: var(--panel-pad);
-}
-
-.blacklist-tab:has(> .blacklist-empty) {
-  margin-block-start: 0;
+.blacklist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .blacklist-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 12px;
   padding-block-start: 12px;
 }
 
@@ -1615,8 +1639,10 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   white-space: nowrap;
 }
 
-.friends-tab {
-  display: flow-root;
+.friend-sync-content,
+.friend-interaction-content {
+  display: grid;
+  gap: 12px;
 }
 
 .friend-list {
@@ -1688,7 +1714,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 6px;
+  padding-block-start: 6px;
 }
 
 /* 标签统一规格：中性信息用灰底，可操作状态用各自的颜色。 */
@@ -1701,7 +1727,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   border-radius: 7px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -1714,7 +1740,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 }
 
 .f-tag > span {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .f-tag--level {
@@ -1794,7 +1820,9 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 }
 
 .friend-lands {
-  margin-block-start: 12px;
+  display: grid;
+  row-gap: 12px;
+  padding-block-start: 12px;
 }
 
 .visitor-row {
@@ -1816,7 +1844,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 .visitor-row__time {
   flex: none;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }

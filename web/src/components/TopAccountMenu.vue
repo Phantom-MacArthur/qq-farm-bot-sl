@@ -287,15 +287,15 @@ function openCareer() {
           class="h-full w-full object-cover"
           @error="markAvatarFailed(currentAccount)"
         >
-        <span v-else class="text-xs text-[var(--ui-muted)] font-semibold">{{ avatarInitial(currentAccount) }}</span>
+        <span v-else class="ui-text-tiny-12 text-[var(--ui-muted)] font-semibold">{{ avatarInitial(currentAccount) }}</span>
         <span class="account-trigger__presence" :class="`is-${presence}`" role="status" :aria-label="presenceLabel" :title="presenceLabel" />
       </div>
-      <div class="min-w-0 flex flex-col">
-        <span class="truncate text-sm text-[var(--ui-ink)] font-semibold">{{ displayName }}</span>
-        <span class="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--ui-muted)]">
+      <div class="min-w-0 flex flex-col gap-0.5">
+        <span class="truncate ui-text-medium-14 text-[var(--ui-ink)] font-semibold">{{ displayName }}</span>
+        <span class="flex items-center gap-1.5 ui-text-tiny-12 text-[var(--ui-muted)]">
           <span
             v-if="platform"
-            class="rounded px-1 text-xs leading-tight font-medium"
+            class="rounded px-1 ui-text-tiny-12 leading-tight font-medium"
             :class="getPlatformClass(currentAccount?.platform)"
           >
             {{ platform }}
@@ -350,19 +350,19 @@ function openCareer() {
                     class="h-full w-full object-cover"
                     @error="markAvatarFailed(acc)"
                   >
-                  <span v-else class="text-xs text-[var(--ui-muted)] font-semibold">{{ avatarInitial(acc) }}</span>
+                  <span v-else class="ui-text-tiny-12 text-[var(--ui-muted)] font-semibold">{{ avatarInitial(acc) }}</span>
                 </div>
                 <div class="min-w-0 flex flex-1 flex-col items-start">
-                  <span class="w-full truncate text-left text-sm font-medium">{{ accountDisplayName(acc) }}</span>
+                  <span class="w-full truncate text-left ui-text-medium-14 font-medium">{{ accountDisplayName(acc) }}</span>
                   <div class="flex items-center gap-1.5">
                     <span
                       v-if="getPlatformLabel(acc.platform)"
-                      class="rounded px-1 text-xs leading-tight font-medium"
+                      class="rounded px-1 ui-text-tiny-12 leading-tight font-medium"
                       :class="getPlatformClass(acc.platform)"
                     >
                       {{ getPlatformLabel(acc.platform) }}
                     </span>
-                    <span v-if="accountSubtitle(acc)" class="text-xs text-[var(--ui-muted)]">{{ accountSubtitle(acc) }}</span>
+                    <span v-if="accountSubtitle(acc)" class="ui-text-tiny-12 text-[var(--ui-muted)]">{{ accountSubtitle(acc) }}</span>
                   </div>
                 </div>
               </button>
@@ -382,22 +382,23 @@ function openCareer() {
               />
             </div>
           </template>
-          <div v-else class="px-3 py-3 text-center text-sm text-[var(--ui-muted)]">
+          <div v-else class="px-3 py-3 text-center ui-text-medium-14 text-[var(--ui-muted)]">
             暂无账号
           </div>
         </div>
         <button
           v-if="currentAccount"
           type="button"
-          class="w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors hover:bg-[var(--ui-surface-soft)]"
+          class="w-full flex items-center gap-2 px-3 py-2 ui-text-medium-14 transition-colors hover:bg-[var(--ui-surface-soft)]"
           @click="openCareer"
         >
           <span class="i-carbon-user-profile" aria-hidden="true" />
           <span>查看角色生涯</span>
         </button>
-        <div class="mt-1 border-t border-[var(--ui-border)] pt-1">
+        <div class="grid grid-rows-[4px_1px_4px_auto_auto]">
+          <hr class="divider-top row-start-2">
           <button
-            class="w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors hover:bg-[var(--ui-surface-soft)]"
+            class="row-start-4 w-full flex items-center gap-2 px-3 py-2 ui-text-medium-14 transition-colors hover:bg-[var(--ui-surface-soft)]"
             :style="{ color: 'var(--ui-primary)' }"
             @click="openAddAccount"
           >
@@ -406,7 +407,7 @@ function openCareer() {
           </button>
           <router-link
             :to="{ name: 'Settings', query: isRanchRoute(route) ? { space: 'ranch' } : {} }"
-            class="w-full flex items-center gap-2 px-3 py-2 text-sm transition-colors hover:bg-[var(--ui-surface-soft)]"
+            class="row-start-5 w-full flex items-center gap-2 px-3 py-2 ui-text-medium-14 transition-colors hover:bg-[var(--ui-surface-soft)]"
             :style="{ color: 'var(--ui-primary)' }"
             @click="closeDropdown"
           >

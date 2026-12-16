@@ -157,7 +157,7 @@ function drop(key: PriorityKey, target: number) {
               暂无背包幼崽
           </p>
           <template v-for="group in sorted" :key="group.key">
-            <ol class="contents m-0 list-none p-0" role="list" :aria-label="`${group.housing}的幼崽优先顺序`">
+            <ol class="contents list-none p-0" role="list" :aria-label="`${group.housing}的幼崽优先顺序`">
               <li
                 v-for="(cub, index) in group.cubs"
                 :key="`${cub.id}:${!!cub.locked}`"
@@ -187,8 +187,8 @@ function drop(key: PriorityKey, target: number) {
                 </div>
                 <div class="min-w-0 flex flex-col items-center gap-px">
                   <CommerceItemImage :src="cub.image" :alt="cub.name" size="sm" class="cub-priority__image" />
-                  <div class="w-full truncate text-center text-[13px] font-medium" :title="cub.name">{{ cub.name }}</div>
-                  <div class="cub-priority__state">×{{ formatCount(cub.count) }}<span v-if="cub.locked" class="i-carbon-locked ml-1 inline-block" title="已锁定" role="img" aria-label="已锁定" /></div>
+                  <div class="w-full truncate text-center ui-text-small-13 font-medium" :title="cub.name">{{ cub.name }}</div>
+                  <div class="cub-priority__state inline-flex items-center gap-1">×{{ formatCount(cub.count) }}<span v-if="cub.locked" class="i-carbon-locked inline-block" title="已锁定" role="img" aria-label="已锁定" /></div>
                 </div>
               </li>
             </ol>
@@ -254,7 +254,7 @@ function drop(key: PriorityKey, target: number) {
 .cub-priority__index,
 .cub-priority__state {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 </style>

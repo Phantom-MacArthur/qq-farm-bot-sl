@@ -317,7 +317,7 @@ function rewardTitle(reward: any) {
   margin: 0;
   overflow: hidden;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -335,7 +335,7 @@ function rewardTitle(reward: any) {
 
 .task-row__no-reward {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 /* 状态放最右，图标 + 文案，不只靠颜色区分 */
@@ -350,7 +350,7 @@ function rewardTitle(reward: any) {
   padding: 0 10px;
   grid-area: status;
   border-radius: 999px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   white-space: nowrap;
 }
@@ -374,7 +374,7 @@ function rewardTitle(reward: any) {
   border-radius: 999px;
   color: var(--ui-ink);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -414,7 +414,7 @@ function rewardTitle(reward: any) {
   border-radius: 999px;
   color: var(--ui-muted);
   background: var(--ui-surface-solid);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .task-rewards--plain .task-reward__fallback {

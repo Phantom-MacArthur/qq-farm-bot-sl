@@ -70,7 +70,7 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
             <li v-for="effect in effects" :key="effect.id" class="mutation-row">
               <span class="mutation-row__well" aria-hidden="true">
                 <img v-if="effect.image && !imageErrors[effect.id]" v-lazy-src="effect.image" alt="" loading="lazy" decoding="async" @error="mark(effect.id)">
-                <span v-else class="i-carbon-gem text-xl text-[var(--ui-muted)]" />
+                <span v-else class="i-carbon-gem ui-text-large-20 text-[var(--ui-muted)]" />
               </span>
               <div class="mutation-row__main">
                 <h3>{{ effect.name }}</h3>
@@ -95,7 +95,7 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
             <li v-for="row in collectionRows" :key="row.item.id" class="mutation-row mutation-row--collection">
               <span class="mutation-row__well" aria-hidden="true">
                 <img v-if="row.item.image && !imageErrors[row.item.id]" v-lazy-src="row.item.image" alt="" loading="lazy" decoding="async" @error="mark(row.item.id)">
-                <span v-else class="i-carbon-trophy text-xl text-[var(--ui-muted)]" />
+                <span v-else class="i-carbon-trophy ui-text-large-20 text-[var(--ui-muted)]" />
               </span>
               <div class="mutation-row__main">
                 <h3 class="mutation-row__title">
@@ -183,10 +183,11 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
 }
 
 .mutation-row__main p {
-  margin: 2px 0 0;
+  padding-block-start: 2px;
+  margin: 0;
   overflow: hidden;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -202,7 +203,7 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
   margin: 0;
   overflow: hidden;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -222,7 +223,7 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
   border-radius: 6px;
   color: var(--ui-subtle);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 20px;
 }
 
@@ -245,7 +246,7 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
   border-radius: 999px;
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 24px;
   text-overflow: ellipsis;

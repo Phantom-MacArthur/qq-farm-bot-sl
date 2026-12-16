@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import BaseInput from '@/components/ui/BaseInput.vue'
 import { useEventListener } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { computed, ref, watch } from 'vue'
 import CommerceItemImage from './CommerceItemImage.vue'
+import TradeQuantityInput from './TradeQuantityInput.vue'
 
 type SaleItem = { id: string | number, name: string, image?: string, count: number | string }
 
@@ -69,19 +69,7 @@ useEventListener('keydown', (event) => {
 
           <div class="purchase-row">
             <div><span class="purchase-row__label">出售数量</span></div>
-            <div v-if="adjustable" class="sale-quantity">
-              <NButton class="sale-quantity__limit" size="small" secondary :disabled="pending || !max || count === 1" @click="setCount(1)">
-                最小
-              </NButton>
-              <BaseInput
-                type="number" size="small" :model-value="count" :min="1" :max="max || 1" :precision="0"
-                :input-props="{ inputmode: 'numeric' }" aria-label="出售数量"
-                :disabled="pending || !max" @update:model-value="setCount"
-              />
-              <NButton class="sale-quantity__limit" size="small" secondary :disabled="pending || !max || count >= max" @click="setCount(max)">
-                最大
-              </NButton>
-            </div>
+            <TradeQuantityInput v-if="adjustable" :count="count" :max="max ?? 0" label="出售数量" :disabled="pending" @change="setCount" />
             <strong v-else class="purchase-row__label">{{ fixedCount.toLocaleString() }}</strong>
           </div>
 
@@ -144,21 +132,6 @@ useEventListener('keydown', (event) => {
   inset-inline: calc(-1 * var(--sale-spacing));
   inset-block-start: calc(var(--sale-spacing) / 2);
   border-top: 1px solid var(--ui-border);
-}
-.sale-quantity {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-/* 数量快捷按钮对齐 BaseInput 的紧凑数字框，不继承普通弹窗按钮的 30px 高度。 */
-.sale-quantity .sale-quantity__limit {
-  --number-field-height: var(--ui-compact-field-height);
-  --number-field-font-size: var(--ui-font-size-small-13);
-  --n-border-radius: var(--ui-compact-field-radius) !important;
-  --n-padding: 0 6px !important;
-  flex: none;
-  height: var(--number-field-height) !important;
-  font-weight: var(--fw-400);
 }
 .sale-proceeds {
   display: grid;

@@ -99,6 +99,6 @@ function recipient(targetGid?: string, targetName?: string) {
 }
 
 .activity-log-empty {
-  margin: 12px 12px;
+  padding: 12px;
 }
 </style>

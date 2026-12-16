@@ -5,10 +5,7 @@ export function mountYishuHuanfuActivityRoutes({ app, ctx, withAccount, mountGet
     mountGet('/api/activity-center/yishuhuanfu', 'getCurrentYishuHuanfuActivity');
     mountGet('/api/activity-center/yishuhuanfu/catalog', 'queryYishuHuanfuCatalog');
     // 收购记录列表（cmd 95，只读）：界面「只展示最近 30 条」。
-    mountGet('/api/activity-center/yishuhuanfu/records', 'queryYishuHuanfuRecords');
     mountGet('/api/activity-center/yishuhuanfu/farm', 'getYishuFarmStatus');
-    app.get('/api/activity-center/yishuhuanfu/history', withAccount(async (accountId, req) =>
-        ctx.provider.getYishuAutomationHistory(accountId, req.query?.day)));
     app.post('/api/activity-center/yishuhuanfu/sell/resolve', withAccount((accountId, req) =>
         ctx.provider.resolveYishuSale(accountId, req.body?.orderId)));
     mountGet('/api/activity-center/yishuhuanfu/friends', 'scanYishuHuanfuFriendShops');

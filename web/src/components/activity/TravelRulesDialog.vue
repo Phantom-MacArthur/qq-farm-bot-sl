@@ -55,14 +55,14 @@ const emit = defineEmits<{ close: [] }>()
   text-align: center;
 }
 .guide-step strong {
-  margin-top: 5px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding-block-start: 5px;
+  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
 }
 .guide-step small {
-  margin-top: 2px;
+  padding-block-start: 2px;
   color: #996327;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
 }
 .guide-arrow {
@@ -95,9 +95,9 @@ const emit = defineEmits<{ close: [] }>()
   object-fit: contain;
 }
 .guide-note {
-  margin: 9px 2px 17px;
+  padding: 9px 2px 17px;
   color: #a26325;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-align: center;
 }
 </style>

@@ -141,7 +141,8 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         travel_auto_claim_letter: true,
         travel_auto_claim_settle: true,
         travel_auto_claim_pass: true,
-        travel_auto_start_trip: true,
+        // 出行初始道具（见面礼）：幂等领取，默认开
+        travel_auto_claim_initial: true,
         travel_auto_coop: true,
         travel_auto_panda_collection: false,
         travel_auto_dog_choice: 'auto',
@@ -150,11 +151,14 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         travel_auto_toy_choice: 'none',
         travel_auto_food_count: 1,
         travel_auto_buy_food: true,
-        travel_auto_buy_allow_gold: true,
-        travel_auto_buy_allow_coupon: true,
-        travel_auto_buy_allow_diamond: false,
+        travel_auto_use_advanced_food: false,
         /** 高加点狗在看守时先收回，出发后让另一条狗接替看护 */
         travel_auto_guard_swap: true,
+        /** 收件箱里的好友赠卡（含重复卡折成的碎片）默认自动收下 */
+        travel_auto_claim_card: true,
+        travel_auto_claim_book_progress: true,
+        travel_auto_invite: true,
+        travel_auto_accept_invite: true,
     },
     plantingStrategy: 'max_exp',
     preferredSeedId: 0,
@@ -488,11 +492,11 @@ function normalizeAutomationValue(key: string, value: unknown, current: any): an
     if (key === 'travel_auto_food_choice' || key === 'travel_auto_toy_choice') {
         const choice = String(value ?? '');
         if (/^[1-9]\d*$/.test(choice)) return choice;
-        if (key === 'travel_auto_food_choice') return ['gold', 'collection'].includes(choice) ? choice : 'auto';
-        return choice === 'panda' ? 'panda' : 'none';
+        if (key === 'travel_auto_food_choice') return 'auto';
+        return choice === 'auto' || choice === 'panda' ? 'auto' : 'none';
     }
     if (key === 'travel_auto_food_count') {
-        return Math.max(1, Math.min(99, Math.floor(Number(value) || 1)));
+        return Math.max(1, Math.min(9, Math.floor(Number(value) || 1)));
     }
     if (key === 'close_friend_auto_gids' || key === 'travel_auto_dog_candidates') {
         return Array.isArray(value)

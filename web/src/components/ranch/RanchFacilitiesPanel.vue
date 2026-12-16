@@ -68,7 +68,7 @@ function submitGrass(count: number) {
 <template>
   <div class="page-card-surface panel-scroll-layout facility-panel margin-shell"><span class="margin-content">
     <div class="facility-bar panel-titlebar panel-titlebar--flush margin-shell"><span class="margin-content">
-        <span class="facility-bar__stock"><img :src="RANCH_IMAGE(7001)" alt="">牧草库存 <b>{{ formatCount(state?.grass ?? 0) }}</b></span>
+        <span class="facility-bar__stock"><img :src="RANCH_IMAGE(7001)" alt=""><b>{{ formatCount(state?.grass ?? 0) }}</b></span>
         <div class="page-toolbar__actions">
           <RefreshButton label="刷新设施" :loading="refreshing" :disabled="disabled" @click="refreshManually" />
         </div>
@@ -112,7 +112,7 @@ function submitGrass(count: number) {
               <template #trigger>
                 <span class="facility__trigger" tabindex="0">
                   <NButton size="small" :type="f.canActivate ? 'primary' : 'default'" :disabled="disabled || !f.canActivate" @click="request('activateShed', { facilityId: f.id })">
-                    <span class="i-carbon-upgrade mr-0.5" aria-hidden="true" />解锁
+                    <span class="inline-flex items-center gap-0.5"><span class="i-carbon-upgrade" aria-hidden="true" />解锁</span>
                   </NButton>
                 </span>
               </template>
@@ -125,7 +125,7 @@ function submitGrass(count: number) {
           </footer>
           <footer v-else-if="f.active" class="facility__foot">
             <NButton v-if="f.feed" size="small" secondary :disabled="disabled || f.feed.count >= f.capacity || grass < 1" @click="grassTarget = f">
-              <span class="i-carbon-add mr-0.5" aria-hidden="true" />补充牧草
+              <span class="inline-flex items-center gap-0.5"><span class="i-carbon-add" aria-hidden="true" />补充牧草</span>
             </NButton>
             <NButton v-if="f.upgradeState && !upgradeDone(f)" size="small" secondary :disabled="disabled || hourglass < 1" @click="accelerate(f)">
               沙漏加速
@@ -137,7 +137,7 @@ function submitGrass(count: number) {
               <template #trigger>
                 <span class="facility__trigger" tabindex="0">
                   <NButton size="small" :type="f.next.available ? 'primary' : 'default'" :secondary="!f.next.available" :disabled="disabled || !f.next.available" @click="request('upgrade', { facilityId: f.id })">
-                    <span class="i-carbon-upgrade mr-0.5" aria-hidden="true" />升级
+                    <span class="inline-flex items-center gap-0.5"><span class="i-carbon-upgrade" aria-hidden="true" />升级</span>
                   </NButton>
                 </span>
               </template>
@@ -265,9 +265,9 @@ function submitGrass(count: number) {
 
 .facility__level {
   display: block;
-  margin-top: 4px;
+  padding-block-start: 4px;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -277,7 +277,7 @@ function submitGrass(count: number) {
   border-radius: 999px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 20px;
 }
 
@@ -289,9 +289,9 @@ function submitGrass(count: number) {
 .facility__meter-labels {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 6px;
+  padding-block-end: 6px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .facility__meter-labels b {
@@ -316,9 +316,9 @@ function submitGrass(count: number) {
 }
 
 .facility__note {
-  margin: 6px 0 0;
+  padding-block-start: 6px;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .facility__next {
@@ -329,7 +329,8 @@ function submitGrass(count: number) {
 }
 
 .facility__next > :last-child {
-  margin-left: auto;
+  flex-grow: 1;
+  text-align: end;
 }
 
 .facility__hint {
@@ -347,20 +348,6 @@ function submitGrass(count: number) {
 .is-unmet,
 .facility__note.is-busy {
   color: var(--ui-warning);
-}
-
-.facility__cost {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  overflow-wrap: anywhere;
-}
-
-.facility__cost img {
-  width: 20px;
-  height: 20px;
-  flex: none;
-  object-fit: contain;
 }
 
 .facility__foot {

@@ -177,15 +177,17 @@ defineExpose({ open })
             <div class="escort-stage">
               <section class="escort-scene" aria-label="当前护送">
                 <PetEscortLandscape :running="opened && !!current" />
-                <div class="escort-time">
-                  <h3>{{ current ? '护送中…' : completed.length ? '护送完成' : '空闲中' }}</h3>
-                  <div v-if="current" class="escort-progress">
-                    <progress class="ui-progress-track" :value="progress" max="100" aria-label="护送进度" />
-                    <span>剩余时间 {{ countdown(current.endTime) }}</span>
+                <div class="escort-time-spacing">
+                  <div class="escort-time">
+                    <h3>{{ current ? '护送中…' : completed.length ? '护送完成' : '空闲中' }}</h3>
+                    <div v-if="current" class="escort-progress">
+                      <progress class="ui-progress-track" :value="progress" max="100" aria-label="护送进度" />
+                      <span>剩余时间 {{ countdown(current.endTime) }}</span>
+                    </div>
+                    <p v-else>
+                      {{ completed.length ? '宝藏已安全抵达，记得领取奖励' : '与成年比熊互动，获得待护送宝藏' }}
+                    </p>
                   </div>
-                  <p v-else>
-                    {{ completed.length ? '宝藏已安全抵达，记得领取奖励' : '与成年比熊互动，获得待护送宝藏' }}
-                  </p>
                 </div>
               </section>
               <div v-if="current" class="escort-value">
@@ -354,7 +356,7 @@ defineExpose({ open })
             <div>
               <strong>
                 {{ charm.name }}
-                <span v-if="pet.charms.equipped.some(c => c.id === charm.id)" class="escort-equipped">当前生效</span>
+                <span v-if="pet.charms.equipped.some(c => c.id === charm.id)" class="escort-equipped-spacing"><span class="escort-equipped">当前生效</span></span>
               </strong>
               <p>{{ charm.description }}</p>
               <small>{{ charm.useLimit < 0 ? '不限生效次数' : `最多生效 ${charm.useLimit} 次` }}</small>
@@ -371,14 +373,16 @@ defineExpose({ open })
           </p>
         </section>
 
-        <footer class="escort-footer">
-          <button type="button" class="escort-text" @click="view = view === 'rules' ? 'home' : 'rules'">
-            {{ view === 'rules' ? '返回护送' : '玩法说明' }}
-          </button>
-          <button type="button" class="escort-text" :disabled="!!pending" @click="diary.load(diary.accountId)">
-            {{ pending === 'load' ? '刷新中…' : '刷新护送状态' }}
-          </button>
-        </footer>
+        <div class="escort-footer-slot">
+          <footer class="escort-footer">
+            <button type="button" class="escort-text" @click="view = view === 'rules' ? 'home' : 'rules'">
+              {{ view === 'rules' ? '返回护送' : '玩法说明' }}
+            </button>
+            <button type="button" class="escort-text" :disabled="!!pending" @click="diary.load(diary.accountId)">
+              {{ pending === 'load' ? '刷新中…' : '刷新护送状态' }}
+            </button>
+          </footer>
+        </div>
       </div>
     </template>
   </dialog>
@@ -488,7 +492,7 @@ defineExpose({ open })
   border-radius: 10px;
   background: var(--ui-primary-soft, #e4f1e7);
   color: #2f6f4b;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -515,7 +519,7 @@ defineExpose({ open })
   border-radius: 999px;
   background: #fff;
   color: var(--pet-ink-2);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   cursor: pointer;
 }
@@ -563,12 +567,15 @@ defineExpose({ open })
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 12px;
   padding: 10px 12px;
   border: 1px solid rgba(233, 223, 203, 0.9);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(3px);
+}
+
+.escort-time-spacing {
+  padding: 12px;
 }
 
 .escort-time h3 {
@@ -579,7 +586,7 @@ defineExpose({ open })
 
 .escort-time p {
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-ink-2);
 }
 
@@ -590,7 +597,7 @@ defineExpose({ open })
 }
 
 .escort-progress span {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   color: var(--pet-muted);
   font-variant-numeric: tabular-nums;
@@ -631,7 +638,7 @@ defineExpose({ open })
   border: 1px solid var(--pet-line);
   border-radius: 12px;
   background: var(--pet-paper);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -670,9 +677,9 @@ defineExpose({ open })
 }
 
 .escort-rewards h3 span {
-  margin-left: 4px;
+  padding-inline-start: 4px;
   color: var(--pet-accent-deep);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .escort-charm-row {
@@ -707,16 +714,17 @@ defineExpose({ open })
 }
 
 .escort-charm-row p {
-  margin: 2px 0 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding-block-start: 2px;
+  margin: 0;
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
   color: var(--pet-ink-2);
 }
 
 .escort-charm-row small {
   display: block;
-  margin-top: 2px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding-block-start: 2px;
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -734,7 +742,7 @@ defineExpose({ open })
 .escort-refresh-hint,
 .escort-note {
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -744,8 +752,12 @@ defineExpose({ open })
   border: 1px dashed var(--pet-line-strong);
   border-radius: 12px;
   color: var(--pet-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-align: center;
+}
+
+.escort-equipped-spacing {
+  padding-inline-start: 6px;
 }
 
 .escort-equipped,
@@ -753,12 +765,11 @@ defineExpose({ open })
   display: inline-flex;
   align-items: center;
   height: 20px;
-  margin-left: 6px;
   padding: 0 8px;
   border-radius: 999px;
   background: var(--ui-primary-soft, #e4f1e7);
   color: var(--ui-primary, #438d63);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -802,7 +813,7 @@ defineExpose({ open })
   border: 1px solid var(--pet-line);
   border-radius: 999px;
   background: #fff;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   color: var(--pet-ink-2);
 }
@@ -830,7 +841,7 @@ defineExpose({ open })
   border-radius: 10px;
   background: #fff;
   color: var(--pet-ink);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   line-height: 1.2;
   cursor: pointer;
@@ -870,7 +881,7 @@ defineExpose({ open })
   border: 0;
   background: none;
   color: var(--ui-primary, #438d63);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   cursor: pointer;
 }
@@ -889,7 +900,7 @@ defineExpose({ open })
 
 .escort-list > p {
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-ink-2);
 }
 
@@ -904,7 +915,7 @@ defineExpose({ open })
 .escort-list-heading p {
   flex: 1 1 200px;
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-ink-2);
 }
 
@@ -923,7 +934,7 @@ defineExpose({ open })
   border: 1px solid var(--pet-line);
   border-radius: 12px;
   background: var(--pet-paper);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   color: var(--pet-muted);
 }
@@ -952,7 +963,7 @@ defineExpose({ open })
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -990,7 +1001,7 @@ defineExpose({ open })
 }
 
 .escort-treasure-card dt {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -1003,12 +1014,12 @@ defineExpose({ open })
 
 .escort-treasure-card > p {
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-ink-2);
 }
 
 .escort-treasure-card > small {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
 }
 
@@ -1025,12 +1036,12 @@ defineExpose({ open })
 
 .escort-log-card > p {
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-ink-2);
 }
 
 .escort-log-card time {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1042,12 +1053,12 @@ defineExpose({ open })
   padding: 8px 10px;
   border-radius: 10px;
   background: var(--pet-paper-2);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-ink-2);
 }
 
 .escort-log-card details {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--pet-ink-2);
 }
 
@@ -1058,7 +1069,8 @@ defineExpose({ open })
 }
 
 .escort-log-card details p {
-  margin: 6px 0;
+  padding-block: 6px;
+  margin: 0;
 }
 
 .escort-log-card details small {
@@ -1074,25 +1086,30 @@ defineExpose({ open })
 
 .escort-rules p {
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.8;
   color: var(--pet-ink-2);
 }
 
 .escort-rule-heading {
-  margin-top: 4px !important;
+  padding-block-start: 4px;
   color: var(--pet-ink) !important;
   font-size: var(--ui-font-size-small-13) !important;
   font-weight: var(--fw-400);
 }
 
 /* ---------- 页脚 ---------- */
+.escort-footer-slot {
+  display: grid;
+  flex: 1 0 auto;
+  align-content: end;
+}
+
 .escort-footer {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 10px;
-  margin-top: auto;
   padding-top: 12px;
   border-top: 1px dashed var(--pet-line-soft);
 }

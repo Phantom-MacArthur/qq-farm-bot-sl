@@ -16,7 +16,7 @@ const basis = computed(() => ({ planted: '按当前作物', ready: '待收获', 
 </script>
 
 <template>
-  <div class="mt-2 text-xs space-y-1" aria-label="升级预测">
+  <div class="gap-y-1 flex flex-col pt-2" aria-label="升级预测">
     <div class="flex flex-wrap items-center justify-between gap-1">
       <span class="text-gray-700 dark:text-gray-200">{{ timeText }}</span>
       <span class="text-gray-400">{{ basis }}</span>

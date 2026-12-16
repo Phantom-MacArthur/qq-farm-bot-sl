@@ -18,6 +18,13 @@ textarea * {
   user-select: text !important;
 }
 
+.commerce-limit {
+  color: var(--ui-muted);
+  font-size: var(--ui-font-size-tiny-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* Compact, neutral scrollbars for dense admin views. */
 ::-webkit-scrollbar {
   width: 8px;
@@ -63,15 +70,20 @@ textarea * {
   --ui-radius-control: 10px;
   --ui-compact-field-height: 26px;
   --ui-compact-field-radius: 6px;
+  --ui-stepper-button-size: 11px;
   /* 搜索、筛选、排序、刷新共用尺寸：高度固定，宽度由内容适配模板按文案撑开。 */
   --ui-font-size-tiny-12: 12px;
+  --ui-font-size-tiny-11: 11px;
+  --ui-font-size-tiny-10: 10px;
+  --ui-font-size-tiny-9: 9px;
   --ui-font-size-small-13: 13px;
   --ui-font-size-medium-14: 14px;
   --ui-font-size-large-15: 15px;
-  /* 内容区标题栏：font-height 用于 font-size，表示字号，不是行高。 */
-  --ui-content-titlebar-font-height-large-15: var(--ui-font-size-large-15);
-  --ui-content-titlebar-font-height-medium-14: var(--ui-font-size-medium-14);
-  --ui-content-item-font-height-tiny-12: var(--ui-font-size-tiny-12);
+  --ui-font-size-large-18: 18px;
+  --ui-font-size-large-20: 20px;
+  --ui-font-size-large-22: 22px;
+  --ui-font-size-large-30: 30px;
+  --ui-font-size-large-36: 36px;
   --ui-content-titlebar-control-height-34: 34px;
   --ui-content-item-control-height-30: 30px;
   /* 紧凑内容区的垂直间距。 */
@@ -526,7 +538,6 @@ body {
 .number-field-native {
   --number-field-width: 76px;
   --number-field-height: var(--ui-compact-field-height);
-  --number-field-font-size: 13px;
   --number-field-radius: var(--ui-compact-field-radius);
   --number-field-padding-start: 5px;
   --number-field-padding-end: 1.5px;
@@ -542,8 +553,7 @@ body {
 }
 
 .base-field__number--inset .n-input .n-input__suffix {
-  margin-inline-start: 1px;
-  padding: 0;
+  padding: 0 0 0 1px;
 }
 
 .base-field__number--inset .n-input__input-el,
@@ -576,7 +586,7 @@ body {
   outline: 0;
   background: transparent;
   color: var(--ui-ink);
-  font-size: var(--number-field-font-size);
+  font-size: var(--ui-font-size-small-13);
 }
 
 .base-field__stepper {
@@ -589,8 +599,8 @@ body {
 
 .base-field__stepper button {
   display: inline-flex;
-  width: 13px;
-  height: 11px;
+  width: var(--ui-stepper-button-size);
+  height: var(--ui-stepper-button-size);
   align-items: center;
   justify-content: center;
   padding: 0;
@@ -598,7 +608,7 @@ body {
   border-radius: 3px;
   background: none;
   color: var(--theme-text);
-  font-size: 16px;
+  font-size: var(--ui-font-size-large-15);
   line-height: 1;
   opacity: 0.75;
   cursor: pointer;
@@ -846,9 +856,12 @@ body {
 
 /* 农场、背包及账号工具栏共用的多选按钮：紧跟其后的刷新按钮同处右侧。 */
 .panel-multiselect-toggle {
-  margin-left: auto;
   flex: 0 0 auto;
   width: auto;
+}
+.layout-flex-spacer {
+  flex: 1 1 0;
+  min-inline-size: 0;
 }
 
 .n-button:is(.panel-multiselect-toggle, .panel-multiselect-action) {
@@ -880,11 +893,12 @@ body {
 /* 标题栏/工具栏右侧操作区：靠右对齐。 */
 .page-toolbar__actions {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  margin-left: auto;
 }
 
 /* —— 列表/容器内相邻元素间的横线分割模板 ——
@@ -901,10 +915,9 @@ body {
   border-top: 1px solid var(--ui-border);
 }
 
-/* 行元素不设内距，留白交给内部内容层的外边距，分割线保持全宽。 */
+/* 分割线由外层绘制，四周留白由内部内容层负责。 */
 .panel-list.list-divider > li,
 .panel-list.has-divider > * {
-  margin-inline: 0 !important;
   --inset-top: 12px; --inset-right: 12px; --inset-bottom: 12px; --inset-left: 12px;
 }
 
@@ -930,19 +943,18 @@ body {
   background: var(--ui-table-head);
 }
 
-/* 容器负责边框和背景，内部内容层通过外边距保留原有留白。 */
+/* 容器负责边框和背景，留白位于独立的内容层内。 */
 :where(.margin-shell) {
   display: flow-root;
 }
-.margin-shell,
-.margin-shell > .margin-content,
-.margin-shell > .margin-content > .panel-scroll-body {
+.margin-shell {
   padding: 0 !important;
 }
 .panel-scroll-layout.margin-shell > .margin-content:has(> .panel-titlebar--flush) {
-  margin: 0;
+  padding: 0;
 }
 .margin-content {
+  --content-inset: initial;
   display: inherit;
   flex: 1 1 auto;
   flex-direction: inherit;
@@ -963,8 +975,11 @@ body {
   align-self: stretch;
   min-width: 0;
   min-height: 0;
-  margin: var(--inset-top, 0px) var(--inset-right, 0px) var(--inset-bottom, 0px) var(--inset-left, 0px);
+  padding: var(--content-inset, var(--inset-top, 0px) var(--inset-right, 0px) var(--inset-bottom, 0px) var(--inset-left, 0px));
 }
+.layout-inset-0 { --content-inset: 0px; }
+.layout-inset-3 { --content-inset: 12px; }
+.layout-inset-8 { --content-inset: 32px; }
 :where(.margin-content > *) {
   --inset-top: 0px;
   --inset-right: 0px;
@@ -987,17 +1002,17 @@ body {
   display: flex;
   grid-area: 2 / 2;
   gap: var(--panel-titlebar-content-gap, 8px);
-  margin: 0;
+  padding: 0;
 }
 
 /* 将普通标题栏原来由外壳承担的留白移到正文。 */
 .margin-content:has(> .panel-titlebar:not(.panel-titlebar--flush)) {
-  margin-block-start: 0;
-  margin-inline: 0;
+  padding-block-start: 0;
+  padding-inline: 0;
 }
 
 :where(.margin-content:has(> .panel-titlebar:not(.panel-titlebar--flush))) > :not(.panel-titlebar, .panel-scroll-body--bleed, .panel-footer--bleed) {
-  margin-inline: var(--ui-main-card-inset);
+  padding-inline: var(--ui-main-card-inset);
 }
 
 /* —— 可复用：标题栏固定 + 内容区独立滚动 ——
@@ -1110,7 +1125,7 @@ body {
 .asset-daily-change {
   overflow: hidden;
   flex: none;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
 }
@@ -1143,12 +1158,8 @@ body {
    子内容无需越界即可容纳；卡片自身的 overflow: clip 负责圆角裁切，不会产生页面级滚动条。
    与 .panel-list 二选一：普通行式列表用 .panel-list（内容区等宽），
    需要整行铺满卡片的用 .panel-scroll-body--bleed。 */
-.panel-scroll-body--bleed {
-  margin-inline: calc(-1 * var(--ui-main-card-inset)) calc(-1 * var(--panel-pad, var(--ui-main-card-inset)));
-}
-
-.margin-content:has(> .panel-titlebar:not(.panel-titlebar--flush)) > .panel-scroll-body--bleed {
-  margin-inline: 0;
+.margin-content:has(> .panel-scroll-body--bleed) {
+  padding-inline: 0;
 }
 /* —— 可复用：撕页日历图标 ——
    结构固定为 .date-leaf > .date-leaf__month（顶部月份条）+ .date-leaf__day（大号日期数字）
@@ -1164,7 +1175,6 @@ body {
   align-items: center;
   box-sizing: border-box;
   width: 66px;
-  margin: 12px;
   overflow: hidden;
   border: 1px solid var(--ui-border-strong);
   border-radius: 8px;
@@ -1177,12 +1187,12 @@ body {
   color: #fff;
   background: var(--ui-primary-fill);
   font-family: 'PingFang SC', 'Microsoft YaHei', ui-sans-serif, system-ui, sans-serif;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   text-align: center;
 }
 .date-leaf__day {
-  margin-top: 2px;
+  padding-block-start: 2px;
   font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', SimSun, serif;
   font-size: var(--ui-font-size-large-15);
   line-height: 1.15;
@@ -1192,7 +1202,7 @@ body {
   padding-bottom: 6px;
   color: var(--ui-muted);
   font-family: 'PingFang SC', 'Microsoft YaHei', ui-sans-serif, system-ui, sans-serif;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
 }
 /* —— 可复用：悬浮滚动条 ——
@@ -1262,14 +1272,13 @@ body {
 }
 
 .toolbar-fit {
-  --toolbar-font-size: var(--ui-font-size-small-13);
   position: relative;
   display: inline-grid;
   grid-template-columns: max-content;
   width: max-content;
   height: var(--ui-content-item-control-height-30) !important;
   flex: none;
-  font-size: var(--toolbar-font-size);
+  font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-400);
   line-height: 1.5;
 }
@@ -1311,7 +1320,7 @@ body {
 
 .toolbar-fit .n-input,
 .toolbar-fit .n-base-selection {
-  --n-font-size: var(--toolbar-font-size) !important;
+  --n-font-size: var(--ui-font-size-small-13) !important;
 }
 
 .toolbar-fit--search .n-input {
@@ -1320,7 +1329,7 @@ body {
 }
 
 .toolbar-fit--search .n-input__prefix {
-  margin-right: var(--ui-toolbar-control-gap);
+  padding-inline-end: var(--ui-toolbar-control-gap);
 }
 
 /* 空态不为清除键预留宽度；输入后只缩短可见文字区，框宽保持不变。 */
@@ -1397,7 +1406,7 @@ body {
 
 /* 资源数量使用统一字号及等宽数字；万/亿换算由 formatCompactAmount 负责。 */
 .resource-amount {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1409,7 +1418,7 @@ body {
 
 /* 图标尺寸对齐 naive 按钮的 --n-icon-size：UnoCSS 图标按 1.2em 绘制，所以字号除以 1.2，
    否则图标会被 flex 压成非正方形（宽 18、高 21.6）。 */
-.panel-refresh__icon {
+.panel-refresh__icon:not(.ui-loading-ring) {
   flex: none;
   font-size: calc(var(--n-icon-size, 18px) / 1.2);
 }
@@ -1437,7 +1446,7 @@ body {
 }
 
 .panel-scroll-layout > .margin-content:has(> .panel-scroll-body .offline-state:not(.offline-state--inline)) {
-  margin-block-end: 0;
+  padding-block-end: 0;
 }
 
 .offline-state {
@@ -1456,7 +1465,6 @@ body {
   display: grid;
   width: 56px;
   height: 56px;
-  margin-bottom: 8px;
   place-items: center;
   border-radius: 18px;
   color: var(--ui-muted);
@@ -1471,6 +1479,9 @@ body {
   color: var(--ui-ink);
   font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-600);
+}
+.offline-state__badge + .offline-state__title {
+  padding-block-start: 8px;
 }
 
 .settings-page > :first-child h1 {
@@ -1699,7 +1710,7 @@ select:focus-visible {
    面板操作留在内容层，手机上随列表滚动，避免多层吸顶占用阅读空间。 */
 .page-tabs {
   min-width: 0;
-  margin: 8px 0 0 !important;
+  padding-block-start: 8px;
 }
 
 .page-tabs.n-tabs.n-tabs--line-type {
@@ -2138,10 +2149,10 @@ select:focus-visible {
 
 .farm-selectbar {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px 12px;
-  margin-left: auto;
 }
 
 .farm-selectbar__info {
@@ -2163,7 +2174,7 @@ select:focus-visible {
 }
 
 .farm-selectbar__coverage {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .farm-selectbar__links {
@@ -2174,7 +2185,7 @@ select:focus-visible {
 
 .farm-selectbar__links button {
   color: var(--ui-primary);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   transition:
     transform 120ms ease,
     color 120ms ease;
@@ -2217,7 +2228,7 @@ select:focus-visible {
   --ui-shop-card-min-width: 300px;
   --ui-main-card-inset: 12px;
   /* 卡片内容层距底边的默认外边距。 */
-  --ui-card-content-bottom-margin: 10px;
+  --ui-card-content-bottom-inset: 10px;
 }
 
 
@@ -2307,18 +2318,111 @@ button:disabled,
 }
 /* 内容区标题栏标题与控件的统一入口。 */
 .panel-titlebar {
-  font-size: var(--ui-content-titlebar-font-height-large-15);
+  font-size: var(--ui-font-size-large-15);
 }
 /* 标题栏控件 34px；条目和弹窗普通控件 30px。 */
 .panel-scroll-body,
 .panel-list {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 :is(.n-button, .n-input:not(.n-input--textarea), .n-base-selection) {
-  --n-font-size: var(--number-field-font-size, var(--ui-font-size-small-13)) !important;
+  --n-font-size: var(--ui-font-size-small-13) !important;
 }
 :is(.n-button:not(.bag-item__action-tiny), .n-input:not(.n-input--textarea), .n-base-selection) {
   --n-height: var(--number-field-height, var(--ui-content-item-control-height-30)) !important;
+}
+.ui-text-tiny-10 {
+  font-size: var(--ui-font-size-tiny-10);
+}
+
+.ui-text-tiny-11 {
+  font-size: var(--ui-font-size-tiny-11);
+}
+
+.ui-text-tiny-12 {
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+:where(.ui-text-tiny-12) {
+  line-height: 1rem;
+}
+
+.ui-text-small-13 {
+  font-size: var(--ui-font-size-small-13);
+}
+
+.ui-text-medium-14 {
+  font-size: var(--ui-font-size-medium-14);
+}
+
+:where(.ui-text-medium-14) {
+  line-height: 1.25rem;
+}
+
+.ui-text-large-15 {
+  font-size: var(--ui-font-size-large-15);
+}
+
+.ui-text-large-20 {
+  font-size: var(--ui-font-size-large-20);
+  line-height: 1.75rem;
+}
+
+.ui-text-large-30 {
+  font-size: var(--ui-font-size-large-30);
+  line-height: 2.25rem;
+}
+
+.ui-text-large-36 {
+  font-size: var(--ui-font-size-large-36);
+  line-height: 2.5rem;
+}
+
+.ui-loading-ring,
+.n-base-loading:has(.n-base-loading__container),
+.n-base-loading .n-base-loading__container {
+  display: inline-block;
+  flex-shrink: 0;
+  font-size: var(--ui-font-size-large-15);
+  width: var(--ui-font-size-large-18);
+  height: var(--ui-font-size-large-18);
+}
+
+.n-base-loading .n-base-loading__container {
+  animation: none;
+}
+
+.n-base-loading .n-base-loading__icon {
+  visibility: hidden;
+}
+
+.ui-info-button {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-size-large-15);
+  cursor: pointer;
+}
+.ui-info-button:is(:hover, :focus-visible) {
+  color: var(--ui-primary);
+}
+.n-button.goods-card__purchase {
+  --n-font-size: var(--ui-font-size-small-13) !important;
+  --n-height: var(--ui-content-item-control-height-30) !important;
+  flex: none;
+  min-width: 0;
+  width: 100%;
+}
+.goods-card__purchase .n-button__content {
+  gap: 6px;
+}
+.goods-card__purchase .item-image {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  background: transparent;
 }
 :is(.panel-titlebar, .book-toolbar, .log-filters, .toolbar-filters, .toolbar-control, .friends-toolbar)
   :is(.n-button, .n-input:not(.n-input--textarea), .n-base-selection),
@@ -2333,7 +2437,7 @@ button:disabled,
 /* 关闭按钮与 Naive UI 内置关闭按钮共用同一交互样式。 */
 :is(.ui-close-button, .n-base-close) {
   --ui-close-size: 18px;
-  --ui-close-icon-size: 12px;
+  --ui-close-icon-box-size: 12px;
   display: inline-grid;
   box-sizing: border-box;
   width: var(--ui-close-size) !important;
@@ -2345,14 +2449,14 @@ button:disabled,
   border-radius: 50% !important;
   background: transparent !important;
   color: var(--ui-subtle) !important;
-  font-size: var(--ui-close-icon-size) !important;
+  font-size: var(--ui-font-size-tiny-12) !important;
   line-height: 1;
   cursor: pointer;
 }
 
 :is(.ui-close-button, .n-base-close) > :is(span, div, svg) {
-  width: var(--ui-close-icon-size) !important;
-  height: var(--ui-close-icon-size) !important;
+  width: var(--ui-close-icon-box-size) !important;
+  height: var(--ui-close-icon-box-size) !important;
   color: inherit !important;
   font-size: inherit !important;
 }
@@ -2379,10 +2483,10 @@ button:disabled,
   --n-width: var(--ui-content-titlebar-control-height-34) !important;
 }
 .panel-titlebar :is(h1, h2) {
-  font-size: var(--ui-content-titlebar-font-height-large-15) !important;
+  font-size: var(--ui-font-size-large-15) !important;
 }
 .panel-titlebar :is(h3, h4, h5, h6) {
-  font-size: var(--ui-content-titlebar-font-height-medium-14) !important;
+  font-size: var(--ui-font-size-medium-14) !important;
 }
 
 /* 内容区标题栏：主标题 15px，按钮、搜索框、筛选框文字 14px。
@@ -2390,11 +2494,11 @@ button:disabled,
 :is(.panel-titlebar, .book-toolbar, .log-filters, .toolbar-filters, .toolbar-control, .friends-toolbar)
   :is(.n-button, .n-input:not(.n-input--textarea), .n-base-selection),
 .toolbar-control:is(.n-button, .n-input, .n-base-selection) {
-  --n-font-size: var(--ui-content-titlebar-font-height-medium-14) !important;
+  --n-font-size: var(--ui-font-size-medium-14) !important;
 }
 :is(.panel-titlebar, .book-toolbar, .log-filters, .toolbar-filters, .toolbar-control, .friends-toolbar)
   .toolbar-fit {
-  --toolbar-font-size: var(--ui-content-titlebar-font-height-medium-14);
+  font-size: var(--ui-font-size-medium-14);
 }
 
 /* 筛选控件与测量文案占据同一网格，控件保留正常布局和点击区域。 */
@@ -2450,19 +2554,15 @@ progress.ui-progress-track::-webkit-progress-bar {
   gap: 6px;
 }
 
-.friend-actions .friend-expand {
-  margin-inline-start: auto;
-}
-
 .mall-typography,
 .confirm-card:has(.quote--mall) {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   --ui-disabled-button-weight: 400;
 }
 
 .confirm-card:has(.quote--mall) :is(.n-card-header__main, .quote__count, .quote__plain, .quote__group h4, .quote b) {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -2481,7 +2581,7 @@ progress.ui-progress-track::-webkit-progress-bar {
   .purchase-head p b, .purchase-tag, .purchase-rewards b, .purchase-row__label,
   .purchase-total, .stepper input, .dialog-kicker, .dialog-summary dd
 ) {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -2494,7 +2594,7 @@ progress.ui-progress-track::-webkit-progress-bar {
 }
 
 .mall-typography.purchase-dialog > h2 {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -2504,7 +2604,7 @@ progress.ui-progress-track::-webkit-progress-bar {
 }
 
 .mall-typography .panel-titlebar .n-button:not(:where(.rare-heading *)) {
-  --n-font-size: var(--ui-content-item-font-height-tiny-12) !important;
+  --n-font-size: var(--ui-font-size-tiny-12) !important;
   font-weight: var(--fw-400);
 }
 
@@ -2584,7 +2684,7 @@ progress.ui-progress-track::-webkit-progress-bar {
 }
 
 .activity-entry__topline {
-  margin-bottom: 10px;
+  padding-block-end: 10px;
 }
 
 .activity-entry__icon {
@@ -2615,7 +2715,7 @@ progress.ui-progress-track::-webkit-progress-bar {
   border-radius: 999px;
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -2649,9 +2749,9 @@ progress.ui-progress-track::-webkit-progress-bar {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 4px;
+  padding-block-start: 4px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .activity-entry__period-text {
@@ -2673,7 +2773,7 @@ progress.ui-progress-track::-webkit-progress-bar {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 

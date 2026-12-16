@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { AutoCodeRefreshConfig } from '@/stores/setting'
 import { NTab } from 'naive-ui/es/tabs'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import PageTabs from '@/components/PageTabs.vue'
+import { usePathTab } from '@/router/usePathTab'
 import GameResourceSyncPanel from '@/components/settings/GameResourceSyncPanel.vue'
 import SystemUpdatePanel from '@/components/settings/SystemUpdatePanel.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -27,17 +28,20 @@ function showAlert(message: string, type: 'primary' | 'danger' = 'primary') {
 }
 
 type SystemTab = 'login' | 'environment' | 'resources' | 'update'
-const activeSystemTab = ref<SystemTab>('login')
-const resourceTabOpened = ref(false)
+const activeSystemTab = usePathTab<SystemTab>('login')
+const resourceTabOpened = ref(activeSystemTab.value === 'resources')
 const systemTabs = [
   { key: 'login', label: '登录设置', icon: 'i-carbon-login' },
   { key: 'environment', label: '运行环境', icon: 'i-carbon-settings-adjust' },
   { key: 'resources', label: '资源同步', icon: 'i-carbon-cloud-download' },
   { key: 'update', label: '版本更新', icon: 'i-carbon-upgrade' },
 ] as const
-function setActiveSystemTab(value: string) {
-  if (value === 'resources')
+watch(activeSystemTab, (tab) => {
+  if (tab === 'resources')
     resourceTabOpened.value = true
+})
+
+function setActiveSystemTab(value: string) {
   if (systemTabs.some(tab => tab.key === value))
     activeSystemTab.value = value as SystemTab
 }
@@ -349,9 +353,9 @@ onMounted(async () => {
         <!-- 系统设置 -->
         <div class="panel-fill">
           <div class="system-settings-content panel-fill">
-            <section v-if="activeSystemTab === 'environment'" class="page-card-surface rounded-lg panel-scroll-layout margin-shell"><span class="margin-content !m-0">
+            <section v-if="activeSystemTab === 'environment'" class="page-card-surface rounded-lg panel-scroll-layout margin-shell"><span class="margin-content layout-inset-0">
               <div class="panel-titlebar panel-titlebar--flush justify-between margin-shell"><span class="margin-content">
-                <div class="ml-auto flex shrink-0 items-center gap-2">
+                <div class="flex flex-1 justify-end items-center gap-2">
                   <BaseButton variant="secondary" class="!w-auto !min-w-0" :disabled="systemConfigLoading" :loading="systemConfigSaving" @click="handleResetSystemConfig">
                     重置
                   </BaseButton>
@@ -362,9 +366,9 @@ onMounted(async () => {
               </span></div>
 
               <div v-if="systemConfigLoading" class="panel-scroll-body panel-end-space pt-8 text-center text-gray-500">
-                <span class="i-svg-spinners-90-ring-with-bg inline-block text-2xl" />
+                <span class="ui-loading-ring" />
               </div>
-              <div v-else class="panel-scroll-body panel-end-space system-environment-fields space-y-3">
+              <div v-else class="panel-scroll-body panel-end-space system-environment-fields gap-y-3 flex flex-col">
                 <div class="system-environment-selects grid grid-cols-1 gap-3" :class="devicePresets.length ? 'md:grid-cols-3' : 'md:grid-cols-2'">
                   <BaseSelect
                     v-if="devicePresets.length"
@@ -429,7 +433,7 @@ onMounted(async () => {
                     type="text"
                     placeholder="wifi"
                   />
-                  <div class="col-span-full mr-3">
+                  <div class="col-span-full pr-3">
                     <BaseInput
                       v-model="localSystemConfig.deviceInfo.userAgent"
                       label="User-Agent"
@@ -444,9 +448,9 @@ onMounted(async () => {
             <GameResourceSyncPanel v-if="resourceTabOpened" v-show="activeSystemTab === 'resources'" />
 
             <div v-if="activeSystemTab === 'login'" class="system-settings-form min-w-0 panel-fill">
-              <section class="page-card-surface rounded-lg panel-scroll-layout margin-shell"><span class="margin-content !m-0">
+              <section class="page-card-surface rounded-lg panel-scroll-layout margin-shell"><span class="margin-content layout-inset-0">
                 <div class="panel-titlebar panel-titlebar--flush justify-between margin-shell"><span class="margin-content">
-                  <div class="ml-auto flex shrink-0 items-center gap-2">
+                  <div class="flex flex-1 justify-end items-center gap-2">
                     <BaseButton
                       variant="secondary"
                       class="!w-auto !min-w-0"
@@ -523,7 +527,6 @@ onMounted(async () => {
 
 <style scoped>
 .system-settings-content :deep(.panel-titlebar) {
-  margin-bottom: 0;
   --inset-top: var(--ui-settings-space);
   --inset-right: var(--ui-settings-space);
   --inset-bottom: var(--ui-settings-space);
@@ -531,7 +534,7 @@ onMounted(async () => {
 }
 
 .system-settings-content :deep(.panel-titlebar + :not(.settings-panel__body)) {
-  margin: var(--ui-settings-space) var(--ui-settings-space) 0;
+  padding: var(--ui-settings-space) var(--ui-settings-space) 0;
 }
 
 .system-settings-content :deep(.base-switch__label) {

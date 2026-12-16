@@ -1,6 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { mkdtempSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+process.env.WX_DEVICE_IDENTITY_FILE = path.join(mkdtempSync(path.join(tmpdir(), 'wx-identity-')), 'device-identity.json');
+const { YYB_CLIENT_UA, WEIXIN_REFERER } = require('../dist/services/wx-login/channels/appstore');
+const { seedDeviceCookies } = require('../dist/services/wx-login/channels/device-identity');
 
 const { WxLoginService } = require('../dist/services/wx-login/service');
 const { CookieJar } = require('../dist/services/wx-login/channels/http');
@@ -44,10 +50,12 @@ test('扫码确认走渠道层：应用宝 guid 会话回调取 cookie → 换 l
     };
 
     try {
+        const jar = new CookieJar();
+        seedDeviceCookies(jar, { guid, 'yybClient-id': 'test-device' });
         const session = {
             channel: 'appstore',
             state: guid,
-            jar: new CookieJar(),
+            jar,
             uuid: 'uuid',
             oauthCode: 'oauth-code',
         };
@@ -59,13 +67,13 @@ test('扫码确认走渠道层：应用宝 guid 会话回调取 cookie → 换 l
             '/pc_yyb_auth/pcyyb_get_wx_login_buffer_auth',
             '/pc_yyb/pcyyb_get_user_info',
         ]);
-        // OAuth 网关校验：桌面客户端 UA、微信 Referer、guid 头、state 与 Cookie guid 一致。
+        // OAuth 回调的设备身份由 Cookie 携带，state 与会话 guid 一致。
         const callbackHeaders = calls[0].init.headers;
-        assert.equal(callbackHeaders.get('User-Agent'), 'YYBAppClient/5.10.8200.6949');
-        assert.equal(callbackHeaders.get('Referer'), 'https://open.weixin.qq.com/');
-        assert.equal(callbackHeaders.get('Ual-Access-Guid'), guid);
+        assert.equal(callbackHeaders.get('User-Agent'), YYB_CLIENT_UA);
+        assert.equal(callbackHeaders.get('Referer'), WEIXIN_REFERER);
+        assert.equal(callbackHeaders.get('Ual-Access-Guid'), null);
         assert.match(callbackHeaders.get('Cookie'), new RegExp(`(^|;\\s*)guid=${guid}`));
-        assert.match(String(calls[0].url), new RegExp(`[?&]state=${guid}$`));
+        assert.equal(new URL(calls[0].url).searchParams.get('state'), guid);
         // guid 随凭据留痕，供账号审计与风控。
         assert.equal(session.providerData?.guid, guid);
         assert.equal(session.nickname, 'wechat-nickname');
@@ -100,7 +108,7 @@ test('授权回调 403 转成可操作的中文提示', async () => {
         };
         await assert.rejects(
             () => new WxLoginService().confirm(session),
-            /应用宝微信授权回调失败/,
+            /应用宝微信授权被拒绝（HTTP 403）/,
         );
     }
     finally {

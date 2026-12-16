@@ -75,8 +75,8 @@ async function save() {
       :closable="!loading"
       @close="$emit('close')"
     >
-      <div class="space-y-3">
-        <div v-if="errorMessage" class="rounded-lg bg-red-50 p-3 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400">
+      <div class="gap-y-3 flex flex-col">
+        <div v-if="errorMessage" class="rounded-lg bg-red-50 p-3 ui-text-medium-14 text-red-600 dark:bg-red-900/20 dark:text-red-400">
           {{ errorMessage }}
         </div>
         <BaseInput

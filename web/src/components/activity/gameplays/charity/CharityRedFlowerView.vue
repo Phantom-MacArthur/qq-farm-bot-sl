@@ -116,8 +116,10 @@ watch(() => props.activity?.loveBalance, () => confirmingDonate.value = false)
           </div>
           <strong>{{ globalPercent.toFixed(2) }}%</strong>
         </header>
-        <div class="global-track ui-progress-track" role="progressbar" :aria-valuenow="globalPercent" aria-valuemin="0" aria-valuemax="100">
-          <span :style="{ width: `${globalPercent}%` }" />
+        <div class="global-track-spacing">
+          <div class="global-track ui-progress-track" role="progressbar" :aria-valuenow="globalPercent" aria-valuemin="0" aria-valuemax="100">
+            <span :style="{ width: `${globalPercent}%` }" />
+          </div>
         </div>
         <div class="global-detail">
           <span>{{ formatCount(activity.globalProgress.donated) }} / {{ formatCount(activity.globalProgress.target) }} 爱心</span>
@@ -137,75 +139,77 @@ watch(() => props.activity?.loveBalance, () => confirmingDonate.value = false)
           </div>
         </header>
 
-        <div class="command-grid">
-          <article class="command-item seed-command">
-            <div class="command-icon i-carbon-sprout" />
-            <div class="command-copy">
-              <small>每日种子</small>
-              <strong>{{ seedStatus }}</strong>
-              <div class="inline-reward">
-                <img v-if="activity.seedReward.reward.image" :src="activity.seedReward.reward.image" alt="">
-                <span>{{ activity.seedReward.reward.name || activity.seedReward.reward.id }}</span>
-                <b>×{{ activity.seedReward.reward.count }}</b>
+        <div class="command-grid-spacing">
+          <div class="command-grid">
+            <article class="command-item seed-command">
+              <div class="command-icon i-carbon-sprout" />
+              <div class="command-copy">
+                <small>每日种子</small>
+                <strong>{{ seedStatus }}</strong>
+                <div class="inline-reward">
+                  <img v-if="activity.seedReward.reward.image" :src="activity.seedReward.reward.image" alt="">
+                  <span>{{ activity.seedReward.reward.name || activity.seedReward.reward.id }}</span>
+                  <b>×{{ activity.seedReward.reward.count }}</b>
+                </div>
               </div>
-            </div>
-            <button
-              type="button"
-              :disabled="pendingSeeds || !activity.actions.claimSeeds.enabled"
-              @click="emit('claimSeeds')"
-            >
-              <span :class="pendingSeeds ? 'i-carbon-circle-dash animate-spin' : 'i-carbon-download'" />
-              {{ pendingSeeds ? '领取中' : activity.seedReward.claimed ? '已领取' : '领取种子' }}
-            </button>
-          </article>
-
-          <article class="command-item donate-command">
-            <div class="command-icon i-carbon-favorite" />
-            <div class="command-copy">
-              <small>爱心捐赠</small>
-              <strong>本次将捐赠全部 {{ formatCount(activity.loveBalance) }} 份</strong>
-              <span>协议会一次性清空当前爱心余额</span>
-            </div>
-            <div v-if="confirmingDonate" class="confirm-actions">
-              <button type="button" :disabled="pendingDonate" @click="confirmDonation">
-                <span class="i-carbon-send-alt" />确认捐赠
+              <button
+                type="button"
+                :disabled="pendingSeeds || !activity.actions.claimSeeds.enabled"
+                @click="emit('claimSeeds')"
+              >
+                <span :class="pendingSeeds ? 'ui-loading-ring' : 'i-carbon-download'" />
+                {{ pendingSeeds ? '领取中' : activity.seedReward.claimed ? '已领取' : '领取种子' }}
               </button>
-              <button type="button" class="secondary" :disabled="pendingDonate" @click="confirmingDonate = false">
-                取消
-              </button>
-            </div>
-            <button
-              v-else
-              type="button"
-              :disabled="pendingDonate || !activity.actions.donateLove.enabled"
-              @click="requestDonation"
-            >
-              <span :class="pendingDonate ? 'i-carbon-circle-dash animate-spin' : 'i-carbon-send-alt'" />
-              {{ pendingDonate ? '捐赠中' : `捐赠全部 ${formatCount(activity.loveBalance)}` }}
-            </button>
-          </article>
+            </article>
 
-          <article class="command-item gift-command">
-            <div class="command-icon i-carbon-gift" />
-            <div class="command-copy">
-              <small>每日公益礼包</small>
-              <strong>{{ dailyGiftStatus }}</strong>
-              <div class="inline-reward">
-                <img v-if="activity.dailyGift.reward.image" :src="activity.dailyGift.reward.image" alt="">
-                <span>{{ activity.dailyGift.reward.name || activity.dailyGift.reward.id }}</span>
-                <b>×{{ activity.dailyGift.reward.count }}</b>
+            <article class="command-item donate-command">
+              <div class="command-icon i-carbon-favorite" />
+              <div class="command-copy">
+                <small>爱心捐赠</small>
+                <strong>本次将捐赠全部 {{ formatCount(activity.loveBalance) }} 份</strong>
+                <span>协议会一次性清空当前爱心余额</span>
               </div>
-              <span v-if="activity.dailyGift.publicFund">公益记录 {{ formatFundDate(activity.dailyGift.publicFund.date) }}</span>
-            </div>
-            <button
-              type="button"
-              :disabled="pendingDailyGift || !activity.actions.claimDailyGift.enabled"
-              @click="emit('claimDailyGift')"
-            >
-              <span :class="pendingDailyGift ? 'i-carbon-circle-dash animate-spin' : 'i-carbon-gift'" />
-              {{ pendingDailyGift ? '领取中' : activity.dailyGift.claimed ? '已领取' : '领取礼包' }}
-            </button>
-          </article>
+              <div v-if="confirmingDonate" class="confirm-actions">
+                <button type="button" :disabled="pendingDonate" @click="confirmDonation">
+                  <span class="i-carbon-send-alt" />确认捐赠
+                </button>
+                <button type="button" class="secondary" :disabled="pendingDonate" @click="confirmingDonate = false">
+                  取消
+                </button>
+              </div>
+              <button
+                v-else
+                type="button"
+                :disabled="pendingDonate || !activity.actions.donateLove.enabled"
+                @click="requestDonation"
+              >
+                <span :class="pendingDonate ? 'ui-loading-ring' : 'i-carbon-send-alt'" />
+                {{ pendingDonate ? '捐赠中' : `捐赠全部 ${formatCount(activity.loveBalance)}` }}
+              </button>
+            </article>
+
+            <article class="command-item gift-command">
+              <div class="command-icon i-carbon-gift" />
+              <div class="command-copy">
+                <small>每日公益礼包</small>
+                <strong>{{ dailyGiftStatus }}</strong>
+                <div class="inline-reward">
+                  <img v-if="activity.dailyGift.reward.image" :src="activity.dailyGift.reward.image" alt="">
+                  <span>{{ activity.dailyGift.reward.name || activity.dailyGift.reward.id }}</span>
+                  <b>×{{ activity.dailyGift.reward.count }}</b>
+                </div>
+                <span v-if="activity.dailyGift.publicFund">公益记录 {{ formatFundDate(activity.dailyGift.publicFund.date) }}</span>
+              </div>
+              <button
+                type="button"
+                :disabled="pendingDailyGift || !activity.actions.claimDailyGift.enabled"
+                @click="emit('claimDailyGift')"
+              >
+                <span :class="pendingDailyGift ? 'ui-loading-ring' : 'i-carbon-gift'" />
+                {{ pendingDailyGift ? '领取中' : activity.dailyGift.claimed ? '已领取' : '领取礼包' }}
+              </button>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -234,16 +238,17 @@ watch(() => props.activity?.loveBalance, () => confirmingDonate.value = false)
               <span>{{ reward.reward.name || reward.reward.id }}</span>
               <b>×{{ reward.reward.count }}</b>
             </div>
-            <button
-              v-if="reward.claimSupported && reward.claimable"
-              type="button"
-              class="milestone-status milestone-claim"
-              :disabled="pendingProgress"
-              @click="emit('claimProgress', reward.target)"
-            >
-              <span :class="pendingProgress ? 'i-carbon-circle-dash animate-spin' : 'i-carbon-download'" />
-              {{ pendingProgress ? '领取中' : '领取奖励' }}
-            </button>
+            <div class="milestone-claim-spacing" v-if="reward.claimSupported && reward.claimable">
+              <button
+                type="button"
+                class="milestone-status milestone-claim"
+                :disabled="pendingProgress"
+                @click="emit('claimProgress', reward.target)"
+              >
+                <span :class="pendingProgress ? 'ui-loading-ring' : 'i-carbon-download'" />
+                {{ pendingProgress ? '领取中' : '领取奖励' }}
+              </button>
+            </div>
             <small v-else class="milestone-status">
               {{ reward.claimed ? '奖励已领取' : reward.reached ? '奖励已达成' : '尚未达成' }}
             </small>
@@ -286,8 +291,11 @@ watch(() => props.activity?.loveBalance, () => confirmingDonate.value = false)
 
 <style scoped>
 .charity-page {
+  display: grid;
+  align-content: start;
+  gap: 14px;
   min-height: 100%;
-  padding: 22px 18px 56px;
+  padding: 22px 18px 70px;
   color: #253730;
   background: #f5f7f4;
 }
@@ -299,7 +307,7 @@ watch(() => props.activity?.loveBalance, () => confirmingDonate.value = false)
 .settlement-band,
 .rules-section {
   width: min(1120px, 100%);
-  margin: 0 auto 14px;
+  justify-self: center;
   border: 1px solid #dce3de;
   border-radius: 8px;
   background: #fff;
@@ -347,11 +355,12 @@ watch(() => props.activity?.loveBalance, () => confirmingDonate.value = false)
 
 small {
   color: #718078;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 h2 {
-  margin: 2px 0 0;
+  padding-block-start: 2px;
+  margin: 0;
   font-size: var(--ui-font-size-large-15);
   letter-spacing: 0;
 }
@@ -379,11 +388,11 @@ h2 {
 
 .overview-metrics span {
   color: #718078;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .overview-metrics strong {
-  margin-top: 4px;
+  padding-block-start: 4px;
   overflow-wrap: anywhere;
   font-size: var(--ui-font-size-large-15);
 }
@@ -412,9 +421,12 @@ h2 {
 .global-track {
   height: 10px;
   overflow: hidden;
-  margin: 14px 0 10px;
   border-radius: 5px;
   background: #e5ecef;
+}
+
+.global-track-spacing {
+  padding: 14px 0 10px;
 }
 
 .global-track span {
@@ -427,14 +439,14 @@ h2 {
 
 .global-detail > span {
   color: #53635b;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .inline-reward {
   min-width: 0;
   gap: 7px;
   color: #53635b;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .inline-reward img,
@@ -455,7 +467,7 @@ h2 {
 }
 
 .section-heading {
-  margin-bottom: 14px;
+  padding-block-end: 14px;
 }
 
 .command-item button {
@@ -482,16 +494,19 @@ button:disabled {
 .settlement-status {
   flex: none;
   color: #53635b;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 
 .command-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-top: 14px;
   border: 1px solid #e1e6e2;
   border-radius: 7px;
+}
+
+.command-grid-spacing {
+  padding: 14px 0 0;
 }
 
 .command-item {
@@ -507,7 +522,8 @@ button:disabled {
 
 .command-icon {
   flex: none;
-  margin-top: 3px;
+  align-self: flex-start;
+  translate: 0 3px;
   color: #247455;
   font-size: var(--ui-font-size-large-15);
 }
@@ -532,7 +548,7 @@ button:disabled {
 
 .command-copy > span {
   color: #718078;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .command-item > button,
@@ -633,8 +649,8 @@ button:disabled {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  margin: 6px 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding-block: 6px;
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .milestone small {
@@ -652,13 +668,16 @@ button:disabled {
 }
 
 .milestone-claim {
-  margin: 4px auto 0;
   padding: 4px 9px;
   border: 1px solid #48a879;
   border-radius: 5px;
   color: #177a51;
   background: #effaf4;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+.milestone-claim-spacing {
+  padding: 4px 0 0;
 }
 
 .milestone-claim:disabled {
@@ -711,9 +730,10 @@ button:disabled {
 }
 
 .rules-section p {
-  margin: 10px 0 0;
+  padding-block-start: 10px;
+  margin: 0;
   color: #53635b;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.7;
   white-space: pre-line;
 }

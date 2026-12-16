@@ -85,8 +85,10 @@ function selectGoods(item: ShopGoodsDto) {
             <img v-if="item.cost.image" :src="item.cost.image" alt="">
             <b>{{ item.cost.count || '--' }}</b>
           </div>
-          <span class="goods-action" :class="{ available: !disabledReason(item) }">
-            {{ disabledReason(item) || '兑换' }}
+          <span class="goods-action-spacing">
+            <span class="goods-action" :class="{ available: !disabledReason(item) }">
+              {{ disabledReason(item) || '兑换' }}
+            </span>
           </span>
         </button>
       </article>
@@ -106,7 +108,6 @@ function selectGoods(item: ShopGoodsDto) {
 .shop-categories {
   display: flex;
   gap: 3px;
-  margin: 7px -2px 11px;
   overflow-x: auto;
   border-bottom: 1px solid rgba(160, 219, 245, 0.42);
   scrollbar-width: none;
@@ -199,7 +200,7 @@ article.disabled {
   border-radius: 999px;
   color: #60400c;
   background: #fff1a4;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-style: normal;
 }
 .goods-card > h3 {
@@ -208,10 +209,11 @@ article.disabled {
   width: 100%;
   box-sizing: border-box;
   min-height: 32px;
-  margin: 6px 2px 2px;
+  padding: 0 2px 2px;
+  margin: 0;
   overflow: hidden;
   color: #fff;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.35;
   text-align: center;
 }
@@ -221,7 +223,7 @@ article.disabled {
   justify-content: center;
   gap: 3px;
   color: #fff4b5;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .goods-price img {
   width: 17px;
@@ -234,13 +236,15 @@ article.disabled {
 }
 .goods-action {
   display: block;
-  margin: 5px 2px 1px;
   padding: 3px;
   border: 1px solid rgba(194, 225, 244, 0.36);
   border-radius: 999px;
   color: #b7d1e2;
   background: rgba(10, 44, 90, 0.3);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
+}
+.goods-action-spacing {
+  padding: 5px 2px 1px;
 }
 .goods-action.available {
   border-color: #ffe997;
@@ -265,14 +269,16 @@ article.disabled {
 }
 /* Shared activity gameplay layout. */
 .shop-tab {
+  display: grid;
+  align-content: start;
+  gap: 12px;
   min-height: 100%;
-  padding: 24px;
+  padding: 36px 24px 24px;
   color: #203a32;
   background: transparent;
 }
 .shop-categories {
   gap: 7px;
-  margin: 12px 0 12px;
   padding-bottom: 8px;
   border-bottom-color: rgba(48, 79, 68, 0.1);
 }
@@ -314,8 +320,8 @@ article {
   background: rgba(232, 239, 236, 0.7);
 }
 .goods-card > h3 {
-  min-height: 38px;
-  margin-top: 8px;
+  min-height: 46px;
+  padding-block-start: 8px;
   color: #273d36;
   font-size: var(--ui-font-size-small-13);
 }

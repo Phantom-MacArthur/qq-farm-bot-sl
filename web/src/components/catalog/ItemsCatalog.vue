@@ -135,7 +135,7 @@ async function refreshItems() {
       <div class="catalog-tools">
         <BaseSelect v-model="typeFilter" :options="ITEM_TYPE_FILTER_OPTIONS" fit-width />
         <BaseSelect v-model="rarityFilter" :options="RARITY_FILTER_OPTIONS" fit-width />
-        <div class="ml-auto" />
+        <div class="layout-flex-spacer" aria-hidden="true" />
         <div class="catalog-tools__actions">
           <CatalogSortButton
             :options="SORT_OPTIONS"
@@ -158,13 +158,13 @@ async function refreshItems() {
       {{ searchKeyword || typeFilter ? '没有匹配的道具' : '暂无道具数据' }}
     </div>
     <div v-else class="catalog-table-scroll item-table-scroll panel-end-space">
-      <table class="catalog-table item-table w-full table-auto whitespace-nowrap text-center text-sm">
+      <table class="catalog-table item-table w-full table-auto whitespace-nowrap text-center ui-text-medium-14">
         <colgroup>
           <col class="item-table__name-column">
           <col class="item-table__type-column">
           <col>
         </colgroup>
-        <thead class="border-b bg-gray-50 text-xs text-gray-500 uppercase dark:border-gray-700 dark:bg-gray-700/50 dark:text-gray-400">
+        <thead class="border-b bg-gray-50 ui-text-tiny-12 text-gray-500 uppercase dark:border-gray-700 dark:bg-gray-700/50 dark:text-gray-400">
           <tr>
             <th class="sticky left-0 z-2 px-3 py-3 font-medium">
               道具
@@ -190,7 +190,7 @@ async function refreshItems() {
                     decoding="async"
                     @error="mark(item.id)"
                   >
-                  <div v-else class="i-carbon-box text-xl text-gray-400" />
+                  <div v-else class="i-carbon-box ui-text-large-20 text-gray-400" />
                 </div>
                 <span class="item-table__name" :style="{ color: RARITY_COLORS[item.rarity] || RARITY_COLORS[0] }" :title="`${item.name} · ${RARITY_LABELS[item.rarity] || RARITY_LABELS[0]}`">
                   {{ item.name }}
@@ -198,11 +198,11 @@ async function refreshItems() {
               </div>
             </td>
             <td class="px-1 py-2">
-              <span class="inline-block whitespace-nowrap rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-600 font-medium dark:bg-blue-900/30 dark:text-blue-400">
+              <span class="inline-block whitespace-nowrap rounded-full bg-blue-100 px-2 py-0.5 ui-text-tiny-12 text-blue-600 font-medium dark:bg-blue-900/30 dark:text-blue-400">
                 {{ ITEM_TYPE_LABELS[item.type] || `类型${item.type}` }}
               </span>
             </td>
-            <td class="px-3 py-2 text-left text-xs text-gray-400">
+            <td class="px-3 py-2 text-left ui-text-tiny-12 text-gray-400">
               <div class="item-table__description">{{ cleanDescription(item) || '-' }}</div>
             </td>
           </tr>

@@ -132,7 +132,7 @@ onBeforeUnmount(() => store.reset())
 <template>
   <div class="book-page collections-page">
     <div v-if="!isOffline && (presence === 'unknown' || (loading && !data))" class="book-loading" role="status" aria-label="正在读取藏品">
-      <span class="i-svg-spinners-90-ring-with-bg" />
+      <span class="ui-loading-ring" />
     </div>
     <template v-else-if="isOffline || data">
       <BookToolbar v-model:filter="status" v-model:query="search" :filters="statusFilters" label="藏品筛选" placeholder="输入名称搜索" :disabled="isOffline">
@@ -320,7 +320,7 @@ onBeforeUnmount(() => store.reset())
   color: var(--tile-accent);
   background: var(--ui-surface-strong);
   box-shadow: var(--ui-shadow-sm);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 16px;
   transform: translateX(-50%);
 }
@@ -331,7 +331,7 @@ onBeforeUnmount(() => store.reset())
   justify-content: center;
   gap: 1px;
   color: var(--ui-border-strong);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .tile-stars .is-lit {
@@ -388,7 +388,7 @@ onBeforeUnmount(() => store.reset())
   align-items: center;
   gap: 6px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .collection-detail__series b {
@@ -396,7 +396,7 @@ onBeforeUnmount(() => store.reset())
   border-radius: 5px;
   color: var(--tile-accent);
   background: color-mix(in srgb, var(--tile-accent) 13%, transparent);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 18px;
 }
@@ -427,11 +427,12 @@ onBeforeUnmount(() => store.reset())
 
 .collection-detail__stats dt {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .collection-detail__stats dd {
-  margin: 2px 0 0;
+  padding-block-start: 2px;
+  margin: 0;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-medium-14);
   font-weight: var(--fw-600);
@@ -464,7 +465,7 @@ onBeforeUnmount(() => store.reset())
   border-radius: 999px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .collection-detail__costs b {
@@ -488,7 +489,7 @@ onBeforeUnmount(() => store.reset())
   border-radius: 10px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
 }
 
@@ -508,7 +509,7 @@ onBeforeUnmount(() => store.reset())
   padding: 10px 12px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .milestone.is-reached {
@@ -532,7 +533,7 @@ onBeforeUnmount(() => store.reset())
 
 .milestone__score small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .milestone__rewards {

@@ -86,6 +86,10 @@ const filterOptions = computed(() => props.filters.map(entry => ({
   border-bottom: 1px solid var(--ui-border);
 }
 
+.book-toolbar__overview:has(> .book-overview--embedded) {
+  padding-inline: 0;
+}
+
 .book-toolbar__row {
   display: flex;
   min-width: 0;

@@ -190,7 +190,7 @@ onUnmounted(() => sequence++)
       <EmptyState
         v-if="!currentAccountId || !state"
         :title="!currentAccountId ? '请先选择账号' : busy ? '正在读取活动进度' : '暂未获取到活动数据'"
-        :icon="busy ? 'i-svg-spinners-90-ring-with-bg' : 'i-carbon-gift'"
+        :icon="busy ? 'ui-loading-ring' : 'i-carbon-gift'"
       >
         <NButton v-if="currentAccountId && !busy" secondary @click="request()">
           重新加载
@@ -314,7 +314,7 @@ onUnmounted(() => sequence++)
   display: flex;
   width: 100%;
   flex-shrink: 0;
-  margin: 0 auto;
+  align-self: center;
   align-items: center;
   gap: 12px;
   padding: 14px 4px 12px;
@@ -341,9 +341,10 @@ onUnmounted(() => sequence++)
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 3px 0 0;
+  padding-block-start: 3px;
+  margin: 0;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .share-head__badge {
@@ -351,7 +352,7 @@ onUnmounted(() => sequence++)
   border-radius: 999px;
   color: var(--ui-warning);
   background: var(--ui-warning-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 18px;
 }
 
@@ -364,7 +365,7 @@ onUnmounted(() => sequence++)
   display: flex;
   flex-direction: column;
   gap: 12px;
-  margin: 0 auto;
+  align-self: center;
   padding: 12px 0 32px;
   container: share-content / inline-size;
 }
@@ -412,7 +413,7 @@ onUnmounted(() => sequence++)
 
 .share-task__main span {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
@@ -435,7 +436,7 @@ onUnmounted(() => sequence++)
 
 .share-section__title small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -520,7 +521,7 @@ onUnmounted(() => sequence++)
 
 .tier-row__threshold small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .tier-row__rewards {
@@ -541,7 +542,7 @@ onUnmounted(() => sequence++)
   color: var(--ui-muted);
   background: var(--ui-surface-strong);
   font: inherit;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   cursor: pointer;
   transition: border-color 0.16s ease;
 }
@@ -591,7 +592,7 @@ onUnmounted(() => sequence++)
   justify-content: flex-end;
   gap: 3px;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
 }
 
@@ -607,7 +608,8 @@ onUnmounted(() => sequence++)
 }
 
 .reward-description p {
-  margin: 6px 0 0;
+  padding-block-start: 6px;
+  margin: 0;
   color: var(--ui-muted);
   white-space: pre-line;
 }
@@ -654,7 +656,7 @@ onUnmounted(() => sequence++)
 
 .share-records time {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import BaseInput from '@/components/ui/BaseInput.vue'
 import type { MallGoodsDto } from '@/stores/commerce'
 import { useEventListener } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
@@ -7,8 +6,9 @@ import { computed, ref, watch } from 'vue'
 import { formatCompactAmount } from '@/utils/format-number'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 import CommerceItemImage from './CommerceItemImage.vue'
+import TradeQuantityInput from './TradeQuantityInput.vue'
 
-type PurchaseItem = Pick<MallGoodsDto['price'], 'id' | 'name' | 'image'> & { count: number | string }
+type PurchaseItem = Pick<MallGoodsDto['price'], 'name' | 'image'> & { id: number | string, count: number | string }
 type PurchaseGoods = Pick<MallGoodsDto, 'name' | 'isFree' | 'purchasable' | 'originalPrice'> & {
   id: number | string
   discountText?: string
@@ -25,6 +25,7 @@ const props = defineProps<{
   pending?: boolean
   quantityCap?: number
   mallTypography?: boolean
+  allowUnconfirmedBalance?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -43,19 +44,27 @@ const count = ref(1)
 const maxCount = computed(() => purchaseMaxCount({
   cap: props.quantityCap,
   limitRemaining: props.goods?.limit?.remaining ?? null,
-  costs: props.goods?.isFree ? [] : [{ id: props.goods?.price?.id, count: props.goods?.price?.count, balance: props.goods?.price?.balance }],
+  costs: props.goods?.isFree || (props.allowUnconfirmedBalance && props.goods?.price.balance == null)
+    ? []
+    : [{ id: props.goods?.price?.id, count: props.goods?.price?.count, balance: props.goods?.price?.balance }],
 }))
 const totalCost = computed(() => {
+  if (props.goods?.isFree)
+    return 0
   const price = props.goods?.price.count ?? 0
   return typeof price === 'string' ? BigInt(price) * BigInt(count.value) : price * count.value
 })
-const balanceUnknown = computed(() => !props.goods?.isFree && props.goods?.price.balance == null)
-const insufficient = computed(() => {
+const balanceUnknown = computed(() => !props.allowUnconfirmedBalance && !props.goods?.isFree && props.goods?.price.balance == null)
+const remainingBalance = computed(() => {
   const balance = props.goods?.price.balance
-  if (props.goods?.isFree || balance == null)
-    return false
-  return typeof totalCost.value === 'bigint' ? totalCost.value > BigInt(balance) : totalCost.value > Number(balance)
+  if (balance == null)
+    return null
+  const cost = totalCost.value
+  return typeof balance === 'string' || typeof cost === 'bigint'
+    ? BigInt(balance) - BigInt(cost)
+    : balance - cost
 })
+const insufficient = computed(() => remainingBalance.value !== null && remainingBalance.value < 0)
 
 function fullAmount(amount: number | string | bigint) {
   return (typeof amount === 'string' ? BigInt(amount) : amount).toLocaleString()
@@ -83,26 +92,27 @@ function setCount(value: number) {
         </ul>
 
         <div class="purchase-row">
-          <div>
-            <span class="purchase-row__label">购买数量</span>
-          </div>
-          <BaseInput
-            type="number" :model-value="count" :min="1" :max="maxCount || 1" :precision="0"
-            :input-props="{ inputmode: 'numeric' }" aria-label="购买数量"
-            :disabled="pending || maxCount < 1" @update:model-value="setCount(Number($event))"
-          />
+          <span class="purchase-row__label">购买数量</span>
+          <TradeQuantityInput :count="count" :max="maxCount" label="购买数量" :disabled="pending" @change="setCount" />
         </div>
 
-        <div class="purchase-row purchase-row--total">
-          <div>
+        <div class="purchase-costs">
+          <div class="purchase-costs__total">
             <span class="purchase-row__label">总价</span>
-            <small v-if="!goods.isFree && goods.price.balance != null">余额 {{ fullAmount(goods.price.balance) }}</small>
+            <strong v-if="goods.isFree" class="purchase-total is-free">免费</strong>
+            <strong v-else class="purchase-total" :class="{ 'is-short': insufficient }">
+              <CommerceItemImage :src="goods.price.image" :alt="goods.price.name" size="sm" />
+              <span :title="`${goods.price.name} ${fullAmount(totalCost)}`">{{ showCurrencyName ? formatCompactAmount(Number(totalCost)) : fullAmount(totalCost) }}</span>
+            </strong>
           </div>
-          <strong v-if="goods.isFree" class="purchase-total is-free">免费</strong>
-          <strong v-else class="purchase-total" :class="{ 'is-short': insufficient }">
-            <CommerceItemImage :src="goods.price.image" :alt="goods.price.name" size="sm" />
-            <span :title="showCurrencyName ? `${goods.price.name} ${fullAmount(totalCost)}` : undefined">{{ showCurrencyName ? formatCompactAmount(Number(totalCost)) : fullAmount(totalCost) }}</span>
-          </strong>
+          <small class="purchase-balance">
+            <span>购买后余额</span>
+            <span v-if="remainingBalance !== null" class="purchase-balance__amount">
+              <CommerceItemImage :src="goods.price.image" :alt="goods.price.name" size="sm" />
+              <span>{{ fullAmount(insufficient ? 0 : remainingBalance) }}</span>
+            </span>
+            <span v-else>{{ goods.isFree ? '无需扣款' : '暂不可用' }}</span>
+          </small>
         </div>
 
         <p v-if="balanceUnknown" class="purchase-error" role="alert">

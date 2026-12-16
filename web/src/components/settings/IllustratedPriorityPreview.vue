@@ -105,7 +105,7 @@ watch([() => props.accountId, () => props.connected, () => props.kind, show], as
         @click="show = true"
       >
         <span class="col-start-2 truncate text-center">查看图鉴</span>
-        <span class="i-carbon-information col-start-3 justify-self-end text-base text-gray-400" aria-hidden="true" />
+        <span class="i-carbon-information col-start-3 justify-self-end ui-text-large-15 text-gray-400 leading-6" aria-hidden="true" />
       </BaseButton>
     </template>
     <span class="settings-note">{{ strategyHelp }}</span>
@@ -123,9 +123,9 @@ watch([() => props.accountId, () => props.connected, () => props.kind, show], as
       <p class="illustrated-target-summary settings-note">待点亮 {{ missing.length }} 种 · 进行中 {{ activeCount }} 种 · 已点亮 {{ targets.length - missing.length }} 种</p>
       <div class="illustrated-target-grid">
         <article v-for="item in visible" :key="item.id" class="illustrated-target-card border-gray-200 dark:border-gray-700" :class="{ 'illustrated-target-card--locked': !item.unlocked }" :title="`${item.name}${item.unlocked ? ' · 已点亮' : ''}`">
-          <div class="whitespace-nowrap text-[11px] text-gray-500">{{ item.housing }} {{ item.level == null ? '等级未知' : `(Lv.${item.level})` }}<span v-if="item.limited"> (限定)</span></div>
+          <div class="whitespace-nowrap ui-text-tiny-11 text-gray-500">{{ item.housing }} {{ item.level == null ? '等级未知' : `(Lv.${item.level})` }}<span v-if="item.limited"> (限定)</span></div>
           <CommerceItemImage :src="item.image" :alt="item.name" size="sm" class="illustrated-target-image" />
-          <div class="w-full truncate text-center text-[13px]" :title="item.name">{{ item.name }}</div>
+          <div class="w-full truncate text-center ui-text-small-13" :title="item.name">{{ item.name }}</div>
         </article>
       </div>
     </template>
@@ -162,11 +162,11 @@ watch([() => props.accountId, () => props.connected, () => props.kind, show], as
   inline-size: calc(100% - 2 * var(--ui-settings-space, 12px));
 }
 .illustrated-target-dialog > :first-child {
-  margin-block-start: var(--ui-settings-space, 12px);
+  padding-block-start: var(--ui-settings-space, 12px);
 }
 .illustrated-target-grid {
   display: grid;
-  margin-block-end: var(--ui-settings-space, 12px);
+  padding-block-end: var(--ui-settings-space, 12px);
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-auto-rows: 76px;
   min-height: 0;

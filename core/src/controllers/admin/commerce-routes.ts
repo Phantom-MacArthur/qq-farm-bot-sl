@@ -1,5 +1,6 @@
 import type { Application, Request, Response } from 'express';
 import type { AdminContext } from './context';
+import { allowActivityRequest } from './activity-center/activity-window';
 export {};
 
 const { getAccId, getOfflineErrorCode, handleApiError } = require('./middleware');
@@ -47,6 +48,9 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
             const accountId = getAccId(ctx, req);
             if (!accountId) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
             try {
+                if (!await allowActivityRequest(req, res, space => space === 'ranch'
+                    ? ctx.provider.getRanchActivityDirectorySnapshot(accountId)
+                    : ctx.provider.getActivityDirectorySnapshot(accountId))) return undefined;
                 const data = await handler(accountId, req);
                 return res.json({ ok: true, data });
             } catch (error: any) {
@@ -80,7 +84,6 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
 
     app.get('/api/ranch/automation-options', (_req: Request, res: Response) => res.json({ ok: true, data: require('../../config/ranch-automation').RANCH_ANIMAL_OPTIONS }));
     app.get('/api/ranch', withAccount((accountId: string, req: Request) => ctx.provider.getRanchState(accountId, String(req.query.view || 'animals'), req.query.shopId === undefined ? undefined : Number(req.query.shopId), req.query.hostGid === undefined ? undefined : String(req.query.hostGid))));
-    app.post('/api/ranch/illustrated/clear-new', withAccount((accountId: string) => ctx.provider.clearRanchIllustratedNew(accountId)));
     app.post('/api/ranch/:action/quote', withAccount((accountId: string, req: Request) => ctx.provider.prepareRanchAction(accountId, String(req.params.action), req.body)));
     app.post('/api/ranch/:action', withAccount((accountId: string, req: Request) => ctx.provider.operateRanch(accountId, String(req.params.action), req.body)));
 
@@ -107,7 +110,6 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
     app.get('/api/solar-calendar', withAccount((accountId: string) => ctx.provider.getSolarCalendar(accountId)));
     app.post('/api/solar-calendar/:action', withAccount((accountId: string, req: Request) => ctx.provider.operateSolarCalendar(accountId, req.params.action, req.body)));
     app.post('/api/illustrated/claim', withAccount((accountId: string, req: Request) => ctx.provider.claimIllustratedRewards(accountId, req.body?.type)));
-    app.post('/api/illustrated/clear-new', withAccount((accountId: string, req: Request) => ctx.provider.clearIllustratedNew(accountId, req.body?.fruitIds)));
 
     app.get('/api/activities/milk-tea', withAccount((accountId: string, req: Request) => ctx.provider.getMilkTeaActivity(accountId, req.query.page || 'shop', req.query)));
     app.get('/api/activities/muge', withAccount((accountId: string) => ctx.provider.getMugeActivity(accountId)));
@@ -129,6 +131,17 @@ function mountCommerceRoutes(app: Application, ctx: AdminContext): void {
     )));
 
     app.get('/api/props-shop', withAccount((accountId: string) => ctx.provider.getPropsShop(accountId)));
+    // 场景装扮 / 宠物商店（本地补丁，数据来自 worker 实包）
+    app.get('/api/decor-state', withAccount((accountId: string) => ctx.provider.getDecorState(accountId)));
+    // 宠物装扮（只含装扮/时装，不含犬只/食物；看护页与旅行页各用 pet-shop）
+    app.get('/api/pet-decor', withAccount((accountId: string) => ctx.provider.getPetDecor(accountId)));
+    // 装备/购买（本地补丁，写操作，worker 侧带写前复核）
+    app.post('/api/decor-equip', withAccount((accountId: string, req: Request) => (
+        ctx.provider.equipSkin(accountId, req.body?.skinId, req.body?.slotType)
+    )));
+    app.post('/api/shop-buy', withAccount((accountId: string, req: Request) => (
+        ctx.provider.buyShopGoods(accountId, req.body?.shopId, req.body?.goodsId, req.body?.price, req.body?.count)
+    )));
     app.post('/api/props-shop/purchase', withAccount((accountId: string, req: Request) => (
         ctx.provider.purchaseProps(accountId, req.body?.goodsId, req.body?.count, req.body?.expectedOffer)
     )));

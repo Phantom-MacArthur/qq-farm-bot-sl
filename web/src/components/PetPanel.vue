@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useRoute } from 'vue-router'
+import { usePathTab } from '@/router/usePathTab'
+import PetShopPanel from '@/components/commerce/PetShopPanel.vue'
 import PetTravelPanel from '@/components/pet/PetTravelPanel.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import type { MallCatalogDto, MallGoodsDto } from '@/stores/commerce'
@@ -49,12 +50,7 @@ const {
 } = storeToRefs(petStore)
 
 const selectedFoodCounts = reactive<Record<number, number>>({})
-const route = useRoute()
-const activePetTab = ref<'details' | 'travel' | 'protectLogs'>(route.query.tab === 'travel' ? 'travel' : 'details')
-watch(() => route.query.tab, (tab) => {
-  if (tab === 'travel')
-    activePetTab.value = 'travel'
-})
+const activePetTab = usePathTab<'details' | 'travel' | 'protect-logs' | 'shop'>('details')
 const showFeedingModal = ref(false)
 /** 只有用户点击刷新才让图标转圈；页面/标签切换引起的自动加载不碰按钮，避免刷新图标闪烁。 */
 const manualRefreshing = ref(false)
@@ -63,6 +59,7 @@ const petOfferError = ref('')
 const selectedOffer = ref<(typeof petOffers.value)[number] | null>(null)
 const buyingPetId = ref<number | null>(null)
 let offerRequestVersion = 0
+let offersRequestedFor = ''
 
 const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline')
@@ -216,11 +213,12 @@ function isPetLocked(pet: PetInfo) {
 }
 
 async function loadPetOffers(accountId: string) {
+  if (!accountId || !isConnected.value)
+    return
+  offersRequestedFor = accountId
   const version = ++offerRequestVersion
   petOffers.value = []
   petOfferError.value = ''
-  if (!accountId || !isConnected.value)
-    return
   const shops = [
     { url: '/api/pet-shop', params: undefined, slotType: 0, shop: 'pet' as const },
     { url: '/api/game-mall', params: { slotType: 1, subSlotType: 1 }, slotType: 1, shop: 'mall' as const },
@@ -340,7 +338,7 @@ async function refreshPetInfo() {
   manualRefreshing.value = true
   try {
     // 守护记录依赖宠物快照；还没快照时先读宠物，拿到快照后由 watch 补读记录
-    if (activePetTab.value === 'protectLogs' && snapshot.value) {
+    if (activePetTab.value === 'protect-logs' && snapshot.value) {
       await loadProtectLogs()
       return
     }
@@ -399,39 +397,41 @@ function setUseCount(food: DogFoodInfo, value: number | null) {
 
 onMounted(loadStatusIfNeeded)
 watch([activePetTab, snapshot], ([tab, petSnapshot]) => {
-  if (tab === 'protectLogs' && petSnapshot?.guardianRecordsSupported)
+  if (tab === 'protect-logs' && petSnapshot?.guardianRecordsSupported)
     void loadProtectLogs()
 })
 watch(currentAccountId, () => {
-  activePetTab.value = route.query.tab === 'travel' ? 'travel' : 'details'
   showFeedingModal.value = false
   selectedOffer.value = null
   petOffers.value = []
   ++offerRequestVersion
+  offersRequestedFor = ''
   petStore.clear()
   loadStatusIfNeeded()
 })
 
-watch([currentAccountId, presence], ([id, next]) => {
+watch([currentAccountId, presence, activePetTab], ([id, next, tab]) => {
   if (next === 'offline') {
     showFeedingModal.value = false
     selectedOffer.value = null
     petOffers.value = []
     ++offerRequestVersion
+    offersRequestedFor = ''
     petStore.clear()
   }
-  else if (next === 'online') {
-    void petStore.fetchPetInfo(id)
-    void loadPetOffers(id)
+  else if (next === 'online' && (tab === 'details' || tab === 'protect-logs')) {
+    if (!snapshot.value && !loading.value)
+      void petStore.fetchPetInfo(id)
+    if (tab === 'details' && offersRequestedFor !== id)
+      void loadPetOffers(id)
   }
 }, { immediate: true })
 </script>
 
 <template>
-  <div
-    class="pet-page pet-panel-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"
-    :class="{ 'pet-page--protect-logs': activePetTab === 'protectLogs' }"
-  ><span class="margin-content">
+  <div class="pet-page pet-panel-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"
+    :class="{ 'pet-panel-card--shop': activePetTab === 'shop' }"
+  ><div class="margin-content" :class="{ 'layout-inset-0': activePetTab === 'shop' || activePetTab === 'travel' }">
     <PageTabs v-model:value="activePetTab">
       <NTab name="details">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-dog-walker" />宠物管理</span>
@@ -439,11 +439,15 @@ watch([currentAccountId, presence], ([id, next]) => {
       <NTab name="travel">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-baggage-claim" aria-hidden="true" />宠物旅行</span>
       </NTab>
-      <NTab name="protectLogs">
+      <NTab name="shop">
+        <span class="inline-flex items-center gap-2"><span class="i-carbon-shopping-bag" />装扮商店</span>
+      </NTab>
+      <NTab name="protect-logs">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-security" />守护记录</span>
       </NTab>
     </PageTabs>
     <PetTravelPanel v-if="activePetTab === 'travel'" />
+    <PetShopPanel v-else-if="activePetTab === 'shop'" />
     <template v-else>
 
     <div class="pet-toolbar panel-titlebar shrink-0 margin-shell"><span class="margin-content">
@@ -470,17 +474,17 @@ watch([currentAccountId, presence], ([id, next]) => {
         <RefreshButton
           title="刷新宠物信息"
           :loading="manualRefreshing"
-          :disabled="!isConnected || (!!error && !snapshot) || (activePetTab === 'protectLogs' && !!protectLogsError && !protectLogsLoaded)"
+          :disabled="!isConnected || (!!error && !snapshot) || (activePetTab === 'protect-logs' && !!protectLogsError && !protectLogsLoaded)"
           @click="refreshPetInfo"
         />
       </div>
     </span></div>
 
-    <div class="panel-scroll-body panel-scroll-body--bleed panel-end-space">
+    <div class="pet-body panel-scroll-body panel-scroll-body--bleed panel-end-space">
       <template v-if="activePetTab === 'details'">
       <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后查看宠物与狗粮" icon="i-carbon-dog-walker" />
       <OfflineState v-else-if="isOffline" />
-      <EmptyState v-else-if="loading || statusLoading || presence === 'unknown'" title="正在读取宠物信息" icon="i-svg-spinners-90-ring-with-bg" />
+      <EmptyState v-else-if="loading || (statusLoading && !snapshot) || presence === 'unknown'" title="正在读取宠物信息" icon="ui-loading-ring" />
       <OfflineState v-else-if="error && !snapshot" :retry="refreshPetInfo" />
 
       <!-- 宠物名册只在拿到快照后展示；离线时拿不到宠物信息，不能显示“暂无宠物” -->
@@ -508,8 +512,10 @@ watch([currentAccountId, presence], ([id, next]) => {
               </div>
               <ul class="pet-skills pet-row__skills">
                 <li v-for="skill in pet.skills" :key="skill.name">
-                  <strong>{{ skill.name }}</strong>
-                  <span v-if="skill.remainingCount !== undefined && skill.dailyLimit" class="pet-usage">今日剩余 {{ skill.remainingCount }}/{{ skill.dailyLimit }}</span>
+                  <div class="pet-skill__heading">
+                    <strong>{{ skill.name }}</strong>
+                    <span v-if="skill.remainingCount !== undefined && skill.dailyLimit" class="pet-usage">今日剩余 {{ skill.remainingCount }}/{{ skill.dailyLimit }}</span>
+                  </div>
                   <p>{{ skill.description }}</p>
                 </li>
               </ul>
@@ -550,10 +556,10 @@ watch([currentAccountId, presence], ([id, next]) => {
     <section v-else class="protect-log-panel">
       <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后查看守护记录" icon="i-carbon-security" />
       <OfflineState v-else-if="isOffline" />
-      <EmptyState v-else-if="loading || statusLoading || presence === 'unknown'" title="正在读取宠物信息" icon="i-svg-spinners-90-ring-with-bg" />
+      <EmptyState v-else-if="loading || statusLoading || presence === 'unknown'" title="正在读取宠物信息" icon="ui-loading-ring" />
       <OfflineState v-else-if="error && !snapshot" :retry="refreshPetInfo" />
       <EmptyState v-else-if="!snapshot?.guardianRecordsSupported" title="暂不支持守护记录" icon="i-carbon-security" />
-      <EmptyState v-else-if="protectLogsLoading && !protectLogsLoaded" title="正在读取守护记录" icon="i-svg-spinners-90-ring-with-bg" />
+      <EmptyState v-else-if="protectLogsLoading && !protectLogsLoaded" title="正在读取守护记录" icon="ui-loading-ring" />
       <OfflineState v-else-if="protectLogsError && !protectLogsLoaded" :retry="loadProtectLogs" />
       <EmptyState v-else-if="!protectLogs.length" bare title="暂无守护记录" :description="`共 ${protectLogsTotal} 条记录`" icon="i-carbon-security" />
       <template v-else>
@@ -629,7 +635,7 @@ watch([currentAccountId, presence], ([id, next]) => {
       </section>
     </NModal>
     </template>
-  </span></div>
+  </div></div>
 </template>
 
 <style scoped>
@@ -644,10 +650,9 @@ watch([currentAccountId, presence], ([id, next]) => {
   flex-direction: column;
   --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: 0px; --inset-left: var(--ui-main-card-inset);
 }
-
-.protect-log-panel {
-  display: flex;
-  flex-direction: column;
+.pet-panel-card--shop,
+.pet-panel-card:has(.pet-travel__body--coop) {
+  flex: 1 1 0;
 }
 
 h3,
@@ -658,10 +663,10 @@ p {
 /* —— 工具栏 —— 格式走全局 .panel-titlebar，这里只把按钮组推到最右。 */
 .pet-toolbar__actions {
   display: flex;
-  flex: none;
+  flex: 1 1 auto;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  margin-left: auto;
 }
 
 .pet-toolbar :deep(.n-button) {
@@ -681,7 +686,7 @@ p {
   align-items: center;
   padding: 0 7px;
   border-radius: 999px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 18px;
   white-space: nowrap;
@@ -741,41 +746,29 @@ p {
 }
 
 .pet-skills p {
-  margin-top: 2px;
+  padding-block-start: 2px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
+}
+.pet-skill__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
 }
 
 .pet-usage {
   display: inline-flex;
-  margin-left: 6px;
   padding: 0 6px;
   border-radius: 999px;
   color: var(--ui-warning);
   background: var(--ui-warning-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 18px;
   font-variant-numeric: tabular-nums;
   vertical-align: 1px;
-}
-
-/* —— 看家状态卡 —— */
-.pet-home {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  overflow: hidden;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-  box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    var(--ui-shadow-sm);
-}
-
-.pet-home .pet-skills {
-  margin-top: 2px;
 }
 
 .pet-bowl {
@@ -795,27 +788,25 @@ p {
 .pet-bowl__header {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  margin: 10px 12px 6px;
-}
-
-.pet-bowl__close {
-  margin-inline-start: auto;
+  padding: 10px 12px 6px;
 }
 
 .pet-bowl__meter {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  margin: 0 12px 8px;
+  padding: 0 12px 8px;
 }
 
 .pet-bowl__label {
   display: flex;
+  flex: 1;
   align-items: baseline;
   gap: 8px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .pet-bowl__duration {
@@ -844,15 +835,14 @@ p {
 
 .pet-bowl__meter small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
 .pet-foods {
   display: flex;
   flex-direction: column;
-  margin: 0 0 4px;
-  padding: 0;
+  padding-block-end: 4px;
   border-top: 1px solid var(--ui-border);
   list-style: none;
 }
@@ -893,7 +883,7 @@ p {
 
 .pet-food__copy span {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -902,14 +892,13 @@ p {
 }
 
 .pet-bowl__empty {
-  margin: 0 12px 8px;
+  padding: 0 12px 8px;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
 }
 
 .pet-gift {
   display: flex;
-  grid-column: 1 / -1;
   align-items: center;
   gap: 12px;
   padding: 12px 24px;
@@ -939,21 +928,19 @@ p {
 
 .pet-gift p span {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 /* —— 全部宠物 —— */
 .pet-roster {
-  display: flex;
   min-width: 0;
-  flex-direction: column;
-  gap: 10px;
+  row-gap: 10px;
   container: pet-roster / inline-size;
 }
 
 .pet-offer-error {
   color: var(--error-color, #c24135);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .pet-roster__title {
@@ -969,7 +956,7 @@ p {
 
 .pet-roster__title small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -978,12 +965,22 @@ p {
   background: var(--ui-surface);
 }
 
-.pet-home,
-.pet-gift,
-.pet-roster > :not(.panel-list),
-.protect-log-panel > :not(.panel-list),
-.panel-scroll-body > :is(.empty-state, .offline-state) {
-  margin-inline: var(--ui-main-card-inset) var(--panel-pad);
+.pet-body,
+.pet-roster,
+.protect-log-panel {
+  display: grid;
+  grid-template-columns: var(--ui-main-card-inset) minmax(0, 1fr) var(--panel-pad);
+  align-content: start;
+}
+.pet-body > *,
+.pet-roster > *,
+.protect-log-panel > * {
+  grid-column: 2;
+}
+.pet-body > :is(.pet-roster, .protect-log-panel),
+.pet-roster > .panel-list,
+.protect-log-panel > .panel-list {
+  grid-column: 1 / -1;
 }
 
 /* 窄屏：身份块（头像 + 名称 + 稀有度/状态）与按钮一行，技能与获得条件在下方通栏 */
@@ -1016,8 +1013,6 @@ p {
   height: 52px;
   place-items: center;
   grid-area: avatar;
-  border-radius: 16px;
-  background: var(--ui-surface-soft);
 }
 
 .pet-row__avatar img {
@@ -1086,7 +1081,7 @@ p {
   align-items: center;
   gap: 6px;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .pet-row__status.is-owned {
@@ -1112,12 +1107,12 @@ p {
 
 .pet-row__obtain small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .pet-row__obtain p {
   color: var(--ui-ink);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
 }
 
@@ -1166,7 +1161,7 @@ p {
 /* —— 守护记录 —— */
 .protect-log-summary {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 /* 标题栏里的版本：同样式，左对齐即可。 */
@@ -1215,20 +1210,13 @@ p {
 .protect-log-copy span,
 .protect-log-row time {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
 .protect-log-row time {
   flex: none;
   color: var(--ui-subtle);
-}
-
-/* —— 窄屏 —— */
-@container pet-page (max-width: 860px) {
-  .pet-home {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

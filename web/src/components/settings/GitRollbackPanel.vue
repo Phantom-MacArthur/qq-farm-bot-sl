@@ -94,12 +94,12 @@ watch(() => props.revision, () => void loadHistory('read'), { immediate: true })
     class="git-history-card page-card-surface margin-shell"
     aria-labelledby="git-history-title"
   >
-    <header class="m-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
-      <h2 id="git-history-title" class="text-sm font-semibold">
+    <header class="flex shrink-0 flex-wrap items-center justify-between gap-2 p-3">
+      <h2 id="git-history-title" class="ui-text-medium-14 font-semibold">
         Git 提交历史
       </h2>
     </header>
-    <hr class="m-0 mb-3 shrink-0 border-0 border-t border-[var(--ui-border)]">
+    <hr class="divider-top shrink-0">
 
     <div
       id="git-history-body"
@@ -107,24 +107,24 @@ watch(() => props.revision, () => void loadHistory('read'), { immediate: true })
       role="region"
       aria-labelledby="git-history-title"
     >
-      <p v-if="action === 'read'" role="status" class="text-sm text-[var(--ui-muted)]">
+      <p v-if="action === 'read'" role="status" class="ui-text-medium-14 text-[var(--ui-muted)]">
         正在读取提交历史…
       </p>
       <template v-if="history">
-        <p v-if="history.shallow" class="text-sm text-[var(--ui-muted)]">
+        <p v-if="history.shallow" class="ui-text-medium-14 text-[var(--ui-muted)]">
           当前仓库只保存了部分 Git 历史。
         </p>
-        <p v-if="!history.commits.length" class="text-sm text-[var(--ui-muted)]">
+        <p v-if="!history.commits.length" class="ui-text-medium-14 text-[var(--ui-muted)]">
           当前分支没有你的提交。
         </p>
         <ul v-else class="panel-list list-divider">
-          <li v-for="item in history.commits" :key="item.commit" class="margin-shell">
+          <li v-for="item in history.commits" :key="item.commit">
             <div class="git-history-row grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
               <div class="min-w-0">
-                <p class="break-words text-sm font-medium">
+                <p class="break-words ui-text-medium-14 font-medium">
                   {{ item.subject || '无提交说明' }}
                 </p>
-                <div class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--ui-muted)]">
+                <div class="flex flex-wrap items-center gap-x-2 pt-0.5 ui-text-tiny-12 text-[var(--ui-muted)]">
                   <code :title="item.commit" class="font-mono">{{ item.shortCommit }}</code>
                   <span v-if="item.committedAt">{{ dateFormat.format(item.committedAt) }}</span>
                   <span v-if="activeCommit === item.commit">当前后端</span>
@@ -154,10 +154,10 @@ watch(() => props.revision, () => void loadHistory('read'), { immediate: true })
           加载更多
         </BaseButton>
       </template>
-      <p v-if="error" role="alert" class="break-words text-sm text-red-700 dark:text-red-300">
+      <p v-if="error" role="alert" class="break-words ui-text-medium-14 text-red-700 dark:text-red-300">
         {{ error }}
       </p>
-      <p v-if="rollbackError" role="alert" class="break-words text-sm text-red-700 dark:text-red-300">
+      <p v-if="rollbackError" role="alert" class="break-words ui-text-medium-14 text-red-700 dark:text-red-300">
         {{ rollbackError }}
       </p>
     </div>
@@ -170,22 +170,28 @@ watch(() => props.revision, () => void loadHistory('read'), { immediate: true })
   flex: 1 1 auto;
 }
 
-.git-history-body > p,
-.git-history-more {
-  margin: 12px 12px;
+.git-history-body {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  row-gap: 12px;
+  padding-block-start: 12px;
 }
-
-.git-history-body > p:first-child,
-.git-history-body > ul:first-child > li:first-child > .git-history-row {
-  margin-top: 0;
+.git-history-body > :not(.panel-list) {
+  grid-column: 2;
+  justify-self: start;
+}
+.git-history-body > .panel-list {
+  grid-column: 1 / -1;
 }
 
 .git-history-row {
-  margin: 10px 12px;
+  padding: 10px 12px;
 }
 
-.git-history-body > :last-child,
+.git-history-body > ul:first-child > li:first-child > .git-history-row {
+  padding-block-start: 0;
+}
 .git-history-body > ul:last-child > li:last-child > .git-history-row {
-  margin-block-end: 0;
+  padding-block-end: 0;
 }
 </style>

@@ -471,22 +471,24 @@ const ariaLabel = computed(() => {
       </span>
     </header>
 
-    <div class="plot__crop">
-      <span v-if="isLocked" class="plot__placeholder i-carbon-locked" />
-      <span v-else-if="isEmpty" class="plot__placeholder i-carbon-sprout" />
-      <button
-        v-else-if="!selectable"
-        type="button"
-        class="plot__crop-button"
-        :aria-label="`查看${land.plantName}作物详情`"
-        :aria-expanded="cropDetailsOpen"
-        @click.stop="toggleCropDetails"
-      >
-        <img v-if="cropImage" :key="cropImage" :src="cropImage" alt="" loading="lazy" referrerpolicy="no-referrer" @error="markCropImageFailed">
+    <div class="plot__crop-spacing">
+      <div class="plot__crop">
+        <span v-if="isLocked" class="plot__placeholder i-carbon-locked" />
+        <span v-else-if="isEmpty" class="plot__placeholder i-carbon-sprout" />
+        <button
+          v-else-if="!selectable"
+          type="button"
+          class="plot__crop-button"
+          :aria-label="`查看${land.plantName}作物详情`"
+          :aria-expanded="cropDetailsOpen"
+          @click.stop="toggleCropDetails"
+        >
+          <img v-if="cropImage" :key="cropImage" :src="cropImage" alt="" loading="lazy" referrerpolicy="no-referrer" @error="markCropImageFailed">
+          <span v-else class="plot__placeholder i-carbon-sprout" />
+        </button>
+        <img v-else-if="cropImage" :key="cropImage" :src="cropImage" alt="" loading="lazy" referrerpolicy="no-referrer" @error="markCropImageFailed">
         <span v-else class="plot__placeholder i-carbon-sprout" />
-      </button>
-      <img v-else-if="cropImage" :key="cropImage" :src="cropImage" alt="" loading="lazy" referrerpolicy="no-referrer" @error="markCropImageFailed">
-      <span v-else class="plot__placeholder i-carbon-sprout" />
+      </div>
     </div>
 
     <div class="plot__name" :title="cropStage ? `${land.plantName} (${cropStage})` : land.plantName">
@@ -494,11 +496,13 @@ const ariaLabel = computed(() => {
       <span v-if="cropStage" class="plot__name-stage">({{ cropStage }})</span>
     </div>
 
-    <div class="plot__time">
-      <span v-if="stateTag" class="plot__state" :class="`is-${stateTag.kind}`"><span :class="stateTag.icon" aria-hidden="true" />{{ stateTag.text }}</span>
-      <span v-else-if="Number(land.matureInSec) > 0" class="plot__countdown">成熟 {{ formatTime(land.matureInSec) }}</span>
-      <span v-else class="plot__state is-muted">{{ land.phaseName || '生长中' }}</span>
-      <span v-if="hasCrop && !isFollower" class="plot__growth-percent">{{ Math.round(growPercent) }}%</span>
+    <div class="plot__time-spacing">
+      <div class="plot__time">
+        <span v-if="stateTag" class="plot__state" :class="`is-${stateTag.kind}`"><span :class="stateTag.icon" aria-hidden="true" />{{ stateTag.text }}</span>
+        <span v-else-if="Number(land.matureInSec) > 0" class="plot__countdown">成熟 {{ formatTime(land.matureInSec) }}</span>
+        <span v-else class="plot__state is-muted">{{ land.phaseName || '生长中' }}</span>
+        <span v-if="hasCrop && !isFollower" class="plot__growth-percent">{{ Math.round(growPercent) }}%</span>
+      </div>
     </div>
 
     <div class="plot__bars" aria-hidden="true">
@@ -531,8 +535,10 @@ const ariaLabel = computed(() => {
             <strong>成熟倒计时</strong>
             <b>{{ maturityProgress.percent }}%</b>
           </div>
-          <div class="crop-detail-popover__progress-track ui-progress-track">
-            <span :style="{ width: `${maturityProgress.percent}%` }" />
+          <div class="crop-detail-popover__progress-track-spacing">
+            <div class="crop-detail-popover__progress-track ui-progress-track">
+              <span :style="{ width: `${maturityProgress.percent}%` }" />
+            </div>
           </div>
           <div class="crop-detail-popover__progress-time">
             <span>已生长 {{ formatTime(maturityProgress.elapsed) }}</span>
@@ -544,8 +550,10 @@ const ariaLabel = computed(() => {
             <strong>阶段倒计时</strong>
             <b>{{ phaseProgress.percent }}%</b>
           </div>
-          <div class="crop-detail-popover__progress-track ui-progress-track">
-            <span :style="{ width: `${phaseProgress.percent}%` }" />
+          <div class="crop-detail-popover__progress-track-spacing">
+            <div class="crop-detail-popover__progress-track ui-progress-track">
+              <span :style="{ width: `${phaseProgress.percent}%` }" />
+            </div>
           </div>
           <div class="crop-detail-popover__progress-time">
             <span>当前阶段 {{ cropStage || '—' }}</span>
@@ -669,7 +677,7 @@ const ariaLabel = computed(() => {
   grid-column: 1;
   grid-row: 1;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 .plot__soil {
@@ -736,7 +744,7 @@ const ariaLabel = computed(() => {
   color: var(--ui-ink);
   background: var(--ui-surface-strong);
   box-shadow: 0 8px 22px rgb(15 23 42 / 20%);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   line-height: 1.5;
   text-align: left;
@@ -771,7 +779,7 @@ const ariaLabel = computed(() => {
   justify-self: end;
   gap: 2px;
   color: var(--soil-ink);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 /* 多选勾选框全站统一：16px 圆形（对齐「作物图鉴」图标右上角的 .book-tile__check）。 */
@@ -787,7 +795,7 @@ const ariaLabel = computed(() => {
   border-radius: 50%;
   color: #fff;
   background: color-mix(in srgb, var(--ui-surface-strong) 65%, transparent);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .plot--selected .plot__check {
   border-color: var(--ui-primary-fill);
@@ -808,22 +816,36 @@ const ariaLabel = computed(() => {
   display: none;
 }
 
+.plot__crop-spacing {
+  display: grid;
+  grid-template-rows: 2px 44px;
+  justify-items: center;
+}
+
+.plot__crop-spacing > .plot__crop {
+  grid-row: 2;
+}
+
 .plot__crop {
   width: 44px;
   height: 44px;
   display: grid;
-  margin-top: 2px;
   place-items: center;
 }
 .plot__crop img {
-  max-width: 100%;
-  max-height: 100%;
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.12));
 }
 .plot__crop-button {
-  width: 100%;
-  height: 100%;
+  width: 44px;
+  height: 44px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
   display: grid;
   place-items: center;
   border-radius: 8px;
@@ -846,9 +868,9 @@ const ariaLabel = computed(() => {
   align-items: baseline;
   justify-content: center;
   gap: 2px;
-  margin-top: 4px;
+  padding-block-start: 4px;
   overflow: hidden;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   line-height: 16px;
   text-align: center;
@@ -863,7 +885,7 @@ const ariaLabel = computed(() => {
 .plot__name-stage {
   flex: none;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 
@@ -883,7 +905,7 @@ const ariaLabel = computed(() => {
   color: var(--ui-ink);
   background: var(--ui-surface-strong);
   box-shadow: var(--ui-shadow-md);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .crop-detail-popover__content {
   display: flex;
@@ -941,7 +963,7 @@ const ariaLabel = computed(() => {
 }
 .crop-detail-popover__season {
   flex: none;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 .crop-detail-popover__progress {
@@ -978,9 +1000,11 @@ const ariaLabel = computed(() => {
 .crop-detail-popover__progress-track {
   --ui-progress-track-bg: color-mix(in srgb, var(--ui-ink) 24%, var(--ui-surface-soft));
   height: 6px;
-  margin-top: var(--ui-content-vertical-gap);
   overflow: hidden;
   border-radius: 999px;
+}
+.crop-detail-popover__progress-track-spacing {
+  padding: var(--ui-content-vertical-gap) 0 0;
 }
 .crop-detail-popover__progress-track span {
   display: block;
@@ -990,9 +1014,9 @@ const ariaLabel = computed(() => {
   transition: width 0.3s ease;
 }
 .crop-detail-popover__progress-time {
-  margin-top: var(--ui-content-vertical-gap);
+  padding-block-start: var(--ui-content-vertical-gap);
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-family: inherit;
   font-variant-numeric: tabular-nums;
 }
@@ -1020,7 +1044,7 @@ const ariaLabel = computed(() => {
   flex: none;
   color: var(--ui-subtle);
   content: '•';
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .crop-detail-popover__needs {
   display: flex;
@@ -1031,12 +1055,17 @@ const ariaLabel = computed(() => {
   --ui-area-badge-tint: var(--ui-warning);
   --ui-area-badge-strength: 14%;
   padding: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .crop-detail-popover__needs .ui-area-badge > span {
   display: block;
-  margin: 2px 7px;
+  padding: 2px 7px;
 }
+.plot__time-spacing {
+  width: 100%;
+  padding-block-start: 2px;
+}
+
 .plot__time {
   display: flex;
   width: 100%;
@@ -1044,7 +1073,6 @@ const ariaLabel = computed(() => {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  margin-top: 2px;
   padding: 0 2px;
 }
 .plot__countdown {
@@ -1052,7 +1080,7 @@ const ariaLabel = computed(() => {
   min-width: 0;
   overflow: hidden;
   color: var(--ui-warning);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1060,7 +1088,7 @@ const ariaLabel = computed(() => {
 .plot__growth-percent {
   flex: none;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
 }
 .plot__state {
@@ -1074,7 +1102,7 @@ const ariaLabel = computed(() => {
   overflow: hidden;
   padding: 0 7px;
   border-radius: 999px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   line-height: 18px;
   white-space: nowrap;
@@ -1101,7 +1129,7 @@ const ariaLabel = computed(() => {
   display: flex;
   width: 100%;
   gap: 3px;
-  margin-top: 5px;
+  padding-block-start: 5px;
 }
 .plot__bar {
   flex: 1;
@@ -1127,7 +1155,7 @@ const ariaLabel = computed(() => {
   flex: none;
   place-items: center;
   border-radius: 999px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 /* 图标块级、固定尺寸，去掉行内元素的行高与基线留白，圆内上下居中 */
 .plot__need,

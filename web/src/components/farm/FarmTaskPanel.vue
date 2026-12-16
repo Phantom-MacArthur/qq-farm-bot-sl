@@ -74,7 +74,7 @@ watch([currentAccountId, presence, () => active], ([id, next, visible]) => {
       <div class="task-toolbar panel-titlebar shrink-0 margin-shell"><span class="margin-content">
         <!-- 按钮组走全局 .page-toolbar__actions 推到最右，与宠物页一致 -->
         <div class="page-toolbar__actions">
-          <RewardHistory />
+          <RewardHistory area="farm" />
           <RefreshButton
             title="刷新任务"
             :loading="manualRefreshing"
@@ -88,11 +88,11 @@ watch([currentAccountId, presence, () => active], ([id, next, visible]) => {
         <OfflineState v-else-if="isOffline" />
         <OfflineState v-else-if="presence === 'unknown' && statusError && !statusLoading" :title="statusError" :retry="refresh" />
         <div v-else-if="(dailyGiftsLoading && !displayedGifts) || presence === 'unknown'" class="flex justify-center py-12">
-          <span class="i-carbon-circle-dash animate-spin text-4xl" />
+          <span class="ui-loading-ring" />
         </div>
         <OfflineState v-else-if="dailyGiftsError && !displayedGifts" :title="dailyGiftsError" :retry="refresh" />
         <template v-else>
-          <div v-if="dailyGiftsError" class="task-error flex shrink-0 items-center justify-between gap-3 text-sm" role="alert">
+          <div v-if="dailyGiftsError" class="task-error flex shrink-0 items-center justify-between gap-3 ui-text-medium-14" role="alert">
             <span>{{ dailyGiftsError }}</span>
             <button class="shrink-0 text-green-600" @click="refresh">
               重新加载

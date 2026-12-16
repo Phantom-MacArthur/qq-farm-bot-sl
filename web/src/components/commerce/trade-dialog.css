@@ -23,7 +23,8 @@
   box-shadow: var(--ui-shadow-lg);
 }
 
-.purchase-total :deep(.item-image--sm) {
+.purchase-total :deep(.item-image--sm),
+.purchase-balance__amount :deep(.item-image--sm) {
   width: 18px;
   height: 18px;
   border: 0;
@@ -98,37 +99,61 @@
 }
 
 .purchase-row__label {
+  flex: none;
   font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-600);
 }
 
 .purchase-row small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
-.purchase-row--total {
+.purchase-costs {
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) auto 12px;
-  grid-template-rows: 12px auto;
-  gap: 0;
+  gap: 4px;
+  padding: 12px 12px 0;
   border-top: 1px solid var(--ui-border);
 }
 
-.purchase-row--total > :first-child {
-  grid-area: 2 / 2;
+.purchase-costs__total,
+.purchase-balance {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.purchase-row--total > :last-child {
-  grid-area: 2 / 3;
+.purchase-costs__total > .purchase-row__label {
+  flex: none;
 }
 
-.purchase-total {
+.purchase-costs__total > .purchase-total {
+  min-width: 0;
+}
+
+.purchase-costs__total .purchase-total > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.purchase-balance {
+  color: var(--ui-subtle);
+  font-size: var(--ui-font-size-tiny-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.purchase-total,
+.purchase-balance__amount {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.purchase-total {
   color: var(--ui-warning);
   font-size: var(--ui-font-size-large-15);
   font-variant-numeric: tabular-nums;
@@ -145,7 +170,7 @@
 .purchase-error {
   flex-shrink: 0;
   color: var(--ui-danger);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .purchase-foot {

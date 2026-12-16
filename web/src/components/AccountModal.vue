@@ -660,24 +660,30 @@ async function startWxLogin() {
   }
   resetWxLogin()
   const flowVersion = wxFlowVersion
+  const channel = wxChannel.value
   wxLoading.value = true
   try {
     const accountId = String(props.editData?.id ?? '')
     const response = await api.post('/api/wx-login/tasks', {
       app_id: 'wx5306c5978fdb76e4',
-      channel: wxChannel.value,
+      channel,
       ...(accountId ? { account_id: accountId } : {}),
     })
     const task = response.data?.data
     const taskId = String(task?.task_id || '')
     if (!taskId)
       throw new Error('未创建登录任务')
-    wxActiveChannelCanRefresh.value = task?.can_refresh !== false
     if (flowVersion !== wxFlowVersion) {
       void api.delete(`/api/wx-login/tasks/${taskId}`, { skipErrorToast: true } as any).catch(() => undefined)
       return
     }
     wxTaskId.value = taskId
+    if (task.channel && task.channel !== channel) {
+      resetWxLogin()
+      wxError.value = '扫码渠道与当前选择不一致，请重新获取二维码'
+      return
+    }
+    wxActiveChannelCanRefresh.value = task?.can_refresh !== false
     const qrResponse = await api.get(task.qr_url, { responseType: 'blob' })
     if (!isWxFlowActive(taskId, flowVersion))
       return
@@ -984,7 +990,7 @@ onBeforeUnmount(() => {
     >
       <div class="account-modal-content overflow-y-auto">
         <!-- 错误信息 -->
-        <div v-if="errorMessage" class="rounded-xl p-3 text-sm" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
+        <div v-if="errorMessage" class="rounded-xl p-3 ui-text-medium-14" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
           {{ errorMessage }}
         </div>
 
@@ -1057,10 +1063,10 @@ onBeforeUnmount(() => {
               :disabled="wxLoading"
               @change="onWxChannelChange"
             />
-            <p v-if="wxChannelDescription" class="text-xs" :style="{ color: 'var(--theme-text)', opacity: 0.65 }">
+            <p v-if="wxChannelDescription" class="ui-text-tiny-12" :style="{ color: 'var(--theme-text)', opacity: 0.65 }">
               {{ wxChannelDescription }}
             </p>
-            <p v-if="!wxActiveChannelCanRefresh" class="text-xs text-amber-600">
+            <p v-if="!wxActiveChannelCanRefresh" class="ui-text-tiny-12 text-amber-600">
               当前渠道为一次性票据，掉线后需重新扫码
             </p>
           </div>
@@ -1068,13 +1074,13 @@ onBeforeUnmount(() => {
             <div v-if="wxQrUrl" class="bg-white p-2">
               <img :src="wxQrUrl" alt="微信登录二维码" class="h-52 w-52">
             </div>
-            <div v-else class="h-52 w-52 flex items-center justify-center text-sm opacity-60">
+            <div v-else class="h-52 w-52 flex items-center justify-center ui-text-medium-14 opacity-60">
               {{ wxLoading ? '正在获取二维码...' : '二维码不可用' }}
             </div>
-            <p class="text-sm" :style="{ color: 'var(--theme-text)' }">
+            <p class="ui-text-medium-14" :style="{ color: 'var(--theme-text)' }">
               {{ wxStatus }}
             </p>
-            <p v-if="wxError" class="text-sm text-red-500">
+            <p v-if="wxError" class="ui-text-medium-14 text-red-500">
               {{ wxError }}
             </p>
           </div>
@@ -1098,13 +1104,13 @@ onBeforeUnmount(() => {
             <div v-if="qqQrUrl" class="bg-white p-2">
               <img :src="qqQrUrl" alt="QQ登录二维码" class="h-52 w-52">
             </div>
-            <div v-else class="h-52 w-52 flex items-center justify-center text-sm opacity-60">
+            <div v-else class="h-52 w-52 flex items-center justify-center ui-text-medium-14 opacity-60">
               {{ qqLoading ? '正在获取二维码...' : '二维码不可用' }}
             </div>
-            <p class="text-sm" :style="{ color: 'var(--theme-text)' }">
+            <p class="ui-text-medium-14" :style="{ color: 'var(--theme-text)' }">
               {{ qqStatus }}
             </p>
-            <p v-if="qqError" class="text-sm text-red-500">
+            <p v-if="qqError" class="ui-text-medium-14 text-red-500">
               {{ qqError }}
             </p>
           </div>
@@ -1137,20 +1143,20 @@ onBeforeUnmount(() => {
             </div>
           </NRadioGroup>
 
-          <div class="flex items-center justify-between border border-gray-200 rounded-lg px-3 py-2 text-sm dark:border-gray-700">
+          <div class="flex items-center justify-between border border-gray-200 rounded-lg px-3 py-2 ui-text-medium-14 dark:border-gray-700">
             <span class="opacity-70" :style="{ color: 'var(--theme-text)' }">需设置手机 Wi-Fi 代理并信任证书</span>
             <BaseButton variant="text" size="sm" @click="openCaptureHelp">
               使用说明
             </BaseButton>
           </div>
 
-          <div v-if="captureError" class="rounded-xl p-3 text-sm" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
+          <div v-if="captureError" class="rounded-xl p-3 ui-text-medium-14" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
             {{ captureError }}
           </div>
 
           <div v-if="!captureFlow" class="flex flex-col items-center gap-3 py-3">
             <div class="h-16 w-16 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800">
-              <span class="i-carbon-data-connected text-3xl" :style="{ color: 'var(--theme-primary)' }" />
+              <span class="i-carbon-data-connected ui-text-large-30" :style="{ color: 'var(--theme-primary)' }" />
             </div>
             <BaseButton variant="primary" :loading="captureLoading" @click="startCaptureSession">
               开始抓取
@@ -1158,22 +1164,22 @@ onBeforeUnmount(() => {
           </div>
 
           <template v-else>
-            <div class="rounded-lg p-3 text-sm account-modal-stack" style="background-color: color-mix(in srgb, var(--theme-primary) 10%, transparent); color: var(--theme-text);">
-              <div class="text-xs opacity-60">
+            <div class="rounded-lg p-3 ui-text-medium-14 account-modal-stack" style="background-color: color-mix(in srgb, var(--theme-primary) 10%, transparent); color: var(--theme-text);">
+              <div class="ui-text-tiny-12 opacity-60">
                 当前步骤
               </div>
               <div class="break-words font-semibold">
                 {{ captureCurrentStep }}
               </div>
-              <div class="break-words text-xs opacity-70">
+              <div class="break-words ui-text-tiny-12 opacity-70">
                 下一步：{{ captureNextStep }}
               </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-3 text-sm">
+            <div class="grid grid-cols-2 gap-3 ui-text-medium-14">
               <div class="min-w-0 flex items-center justify-between gap-1 border border-gray-200 rounded-lg px-3 py-3 dark:border-gray-700">
                 <div class="min-w-0 account-modal-stack">
-                  <div class="text-xs opacity-60">
+                  <div class="ui-text-tiny-12 opacity-60">
                     代理服务器
                   </div>
                   <div class="break-all font-semibold" :style="{ color: 'var(--theme-text)' }">
@@ -1186,7 +1192,7 @@ onBeforeUnmount(() => {
               </div>
               <div class="min-w-0 flex items-center justify-between gap-1 border border-gray-200 rounded-lg px-3 py-3 dark:border-gray-700">
                 <div class="min-w-0 account-modal-stack">
-                  <div class="text-xs opacity-60">
+                  <div class="ui-text-tiny-12 opacity-60">
                     代理端口
                   </div>
                   <div class="font-semibold" :style="{ color: 'var(--theme-text)' }">
@@ -1199,21 +1205,21 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div v-if="captureFlow.publicInfo.addresses?.length > 1" class="border border-gray-200 rounded-lg p-3 text-sm dark:border-gray-700 account-modal-stack">
-              <div class="text-xs opacity-60">
+            <div v-if="captureFlow.publicInfo.addresses?.length > 1" class="border border-gray-200 rounded-lg p-3 ui-text-medium-14 dark:border-gray-700 account-modal-stack">
+              <div class="ui-text-tiny-12 opacity-60">
                 全部可用地址（按当前网络环境选择，代理端口相同）
               </div>
               <div class="account-modal-stack">
                 <div v-for="item in captureFlow.publicInfo.addresses" :key="item.address" class="flex items-center justify-between gap-2">
-                  <span class="min-w-0 break-all text-xs font-mono" :style="{ color: 'var(--theme-text)' }">{{ item.address }}:{{ captureFlow.publicInfo.mitmPort }}</span>
-                  <span class="flex-none rounded px-1.5 py-0.5 text-[10px] font-medium" :style="{ color: item.kind === 'tailscale' ? '#0ea5e9' : item.kind === 'lan' ? '#10b981' : 'var(--theme-text)', background: 'color-mix(in srgb, currentColor 10%, transparent)' }">
+                  <span class="min-w-0 break-all ui-text-tiny-12 font-mono" :style="{ color: 'var(--theme-text)' }">{{ item.address }}:{{ captureFlow.publicInfo.mitmPort }}</span>
+                  <span class="flex-none rounded px-1.5 py-0.5 ui-text-tiny-10 font-medium" :style="{ color: item.kind === 'tailscale' ? '#0ea5e9' : item.kind === 'lan' ? '#10b981' : 'var(--theme-text)', background: 'color-mix(in srgb, currentColor 10%, transparent)' }">
                     {{ item.kind === 'tailscale' ? 'Tailscale' : item.kind === 'lan' ? '局域网' : '其他' }}
                   </span>
                 </div>
               </div>
             </div>
 
-            <div class="rounded-lg bg-gray-50 p-3 text-sm dark:bg-gray-800 account-modal-stack">
+            <div class="rounded-lg bg-gray-50 p-3 ui-text-medium-14 dark:bg-gray-800 account-modal-stack">
               <div class="flex items-center justify-between gap-3">
                 <span>Code</span>
                 <span :class="captureFlow.codeCaptured ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400'">{{ captureFlow.codeCaptured ? '已获取' : '等待中' }}</span>
@@ -1255,7 +1261,7 @@ onBeforeUnmount(() => {
       closable
       @close="showCaptureHelp = false"
     >
-      <div class="space-y-3">
+      <div class="gap-y-3 flex flex-col">
         <div class="grid grid-cols-2 gap-2">
           <BaseButton :variant="captureHelpMode === 'first' ? 'primary' : 'outline'" size="sm" @click="captureHelpMode = 'first'">
             首次使用
@@ -1265,18 +1271,18 @@ onBeforeUnmount(() => {
           </BaseButton>
         </div>
 
-        <div class="space-y-3">
+        <div class="gap-y-3 flex flex-col">
           <div v-for="(step, index) in captureHelpSteps" :key="step" class="flex items-start gap-3">
-            <span class="h-6 w-6 flex flex-none items-center justify-center rounded-full text-xs text-white font-semibold" :style="{ background: 'var(--theme-primary)' }">
+            <span class="h-6 w-6 flex flex-none items-center justify-center rounded-full ui-text-tiny-12 text-white font-semibold" :style="{ background: 'var(--theme-primary)' }">
               {{ index + 1 }}
             </span>
-            <span class="min-w-0 break-words text-sm leading-6" :style="{ color: 'var(--theme-text)' }">{{ step }}</span>
+            <span class="min-w-0 break-words ui-text-medium-14 leading-6" :style="{ color: 'var(--theme-text)' }">{{ step }}</span>
           </div>
         </div>
 
         <template v-if="captureHelpMode === 'first'">
-          <div class="border-t pt-3 dark:border-gray-700">
-            <div class="mb-3 text-sm font-semibold" :style="{ color: 'var(--theme-text)' }">
+          <div class="grid gap-3 border-t pt-3 dark:border-gray-700">
+            <div class="ui-text-medium-14 font-semibold" :style="{ color: 'var(--theme-text)' }">
               证书安装帮助
             </div>
             <div class="grid grid-cols-2 gap-2">
@@ -1287,8 +1293,8 @@ onBeforeUnmount(() => {
                 Android
               </BaseButton>
             </div>
-            <div class="mt-3 space-y-2">
-              <div v-for="(step, index) in captureDeviceSteps" :key="step" class="flex items-start gap-2 text-xs leading-5" :style="{ color: 'var(--theme-text)' }">
+            <div class="gap-y-2 flex flex-col">
+              <div v-for="(step, index) in captureDeviceSteps" :key="step" class="flex items-start gap-2 ui-text-tiny-12 leading-5" :style="{ color: 'var(--theme-text)' }">
                 <span class="flex-none opacity-60">{{ index + 1 }}.</span>
                 <span class="break-words">{{ step }}</span>
               </div>
@@ -1296,12 +1302,12 @@ onBeforeUnmount(() => {
           </div>
         </template>
 
-        <div class="rounded-lg bg-amber-50 px-3 py-3 text-xs text-amber-800 leading-5 dark:bg-amber-900/20 dark:text-amber-200">
+        <div class="grid gap-1 rounded-lg bg-amber-50 px-3 py-3 ui-text-tiny-12 text-amber-800 leading-5 dark:bg-amber-900/20 dark:text-amber-200">
           <div>每次任务的代理端口可能变化，请以当前页面显示为准。</div>
-          <div class="mt-1">
+          <div>
             服务端会自动释放代理，但账号完成后仍需在手机上手动关闭 Wi-Fi 代理。
           </div>
-          <div v-if="capturePlatform === 'wx'" class="mt-1">
+          <div v-if="capturePlatform === 'wx'">
             微信抓取成功后无法继续进入农场属于正常现象。
           </div>
         </div>

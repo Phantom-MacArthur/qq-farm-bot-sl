@@ -296,7 +296,7 @@ watch([currentAccountId, currentAccountConnected], loadShopSeedIds)
 </script>
 
 <template>
-  <section class="strategy-panel page-card-surface rounded-2xl margin-shell"><span class="margin-content">
+  <section class="strategy-panel page-card-surface rounded-2xl margin-shell"><span class="margin-content layout-inset-0">
     <header class="strategy-bar">
       <h3 class="strategy-bar__title">
         策略对比
@@ -395,7 +395,6 @@ watch([currentAccountId, currentAccountConnected], loadShopSeedIds)
   justify-content: space-between;
   gap: 8px 12px;
   min-height: var(--strategy-row-height);
-  margin: calc(-1 * var(--ui-main-card-inset)) calc(-1 * var(--ui-main-card-inset)) 0;
   padding: var(--strategy-row-pad-y) var(--strategy-row-pad-x);
   border-bottom: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card) var(--ui-radius-card) 0 0;
@@ -420,7 +419,8 @@ watch([currentAccountId, currentAccountConnected], loadShopSeedIds)
   flex: none;
   align-items: center;
   gap: 8px;
-  margin-left: auto;
+  flex-grow: 1;
+  justify-content: flex-end;
 }
 
 .strategy-bar__level {
@@ -445,7 +445,7 @@ watch([currentAccountId, currentAccountConnected], loadShopSeedIds)
 
 /* 列表向左、右、下出血到面板边缘，由 page-card-surface 的圆角裁切 */
 .strategy-list {
-  margin: 0 calc(-1 * var(--ui-main-card-inset)) calc(-1 * var(--ui-main-card-inset));
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -486,7 +486,7 @@ watch([currentAccountId, currentAccountConnected], loadShopSeedIds)
   place-items: center;
   border-radius: 6px;
   color: #fff;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 /* 第一列宽度固定，策略名超宽时裁切，避免溢出到种子列造成重叠 */

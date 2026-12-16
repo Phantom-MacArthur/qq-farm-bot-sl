@@ -390,7 +390,7 @@ function target(animal: any) {
 
 <template>
   <div class="panel-fill">
-    <div class="ranch-animal-panel page-card-surface farm-card rounded-2xl panel-scroll-layout margin-shell"><span class="!m-0 margin-content">
+    <div class="ranch-animal-panel page-card-surface farm-card rounded-2xl panel-scroll-layout margin-shell"><span class="layout-inset-0 margin-content">
         <div class="ranch-head panel-titlebar panel-titlebar--flush margin-shell"><span class="margin-content">
           <div class="ranch-actions">
             <template v-if="!selecting">
@@ -401,6 +401,7 @@ function target(animal: any) {
                 </NButton>
               </span>
             </template>
+            <span class="layout-flex-spacer" aria-hidden="true" />
             <NButton class="panel-multiselect-toggle" size="medium" :type="selecting ? 'default' : 'primary'" :secondary="!selecting" :disabled="selectionBusy || ranch.busy" @click="toggleSelection">
               <span class="i-carbon-checkbox-checked" />
               <span class="panel-multiselect-toggle__label">{{ selecting ? '取消' : '多选' }}</span>
@@ -444,7 +445,7 @@ function target(animal: any) {
                 {{ selectionOptions.find(item => item.key === selectionAction)?.label }}
               </NButton>
             </div>
-            <p v-if="selectionHint" class="text-xs text-[var(--ui-muted)]" role="status">{{ selectionHint }}</p>
+            <p v-if="selectionHint" class="ui-text-tiny-12 text-[var(--ui-muted)]" role="status">{{ selectionHint }}</p>
           </div>
           <div v-if="selecting && selectingFacilities" class="ranch-facility-selection">
             <button v-for="facility in (state?.facilities || []).filter((f: any) => [6, 7].includes(Number(f.moduleType)))" :key="facility.id"
@@ -505,16 +506,18 @@ function target(animal: any) {
             </div>
           </section>
 
-          <section v-if="shelves.length" class="ranch-shelves" aria-label="待收产物">
-            <h4><span class="i-carbon-box" aria-hidden="true" />待收产物</h4>
-            <div class="ranch-shelves__list">
-              <template v-for="shelf in shelves" :key="shelf.key">
-                <span v-for="product in shelf.products" :key="`${shelf.key}:${product.id}`" class="ranch-product" :title="`${shelf.pen} · 货架 ${shelf.slot}`">
-                  <img :src="product.image" alt="">{{ product.name }}<b>×{{ formatCount(product.count) }}</b>
-                </span>
-              </template>
-            </div>
-          </section>
+          <div class="ranch-shelves-spacing" v-if="shelves.length">
+            <section class="ranch-shelves" aria-label="待收产物">
+              <h4><span class="i-carbon-box" aria-hidden="true" />待收产物</h4>
+              <div class="ranch-shelves__list">
+                <template v-for="shelf in shelves" :key="shelf.key">
+                  <span v-for="product in shelf.products" :key="`${shelf.key}:${product.id}`" class="ranch-product" :title="`${shelf.pen} · 货架 ${shelf.slot}`">
+                    <img :src="product.image" alt="">{{ product.name }}<b>×{{ formatCount(product.count) }}</b>
+                  </span>
+                </template>
+              </div>
+            </section>
+          </div>
         </span></div>
         </RanchGate>
         </div>
@@ -650,7 +653,7 @@ function target(animal: any) {
 }
 
 .ranch-card-content { --inset-top: var(--ui-main-card-inset); --inset-right: var(--ui-main-card-inset); --inset-bottom: 0px; --inset-left: var(--ui-main-card-inset); }
-.farm-selection-row { margin-bottom: 12px; }
+.farm-selection-row { padding-block-end: 12px; }
 .ranch-facility-selection { display: flex; flex-wrap: wrap; gap: 12px; }
 .ranch-facility-selection button { --inset-top: 12px; --inset-right: 12px; --inset-bottom: 12px; --inset-left: 12px; background: var(--ui-surface); }
 .ranch-facility-selection button:disabled, .ranch-selectable.is-unavailable { opacity: 0.55; }
@@ -688,7 +691,7 @@ function target(animal: any) {
   gap: 8px 12px;
   padding: 12px var(--ui-main-card-inset) 12px var(--ui-main-card-inset);
   border-bottom: 1px solid var(--ui-border);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .ranch-summary__states {
@@ -714,7 +717,8 @@ function target(animal: any) {
 .ranch-state--clean { --state-color: #a080cc; }
 
 .ranch-summary__stock {
-  margin-inline-start: auto;
+  flex-grow: 1;
+  justify-content: flex-end;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
@@ -735,7 +739,7 @@ function target(animal: any) {
 }
 
 .ranch-summary__stock b {
-  margin-left: 2px;
+  padding-inline-start: 2px;
   color: var(--ui-primary);
   font-weight: var(--fw-400);
 }
@@ -757,7 +761,7 @@ function target(animal: any) {
 }
 
 .ranch-empty > span {
-  margin-bottom: 4px;
+  padding-block-end: 4px;
   color: var(--ui-subtle);
   font-size: var(--ui-font-size-large-15);
 }
@@ -768,21 +772,26 @@ function target(animal: any) {
 }
 
 .ranch-empty p {
-  margin: 0 0 8px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding-block-end: 8px;
+  margin: 0;
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .ranch-shelves {
-  margin-top: var(--ui-card-grid-gap);
   padding-top: 12px;
   border-top: 1px dashed var(--ui-border-strong);
+}
+
+.ranch-shelves-spacing {
+  padding: var(--ui-card-grid-gap) 0 0;
 }
 
 .ranch-shelves h4 {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 0 10px;
+  padding-block-end: 10px;
+  margin: 0;
   color: var(--ui-ink);
   font-size: var(--ui-font-size-medium-14);
   font-weight: var(--fw-400);
@@ -802,7 +811,7 @@ function target(animal: any) {
   border-radius: 10px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .ranch-product img {

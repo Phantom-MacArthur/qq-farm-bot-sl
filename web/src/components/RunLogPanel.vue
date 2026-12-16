@@ -432,7 +432,7 @@ function formatLogTime(timeStr: string) {
         <BaseSelect v-model="filter.submodule" fit-width :options="submoduleOptions" @change="onLogFilterChange" />
         <BaseSelect v-model="filter.event" fit-width :options="eventOptions" aria-label="筛选事件" />
         <BaseSelect v-model="filter.level" fit-width :options="levels" @change="onLogFilterChange" />
-        <BaseInput v-model="filter.keyword" type="search" placeholder="关键词" clearable />
+        <BaseInput v-model="filter.keyword" type="search" :search-text-width="6" placeholder="关键词" clearable />
         <BaseButton variant="secondary" class="run-log-filters__icon" title="清空日志" aria-label="清空日志" :loading="clearingLogs" @click="clearLogs">
           <template #icon><span class="i-carbon-trash-can" /></template>
         </BaseButton>
@@ -458,18 +458,20 @@ function formatLogTime(timeStr: string) {
             <span class="log-row__body">
               <span v-if="getEventLabel(group.log.meta?.event)" class="log-row__event">{{ getEventLabel(group.log.meta.event) }}</span>
               <span class="log-row__msg">{{ getPublicLogMessage(group.log) }}</span>
-              <button v-if="group.count > 1" class="log-row__repeat" :title="`${formatLogTime(group.firstTime)} 起重复 ${group.count} 次`" @click="toggleGroup(group.uid)">
-                ×{{ group.count }} · {{ expandedGroups[group.uid] ? '收起' : '展开' }}
-              </button>
+              <span v-if="group.count > 1" class="log-row__repeat-slot">
+                <button class="log-row__repeat" :title="`${formatLogTime(group.firstTime)} 起重复 ${group.count} 次`" @click="toggleGroup(group.uid)">
+                  ×{{ group.count }} · {{ expandedGroups[group.uid] ? '收起' : '展开' }}
+                </button>
+              </span>
             </span>
           </div>
-          <div v-if="group.count > 1 && expandedGroups[group.uid]" class="run-log-expanded">
+          <div v-if="group.count > 1 && expandedGroups[group.uid]" class="run-log-expanded-slot"><div class="run-log-expanded">
             <div v-for="(sub, si) in group.logs" :key="si" class="run-log-expanded__row">
               <span class="log-row__time">{{ formatLogTime(sub.time) }}</span>
               <span class="run-log-expanded__path">{{ getModulePath(sub) }}</span>
               <span class="log-row__msg">{{ getEventLabel(sub.meta?.event) }} {{ getPublicLogMessage(sub) }}</span>
             </div>
-          </div>
+          </div></div>
         </template>
       </div>
       <button v-if="!autoScroll && allLogs.length" class="run-log-to-latest" title="回到最新日志" @click="scrollToBottom">
@@ -485,35 +487,37 @@ function formatLogTime(timeStr: string) {
 .run-log-header { position: relative; top: auto; flex: none; }
 .run-log-header > .margin-content { flex-direction: row; flex-wrap: wrap; }
 .run-log-heading { margin: 0; color: var(--ui-ink); font-weight: var(--fw-600); }
-.run-log-filters { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.run-log-filters { display: flex; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .run-log-filters__icon { width: var(--ui-content-titlebar-control-height-34); min-width: var(--ui-content-titlebar-control-height-34); padding: 0 !important; }
 @media (max-width: 640px) {
-  .run-log-filters { width: 100%; margin-left: 0; }
+  .run-log-filters { width: 100%; justify-content: flex-start; }
 }
-.run-log-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px var(--ui-main-card-inset) 8px var(--ui-main-card-inset); border-bottom: 1px solid var(--ui-border); font-size: 12px; }
-.run-log-chip { border-radius: 9999px; padding: 3px 9px; font-size: 12px; background: color-mix(in srgb, var(--ui-primary) 12%, transparent); color: var(--ui-primary); }
-.run-log-chip-clear { margin-left: 4px; font-size: 12px; color: var(--ui-primary); }
-.run-log-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 8px 0; background: var(--ui-surface); font-size: var(--ui-content-item-font-height-tiny-12); line-height: 1.55; }
+.run-log-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px var(--ui-main-card-inset) 8px var(--ui-main-card-inset); border-bottom: 1px solid var(--ui-border); font-size: var(--ui-font-size-tiny-12); }
+.run-log-chip { border-radius: 9999px; padding: 3px 9px; font-size: var(--ui-font-size-tiny-12); background: color-mix(in srgb, var(--ui-primary) 12%, transparent); color: var(--ui-primary); }
+.run-log-chip-clear { padding-inline-start: 4px; font-size: var(--ui-font-size-tiny-12); color: var(--ui-primary); }
+.run-log-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 8px 0; background: var(--ui-surface); font-size: var(--ui-font-size-tiny-12); line-height: 1.55; }
 .run-log-list { position: relative; display: flex; flex: 1 1 0; flex-direction: column; min-height: 120px; overflow: clip; contain: size; }
-.run-log-date { padding: 6px 10px 4px; color: var(--ui-subtle); font-size: 11px; font-weight: var(--fw-400); }
+.run-log-date { padding: 6px 10px 4px; color: var(--ui-subtle); font-size: var(--ui-font-size-tiny-11); font-weight: var(--fw-400); }
 .log-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 5px 8px 5px 10px; content-visibility: auto; contain-intrinsic-size: auto 28px; }
-.log-row + .log-row { margin-top: 2px; }
-.log-row:last-child, .run-log-expanded:last-child > .run-log-expanded__row:last-child { padding-block-end: 0; }
-.log-row__time { color: var(--ui-subtle); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; white-space: nowrap; user-select: none; }
-.log-row__tag { min-width: 2.5em; color: var(--ui-muted); font-size: 12px; font-weight: var(--fw-600); white-space: nowrap; }
+.log-row + .log-row { padding-block-start: 7px; }
+.log-row:last-child, .run-log-expanded-slot:last-child .run-log-expanded__row:last-child { padding-block-end: 0; }
+.log-row__time { color: var(--ui-subtle); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: var(--ui-font-size-tiny-12); white-space: nowrap; user-select: none; }
+.log-row__tag { min-width: 2.5em; color: var(--ui-muted); font-size: var(--ui-font-size-tiny-12); font-weight: var(--fw-600); white-space: nowrap; }
 .log-row__body { min-width: 0; color: var(--ui-ink); overflow-wrap: anywhere; }
-.log-row__event { margin-right: 6px; color: var(--ui-muted); font-size: 12px; }
-.log-row__event::after { margin-left: 6px; color: var(--ui-subtle); content: '·'; }
-.log-row__repeat { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 999px; color: var(--ui-muted); font-size: 11px; white-space: nowrap; cursor: pointer; }
+.log-row__event { padding-inline-end: 6px; color: var(--ui-muted); font-size: var(--ui-font-size-tiny-12); }
+.log-row__event::after { padding-inline-start: 6px; color: var(--ui-subtle); content: '·'; }
+.log-row__repeat-slot { display: inline-flex; padding-inline-start: 8px; }
+.log-row__repeat { padding: 0 6px; border-radius: 999px; color: var(--ui-muted); font-size: var(--ui-font-size-tiny-11); white-space: nowrap; cursor: pointer; }
 .log-row__repeat:hover { color: var(--ui-primary); }
-.run-log-expanded { margin: 0 8px 6px 40px; padding: 6px 8px; border-radius: 6px; }
-.run-log-expanded__row { display: flex; gap: 10px; padding: 2px 0; font-size: 12px; }
+.run-log-expanded-slot { display: grid; grid-template-columns: 40px minmax(0, 1fr) 8px; grid-template-rows: auto 6px; }
+.run-log-expanded { grid-column: 2; padding: 6px 8px; border-radius: 6px; }
+.run-log-expanded__row { display: flex; gap: 10px; padding: 2px 0; font-size: var(--ui-font-size-tiny-12); }
 .run-log-expanded__path { color: var(--ui-muted); white-space: nowrap; }
-.run-log-to-latest { position: absolute; right: 12px; bottom: 14px; display: flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 999px; font-size: 12px; color: var(--ui-ink); background: color-mix(in srgb, var(--ui-surface-strong) 82%, transparent); border: 1px solid var(--ui-border); backdrop-filter: blur(4px); }
+.run-log-to-latest { position: absolute; right: 12px; bottom: 14px; display: flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 999px; font-size: var(--ui-font-size-tiny-12); color: var(--ui-ink); background: color-mix(in srgb, var(--ui-surface-strong) 82%, transparent); border: 1px solid var(--ui-border); backdrop-filter: blur(4px); }
 .run-log-to-latest:hover { background: var(--ui-surface-strong); }
 @media (max-width: 640px) {
   .log-row { grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; }
   .log-row__body { grid-column: 1 / -1; }
-  .run-log-expanded { margin-left: 8px; }
+  .run-log-expanded-slot { grid-template-columns: 8px minmax(0, 1fr) 8px; }
 }
 </style>

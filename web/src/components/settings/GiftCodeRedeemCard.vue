@@ -156,13 +156,13 @@ onMounted(() => {
   <section class="flex flex-col gap-3">
     <div class="flex flex-col gap-2 rounded-lg border border-gray-100 p-3 dark:border-gray-700">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="text-xs text-gray-500 dark:text-gray-400">
+        <span class="ui-text-tiny-12 text-gray-500 dark:text-gray-400">
           在线 {{ activeAccounts.length }} / 共 {{ accountList.length }} 个账号，已选 {{ selectedCount }} 个
           <span v-if="selectedCount > activeSelectedCount" class="text-amber-600 dark:text-amber-400">
             （其中 {{ selectedCount - activeSelectedCount }} 个离线）
           </span>
         </span>
-        <div class="flex items-center gap-2 text-xs">
+        <div class="flex items-center gap-2 ui-text-tiny-12">
           <button type="button" class="text-emerald-600 hover:underline disabled:opacity-40 dark:text-emerald-400" :disabled="submitting || activeAccounts.length === 0" @click="selectOnline">
             全选在线
           </button>
@@ -177,7 +177,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="accountList.length === 0" class="py-2 text-xs text-gray-400">
+      <div v-if="accountList.length === 0" class="py-2 ui-text-tiny-12 text-gray-400">
         暂无账号
       </div>
       <div v-else class="flex flex-wrap gap-2">
@@ -185,7 +185,7 @@ onMounted(() => {
           v-for="acc in accountList"
           :key="String(acc.id)"
           type="button"
-          class="flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition"
+          class="flex items-center gap-1.5 rounded-md border px-2.5 py-1 ui-text-tiny-12 transition"
           :class="selectedSet.has(String(acc.id))
             ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-900/25 dark:text-emerald-300'
             : 'border-gray-200 text-gray-600 hover:border-gray-300 dark:border-gray-700 dark:text-gray-300'"
@@ -198,7 +198,7 @@ onMounted(() => {
           />
           <span class="font-medium">{{ acc.platform === 'wx' ? '微信' : 'QQ' }}</span>
           <span>{{ acc.name || acc.nick || String(acc.id) }}</span>
-          <span class="text-[10px] opacity-70">{{ runtimeText(String(acc.id)) }}</span>
+          <span class="ui-text-tiny-10 opacity-70">{{ runtimeText(String(acc.id)) }}</span>
         </button>
       </div>
     </div>
@@ -223,16 +223,16 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="summary" class="rounded-md bg-green-50 px-3 py-2 text-xs text-green-700 dark:bg-green-900/20 dark:text-green-300">
+    <div v-if="summary" class="rounded-md bg-green-50 px-3 py-2 ui-text-tiny-12 text-green-700 dark:bg-green-900/20 dark:text-green-300">
       {{ summary }}
     </div>
-    <div v-if="error" class="rounded-md bg-red-50 px-3 py-2 text-xs text-red-600 dark:bg-red-900/20 dark:text-red-300">
+    <div v-if="error" class="rounded-md bg-red-50 px-3 py-2 ui-text-tiny-12 text-red-600 dark:bg-red-900/20 dark:text-red-300">
       {{ error }}
     </div>
 
     <div v-if="results.length" class="divide-y rounded-md border border-gray-100 dark:divide-gray-700 dark:border-gray-700">
-      <div v-for="item in results" :key="String(item.accountId)" class="flex items-start gap-2 px-3 py-1.5 text-xs">
-        <span :class="resultTone(item).icon" class="mt-0.5 shrink-0">
+      <div v-for="item in results" :key="String(item.accountId)" class="flex items-start gap-2 px-3 py-1.5 ui-text-tiny-12">
+        <span :class="resultTone(item).icon" class="shrink-0 pt-0.5">
           {{ item.ok ? '✔' : (item.outcomeUnknown ? '?' : '✘') }}
         </span>
         <span class="shrink-0 font-medium text-gray-700 dark:text-gray-200">

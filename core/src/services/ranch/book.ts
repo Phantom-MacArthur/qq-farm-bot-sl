@@ -93,8 +93,9 @@ async function getBook(): Promise<any> {
     };
 }
 
-async function clearGiantBookNew(): Promise<{ cleared: number[]; notice: string }> {
+async function clearGiantBookNew(canContinue: () => boolean): Promise<{ cleared: number[]; notice: string }> {
     return inScene(async () => {
+        if (!canContinue()) return { cleared: [], notice: '' };
         const { list } = await readNormalBook();
         // 官方请求使用普通产物 ID，scope=2 只清巨大标记。
         const unread = new Set<number>(list.filter((entry: any) => giantProducts.has(entry.fruit_id) && entry.giant?.is_new)
@@ -102,7 +103,10 @@ async function clearGiantBookNew(): Promise<{ cleared: number[]; notice: string 
         if (!unread.size) return { cleared: [], notice: '没有未读的巨大图鉴' };
         let writeError: Error | undefined;
         try {
-            for (const id of unread) await rpc('clearBookNew', { fruit_ids: [id], scope: 2 }, true);
+            for (const id of unread) {
+                if (!canContinue()) return { cleared: [], notice: '' };
+                await rpc('clearBookNew', { fruit_ids: [id], scope: 2 }, true);
+            }
         } catch (cause) {
             // 中断后只回读。先前已生效的条目仍可确认。
             writeError = cause as Error;

@@ -10,7 +10,7 @@ const hex = (value) => Buffer.from(String(value || ''), 'hex');
  *
  * 字节全部来自 2026-12-11 的抓包「明信片索要和解锁2.har」：
  *   GetDailyQuota        空 -> 08031001（{1:3, 2:1}）
- *   GetFriendCardCounts  回包 40B，4 个好友各 1 张
+ *   GetFriendCardCounts  回包 40B，4 个好友只返回可交易标记
  *   UnlockCardByFragment 请求解密后 4B = {1:card_id}，回包 err=1000019
  * 注意 SEND body 在抓包里是密文（e9d25b81），所以请求侧只能断言长度与 round-trip，
  * 不能用抓包 hex 直接比对。
@@ -75,7 +75,7 @@ test('UnlockCardByFragment / GetFriendCardCounts 请求都是 {1:card_id}，4 �
     }
 });
 
-test('GetFriendCardCounts 回包（抓包原始 40B）解析为 4 个好友各 1 张', async () => {
+test('GetFriendCardCounts 原始回包只有可交易标记，未下发持有数量', async () => {
     const types = await loadTypes();
     const reply = types.holdersReply.decode(hex(
         '120808c3cbd6e3031801'
@@ -85,12 +85,12 @@ test('GetFriendCardCounts 回包（抓包原始 40B）解析为 4 个好友各 1
     ));
     assert.equal(reply.counts.length, 4);
     assert.deepEqual(
-        reply.counts.map((row) => [String(row.uid), Number(row.count)]),
+        reply.counts.map((row) => [String(row.uid), Number(row.valid), Object.hasOwn(row, 'count')]),
         [
-            ['1014343107', 1],
-            ['1129379473', 1],
-            ['1220537209', 1],
-            ['1238250224', 1],
+            ['1014343107', 1, false],
+            ['1129379473', 1, false],
+            ['1220537209', 1, false],
+            ['1238250224', 1, false],
         ],
     );
 });

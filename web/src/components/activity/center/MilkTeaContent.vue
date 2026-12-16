@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatMallLimit } from '@/utils/mall-purchase'
 import { useIntervalFn } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
 import { NCheckbox } from 'naive-ui/es/checkbox'
@@ -324,14 +325,16 @@ onMounted(() => {
       </h3>
       <ul class="tea-goods">
         <li v-for="goods in state.goods" :key="goods.id" class="tea-card tea-goods-card" :class="{ 'is-off': !goods.available, 'is-set': goods.rewards.length > 1 }">
-          <strong class="tea-goods-card__name">{{ goods.name || goods.rewards[0]?.name }}</strong>
-          <ul class="tea-items tea-items--center" :class="{ 'tea-items--sm': goods.rewards.length > 1 }">
-            <li v-for="reward in goods.rewards" :key="reward.id" class="tea-item" :title="`${reward.name} ×${reward.count}`">
-              <span class="tea-item__well"><CommerceItemImage :src="reward.image" :alt="reward.name" /></span>
-            </li>
-          </ul>
-          <span v-if="goods.remaining !== null" class="tea-goods-card__meta">{{ limitLabel(goods.limitPeriod) }} {{ goods.remaining }}/{{ goods.purchaseLimit }}</span>
-          <span v-for="condition in goods.conditions.filter((value: any) => !value.satisfied)" :key="condition.type" class="tea-goods-card__meta is-warning">需店铺等级 {{ condition.target }}（当前 {{ condition.current }}）</span>
+          <div class="tea-goods-card__details">
+            <strong class="tea-goods-card__name">{{ goods.name || goods.rewards[0]?.name }}</strong>
+            <ul class="tea-items tea-items--center" :class="{ 'tea-items--sm': goods.rewards.length > 1 }">
+              <li v-for="reward in goods.rewards" :key="reward.id" class="tea-item" :title="`${reward.name} ×${reward.count}`">
+                <span class="tea-item__well"><CommerceItemImage :src="reward.image" :alt="reward.name" /></span>
+              </li>
+            </ul>
+            <span v-if="goods.remaining !== null && Number(goods.purchaseLimit) > 0" class="commerce-limit">{{ formatMallLimit(limitLabel(goods.limitPeriod), Number(goods.purchaseLimit) - goods.remaining, Number(goods.purchaseLimit)) }}</span>
+            <span v-for="condition in goods.conditions.filter((value: any) => !value.satisfied)" :key="condition.type" class="tea-goods-card__meta is-warning">需店铺等级 {{ condition.target }}（当前 {{ condition.current }}）</span>
+          </div>
           <NButton class="tea-goods-card__buy" :type="goods.available ? 'primary' : 'default'" :secondary="!goods.available" block :disabled="busy || !canExchange || !goods.available" @click="select('exchange', goods.name || goods.rewards[0]?.name, { goodsId: goods.id }, goods.costs, goods.rewards, exchangeMax(goods))">
             <template v-if="goods.remaining === 0">
               已售罄
@@ -666,7 +669,7 @@ p {
 .tea-section__title small,
 .tea-list-title small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
 }
@@ -698,7 +701,7 @@ p {
 
 .tea-note {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
 }
 
@@ -717,7 +720,7 @@ p {
   border-radius: 999px;
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 20px;
   white-space: nowrap;
@@ -783,7 +786,7 @@ p {
   border-radius: 999px;
   color: #fff;
   background: rgba(24, 32, 27, 0.62);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 16px;
   font-variant-numeric: tabular-nums;
@@ -794,7 +797,7 @@ p {
   max-width: 100%;
   overflow: hidden;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -822,7 +825,7 @@ p {
   border-radius: 999px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .tea-pick {
@@ -892,7 +895,7 @@ p {
 }
 
 .tea-open__intro p {
-  margin-top: 4px;
+  padding-block-start: 4px;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
   line-height: 1.6;
@@ -1024,7 +1027,7 @@ p {
   gap: 0 10px;
   grid-area: price;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1050,7 +1053,7 @@ p {
   border-radius: 999px;
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 18px;
   white-space: nowrap;
@@ -1095,14 +1098,14 @@ p {
 
 .tea-card__head h3 small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-400);
   font-variant-numeric: tabular-nums;
 }
 
 .tea-card__head > span {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1174,7 +1177,7 @@ p {
 .tea-staff__who small {
   overflow: hidden;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1186,7 +1189,7 @@ p {
 .tea-staff__time {
   flex: none;
   color: var(--ui-ink);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   font-variant-numeric: tabular-nums;
 }
@@ -1224,7 +1227,7 @@ p {
 
 .tea-cashier__total h4 {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
 }
 
@@ -1281,10 +1284,10 @@ p {
 }
 
 .tea-goods-card {
-  display: flex;
+  display: grid;
+  grid-template-rows: minmax(min-content, 1fr) auto;
   min-width: 0;
-  flex-direction: column;
-  align-items: center;
+  align-items: start;
   gap: 8px;
   padding: 12px 14px 14px;
   text-align: center;
@@ -1301,7 +1304,7 @@ p {
 
 .tea-goods-card__meta {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1309,8 +1312,12 @@ p {
   color: var(--ui-warning);
 }
 
-.tea-goods-card__buy {
-  margin-top: auto;
+.tea-goods-card__details {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
 
 .tea-goods-card.is-set .tea-items {
@@ -1354,7 +1361,8 @@ p {
 }
 
 .tea-rules p {
-  margin: 0 0 6px;
+  padding-block-end: 6px;
+  margin: 0;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
   line-height: 1.8;
@@ -1362,7 +1370,7 @@ p {
 }
 
 .tea-rules p.is-title {
-  margin-top: 12px;
+  padding-block-start: 12px;
   color: var(--ui-ink);
   font-weight: var(--fw-650);
   break-after: avoid;
@@ -1405,12 +1413,17 @@ p {
   flex: 1;
   overflow: auto;
   overscroll-behavior: contain;
-  margin-inline: -4px;
-  padding: 2px 4px 4px;
+  display: flex;
+  flex-direction: column;
+  padding-block: 2px 4px;
 }
 
-.tea-panel__list > .tea-row + .tea-row {
-  margin-top: 8px;
+.tea-panel__list:has(> .tea-row + .tea-row) {
+  gap: 8px;
+}
+
+.tea-panel__list > .tea-row {
+  flex-shrink: 0;
 }
 
 .tea-panel__foot {
@@ -1443,7 +1456,7 @@ p {
 }
 
 .tea-list-title {
-  margin: 14px 0 6px;
+  padding: 14px 0 6px;
 }
 
 .tea-list-title:first-child {
@@ -1499,7 +1512,8 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: auto;
+  flex-grow: 1;
+  justify-content: flex-end;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
 }
@@ -1530,7 +1544,7 @@ p {
   justify-content: space-between;
   gap: 12px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .tea-meter__text b {
@@ -1591,7 +1605,7 @@ p {
 
 .tea-row__head > span:not(.tea-tag) {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1607,7 +1621,7 @@ p {
   flex-wrap: wrap;
   gap: 4px 20px;
   margin: 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .tea-metrics div {
@@ -1748,14 +1762,14 @@ p {
 
 .tea-time time {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .tea-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  margin: 0 0 4px;
+  padding-block-end: 4px;
 }
 
 .tea-stats div {
@@ -1767,11 +1781,12 @@ p {
 
 .tea-stats dt {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .tea-stats dd {
-  margin: 2px 0 0;
+  padding-block-start: 2px;
+  margin: 0;
   overflow-wrap: anywhere;
   font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-650);

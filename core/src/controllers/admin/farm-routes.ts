@@ -449,7 +449,8 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
     app.get('/api/farm-reward-history', (req: Request, res: Response) => {
         const id = getAccId(ctx, req);
         if (!id) return res.status(400).json({ ok: false });
-        return res.json({ ok: true, data: getFarmRewardHistory(id) });
+        const area = req.query.area === 'farm' || req.query.area === 'ranch' ? req.query.area : undefined;
+        return res.json({ ok: true, data: getFarmRewardHistory(id, area) });
     });
 
     // API: 每日礼包状态总览

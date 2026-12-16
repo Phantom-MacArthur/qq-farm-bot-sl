@@ -392,7 +392,7 @@ function putMosquito(friend: { gid: string }) {
       <NTab name="blacklist">
         <span class="inline-flex items-center gap-2">
           <span class="i-carbon-rule-cancelled" />黑名单
-          <span v-if="blacklist.length" class="text-xs text-red-500">{{ blacklist.length }}</span>
+          <span v-if="blacklist.length" class="ui-text-tiny-12 text-red-500">{{ blacklist.length }}</span>
         </span>
       </NTab>
     </PageTabs>
@@ -405,7 +405,7 @@ function putMosquito(friend: { gid: string }) {
           <template v-else>共 {{ visible.length }}<template v-if="visible.length !== friends.length">/{{ friends.length }}</template> 位好友</template>
         </span>
         <div v-if="activeTab !== 'visitors'" class="page-toolbar__actions friends-toolbar">
-          <BaseInput v-if="!showBlacklist" v-model="query" type="search" placeholder="搜索好友名称" clearable />
+          <BaseInput v-if="!showBlacklist" v-model="query" type="search" :search-text-width="8" placeholder="搜索好友名称" clearable />
           <RefreshButton
             :title="showBlacklist ? '刷新黑名单' : '刷新好友列表'"
             :loading="showBlacklist ? blacklistLoading : listRefreshing || (loading && !selected)"
@@ -419,12 +419,12 @@ function putMosquito(friend: { gid: string }) {
         <EmptyState v-if="!currentAccountId && !isRecordTab" title="请先选择账号" description="添加并选择账号后查看好友" icon="i-carbon-user-avatar" />
         <OfflineState v-else-if="isOffline" :disable-reload="isRecordTab" />
         <div v-else-if="showBlacklist" class="blacklist">
-          <p v-if="blacklistLoading" class="text-sm text-gray-500" role="status">
+          <p v-if="blacklistLoading" class="ui-text-medium-14 text-gray-500" role="status">
             读取黑名单中…
           </p>
           <OfflineState v-else-if="blacklistError && !blacklistLoaded" :retry="loadBlacklist" />
           <div v-else-if="!blacklistItems.length" class="blacklist-empty">
-            <div class="i-carbon-user-x-ray mb-3 text-4xl text-gray-300 dark:text-gray-500" />
+            <div class="i-carbon-user-x-ray ui-text-large-36 text-gray-300 dark:text-gray-500" />
             <span class="text-gray-500 dark:text-gray-400">暂无黑名单好友</span>
           </div>
           <ul v-else class="blacklist__list panel-list list-divider">
@@ -434,7 +434,7 @@ function putMosquito(friend: { gid: string }) {
                 <span v-else class="i-carbon-user" />
               </div>
               <div class="min-w-0 flex-1">
-                <strong class="block truncate text-sm">{{ item.name }}</strong>
+                <strong class="block truncate ui-text-medium-14">{{ item.name }}</strong>
               </div>
               <NButton size="small" secondary :disabled="blacklistBusy" @click="toggleBlacklist(item.gid)">
                 移出黑名单
@@ -449,7 +449,7 @@ function putMosquito(friend: { gid: string }) {
 
         <RanchGate v-else @retry="reloadList">
           <div v-if="loading && !listLoaded" class="friends__loading" role="status" aria-label="正在读取好友">
-            <span class="i-svg-spinners-90-ring-with-bg" />
+            <span class="ui-loading-ring" />
           </div>
           <EmptyState v-else-if="listLoaded && !friends.length" class="friends__empty" title="暂无好友" description="添加游戏好友后可以互相拜访牧场" icon="i-carbon-user-multiple" />
           <EmptyState v-else-if="listLoaded && !visible.length" class="friends__empty" title="没有匹配的好友" description="换个好友名称试试" icon="i-carbon-search" />
@@ -488,7 +488,7 @@ function putMosquito(friend: { gid: string }) {
                   </span>
                 </div>
                 <div class="friend-actions">
-                  <span v-if="!blacklistedSet.has(Number(friend.gid)) && (canHelpProduce(friend) || friend.canSteal || friend.canHelp)" class="friend-tags text-xs">
+                  <span v-if="!blacklistedSet.has(Number(friend.gid)) && (canHelpProduce(friend) || friend.canSteal || friend.canHelp)" class="friend-tags ui-text-tiny-12">
                     <span v-if="canHelpProduce(friend)">可帮生产</span>
                     <span v-if="friend.canSteal">可收取</span>
                     <span v-if="friend.canHelp">可清理</span>
@@ -519,11 +519,22 @@ function putMosquito(friend: { gid: string }) {
                     <template #icon><span class="i-carbon-wheat" /></template>
                     送草
                   </NButton>
-                  <NDropdown trigger="click" placement="bottom-end" :options="[{ key: 'blacklist', label: blacklistedSet.has(Number(friend.gid)) ? '移出黑名单' : '加入黑名单', disabled: blacklistBusy || !!blacklistError }]" @select="toggleBlacklist(friend.gid, friend)">
+                  <NDropdown
+                    trigger="click"
+                    placement="bottom-end"
+                    :options="[{
+                      key: 'blacklist',
+                      label: blacklistedSet.has(Number(friend.gid)) ? '移出黑名单' : '加入黑名单',
+                      disabled: blacklistBusy || !!blacklistError,
+                      props: blacklistedSet.has(Number(friend.gid)) ? undefined : { style: { '--n-font-size': 'var(--ui-font-size-small-13)' } },
+                    }]"
+                    @select="toggleBlacklist(friend.gid, friend)"
+                  >
                     <NButton size="small" quaternary circle title="更多操作" aria-label="更多操作">
                       <template #icon><span class="i-carbon-overflow-menu-horizontal" /></template>
                     </NButton>
                   </NDropdown>
+                  <span class="layout-flex-spacer" aria-hidden="true" />
                   <NButton class="friend-expand" size="small" quaternary circle :aria-expanded="selected === friend.gid" :aria-label="`${selected === friend.gid ? '收起' : '展开'}${friend.name}的牧场`" :disabled="disabled || blacklistedSet.has(Number(friend.gid))" @click="toggle(friend)">
                     <template #icon><span class="friend-chevron i-carbon-chevron-down" /></template>
                   </NButton>
@@ -531,13 +542,13 @@ function putMosquito(friend: { gid: string }) {
               </div>
 
               <div v-if="selected === friend.gid" class="friend-detail">
-                <div v-if="refreshing && !detail" class="flex justify-center my-6" role="status" aria-label="正在读取好友牧场">
-                  <span class="i-svg-spinners-90-ring-with-bg text-2xl text-green-600" />
+                <div v-if="refreshing && !detail" class="flex justify-center py-6" role="status" aria-label="正在读取好友牧场">
+                  <span class="ui-loading-ring text-green-600" />
                 </div>
                 <template v-else-if="detail">
-                  <p v-if="detail.notice" class="friend-detail__notice" role="alert">
-                    {{ detail.notice }}
-                  </p>
+                  <div v-if="detail.notice" class="friend-detail__notice-slot">
+                    <p class="friend-detail__notice" role="alert">{{ detail.notice }}</p>
+                  </div>
                   <div v-if="detailAnimals.length" class="friend-animals">
                     <RanchAnimalCard
                       v-for="entry in detailAnimals" :key="`${entry.penId}:${entry.animal.id}`" :animal="entry.animal"
@@ -548,9 +559,9 @@ function putMosquito(friend: { gid: string }) {
                     />
                   </div>
                 </template>
-                <p v-else-if="error" class="friend-detail__notice" role="alert">
-                  {{ error }}
-                </p>
+                <div v-else-if="error" class="friend-detail__notice-slot">
+                  <p class="friend-detail__notice" role="alert">{{ error }}</p>
+                </div>
               </div>
             </span></li>
           </ul>
@@ -596,7 +607,7 @@ function putMosquito(friend: { gid: string }) {
 }
 
 .friends__visitor-notice {
-  margin: 12px var(--panel-pad) 0 var(--ui-main-card-inset);
+  padding: 12px var(--panel-pad) 0 var(--ui-main-card-inset);
   color: var(--ui-muted);
   text-align: center;
 }
@@ -618,7 +629,7 @@ function putMosquito(friend: { gid: string }) {
 
 .friends__loading,
 .friends__empty {
-  margin-inline: var(--ui-main-card-inset) var(--panel-pad);
+  padding-inline: var(--ui-main-card-inset) var(--panel-pad);
 }
 
 .friends__loading {
@@ -712,7 +723,7 @@ function putMosquito(friend: { gid: string }) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 6px;
+  padding-block-start: 6px;
 }
 
 .f-tag {
@@ -724,7 +735,7 @@ function putMosquito(friend: { gid: string }) {
   border-radius: 7px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -748,7 +759,7 @@ function putMosquito(friend: { gid: string }) {
   border-radius: 7px;
   color: var(--ui-danger);
   background: var(--ui-danger-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -783,11 +794,12 @@ function putMosquito(friend: { gid: string }) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-block-start: 12px;
+  gap: 12px;
+  padding-block-start: 12px;
 }
 
 .blacklist > :not(.blacklist__list) {
-  margin-inline: var(--ui-main-card-inset) var(--panel-pad);
+  padding-inline: var(--ui-main-card-inset) var(--panel-pad);
 }
 
 .blacklist__item {
@@ -815,22 +827,19 @@ function putMosquito(friend: { gid: string }) {
 }
 
 .friend-animals {
-  margin-block-start: 12px;
+  padding-block-start: 12px;
+}
+
+.friend-detail__notice-slot {
+  padding: 8px 12px;
 }
 
 .friend-detail__notice {
-  margin: 8px 12px;
+  margin: 0;
   border-radius: 10px;
   color: var(--ui-danger);
   background: var(--ui-danger-soft);
   font-size: var(--ui-font-size-small-13);
-}
-
-@media (max-width: 1199px) {
-  .friend-pen__animals {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-  }
 }
 
 @media (max-width: 767px) {

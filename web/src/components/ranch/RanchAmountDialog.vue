@@ -115,7 +115,7 @@ watch(limit, (maximum) => {
 
 .amount__item small {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .amount__well {

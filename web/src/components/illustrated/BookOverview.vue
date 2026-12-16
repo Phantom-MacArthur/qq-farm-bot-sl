@@ -81,12 +81,18 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
 }
 
 .book-overview--embedded {
+  grid-template-columns: var(--ui-main-card-inset) 56px 12px minmax(0, 1fr) 12px auto var(--ui-main-card-inset);
+  column-gap: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
 }
+
+.book-overview--embedded > .book-overview__badge { grid-column: 2; }
+.book-overview--embedded > .book-overview__main { grid-column: 4; }
+.book-overview--embedded > .book-overview__actions { grid-column: 6; }
 
 .book-overview__badge {
   display: flex;
@@ -114,8 +120,8 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
 }
 
 .book-overview__badge small {
-  margin-top: 2px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding-block-start: 2px;
+  font-size: var(--ui-font-size-tiny-12);
   opacity: 0.8;
 }
 
@@ -160,7 +166,7 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -185,7 +191,7 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
   justify-content: space-between;
   gap: 12px;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 /* 说明文字先省略，右侧数值（如 860 / 1000）始终完整 */
@@ -219,10 +225,9 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
   border-top: 1px solid var(--ui-border);
 }
 
-/* 嵌入标题栏时分隔线抵消 BookToolbar 概览区的左右留白，与卡片等宽 */
+/* 嵌入标题栏时分隔线跨过两侧留白，与卡片等宽。 */
 .book-overview--embedded .book-overview__extra {
-  margin-inline: calc(-1 * var(--ui-main-card-inset));
-  padding-inline: var(--ui-main-card-inset) var(--ui-main-card-inset);
+  padding-inline: var(--ui-main-card-inset);
 }
 
 :slotted(.book-chip) {
@@ -233,14 +238,14 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
   border-radius: 999px;
   color: var(--ui-primary);
   background: var(--ui-primary-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 18px;
 }
 
 :slotted(.book-chip-label) {
-  margin-right: 2px;
+  padding-inline-end: 2px;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 24px;
 }
 </style>

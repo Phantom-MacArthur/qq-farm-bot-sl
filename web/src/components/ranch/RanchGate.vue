@@ -39,15 +39,17 @@ async function acknowledge() {
     <OfflineState :retry="presence === 'online' ? () => emit('retry') : undefined" />
   </slot>
   <div v-else-if="!state && !error" class="ranch-gate__loading" role="status" aria-label="正在读取牧场">
-    <span class="i-svg-spinners-90-ring-with-bg" />
+    <span class="ui-loading-ring" />
   </div>
   <EmptyState v-else-if="!state.unlocked" title="牧场尚未开放" :description="state.reason" icon="i-carbon-locked" />
   <template v-else>
     <div v-for="operation in state.pendingOperations" :key="operation.id" class="ranch-gate__message" role="status">
       <span class="min-w-0 flex-1">
-        {{ operation.label }}
-        <span v-for="cost in operation.costs" :key="cost.resourceKey" class="ml-2">{{ cost.name }} ×{{ cost.amount }}</span>
-        <span class="mt-1 block">{{ operation.message }}</span>
+        <span class="flex flex-wrap gap-x-2">
+          <span>{{ operation.label }}</span>
+          <span v-for="cost in operation.costs" :key="cost.resourceKey">{{ cost.name }} ×{{ cost.amount }}</span>
+        </span>
+        <span class="block pt-1">{{ operation.message }}</span>
       </span>
       <NButton size="small" :disabled="busy" @click="pending = operation">
         核对结果

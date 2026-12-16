@@ -1,7 +1,7 @@
 import type { Ref } from 'vue'
 import { watch } from 'vue'
 
-const PANEL_SCROLL_SELECTOR = '.panel-scroll-layout > .panel-scroll-body:not(.mystery-body), .panel-scroll-layout > .margin-content > .panel-scroll-body:not(.mystery-body), .mystery-body > .history-list, .pet-travel > .panel-scroll-body'
+const PANEL_SCROLL_SELECTOR = '.panel-scroll-layout > .panel-scroll-body:not(.mystery-body), .panel-scroll-layout > .margin-content > .panel-scroll-body:not(.mystery-body), .mystery-body > .history-list, .pet-travel > .panel-scroll-body, .pet-travel__body--memory .memory__scroll'
 const TRACK_WIDTH = 8
 const TRACK_INSET_TOP = 4
 const TRACK_INSET_BOTTOM = 6
@@ -36,6 +36,7 @@ function isScrollable(overflow: string) {
 }
 
 function attachFloatingScrollbar(el: HTMLElement, host: HTMLElement, scheduleRefresh: () => void) {
+  const outerHost = host !== el.parentElement
   const releaseHost = retainHost(host)
   const track = document.createElement('div')
   const thumb = document.createElement('div')
@@ -108,11 +109,14 @@ function attachFloatingScrollbar(el: HTMLElement, host: HTMLElement, scheduleRef
     }
     children = nextChildren
 
-    const { overflowX, overflowY, visibility } = getComputedStyle(el)
+    const style = getComputedStyle(el)
+    const { overflowX, overflowY, visibility } = style
+    const bottomInset = Number.parseFloat(style.getPropertyValue('--floating-scrollbar-bottom-inset'))
+    const trackBottomInset = Number.isFinite(bottomInset) ? bottomInset : TRACK_INSET_BOTTOM
     const needsNativeX = overflowX === 'scroll' || (isScrollable(overflowX) && el.scrollWidth > el.clientWidth)
-    active = visibility === 'visible' && el.offsetParent === host && isScrollable(overflowY)
+    active = visibility === 'visible' && (outerHost ? host.contains(el) : el.offsetParent === host) && isScrollable(overflowY)
       && !needsNativeX && el.scrollHeight > el.clientHeight
-      && el.clientHeight > TRACK_INSET_TOP + TRACK_INSET_BOTTOM + MIN_THUMB_HEIGHT
+      && el.clientHeight > TRACK_INSET_TOP + trackBottomInset + MIN_THUMB_HEIGHT
       && el.clientWidth > TRACK_WIDTH + TRACK_GAP
 
     el.classList.toggle('has-floating-scrollbar', active)
@@ -125,9 +129,13 @@ function attachFloatingScrollbar(el: HTMLElement, host: HTMLElement, scheduleRef
     }
 
     // offset 相对父级 padding box，包含实际留白；只覆盖正文的滚动口，避开固定分页等兄弟节点。
-    trackHeight = el.clientHeight - TRACK_INSET_TOP - TRACK_INSET_BOTTOM
-    track.style.top = `${el.offsetTop + el.clientTop + TRACK_INSET_TOP}px`
-    track.style.left = `${el.offsetLeft + el.clientLeft + el.clientWidth - TRACK_WIDTH - TRACK_GAP}px`
+    trackHeight = el.clientHeight - TRACK_INSET_TOP - trackBottomInset
+    const top = outerHost
+      ? el.getBoundingClientRect().top - host.getBoundingClientRect().top - host.clientTop
+      : el.offsetTop
+    const right = outerHost ? host.clientWidth : el.offsetLeft + el.clientLeft + el.clientWidth
+    track.style.top = `${top + el.clientTop + TRACK_INSET_TOP}px`
+    track.style.left = `${right - TRACK_WIDTH - TRACK_GAP}px`
     track.style.height = `${trackHeight}px`
     updateThumb()
   }
@@ -189,7 +197,10 @@ function isTrackNode(node: Node) {
 }
 
 /** 在页面正文统一发现面板滚动区；路由切换或筛选替换节点时按原节点清理。 */
-export function usePanelFloatingScrollbars(root: Ref<HTMLElement | null>) {
+export function usePanelFloatingScrollbars(
+  root: Ref<HTMLElement | null>,
+  resolveHost: (panel: HTMLElement) => HTMLElement | null = panel => panel.parentElement,
+) {
   watch(root, (el, _previous, onCleanup) => {
     if (!el)
       return
@@ -203,16 +214,19 @@ export function usePanelFloatingScrollbars(root: Ref<HTMLElement | null>) {
       frame = undefined
       const panels = new Set(page.querySelectorAll<HTMLElement>(PANEL_SCROLL_SELECTOR))
       for (const [el, binding] of bindings) {
-        if (!panels.has(el) || el.parentElement !== binding.host) {
+        if (!panels.has(el) || resolveHost(el) !== binding.host) {
           binding.cleanup()
           bindings.delete(el)
         }
       }
       for (const el of panels) {
         let binding = bindings.get(el)
-        if (!binding && el.parentElement) {
-          binding = attachFloatingScrollbar(el, el.parentElement, scheduleRefresh)
-          bindings.set(el, binding)
+        if (!binding) {
+          const host = resolveHost(el)
+          if (host) {
+            binding = attachFloatingScrollbar(el, host, scheduleRefresh)
+            bindings.set(el, binding)
+          }
         }
         binding?.refresh()
       }

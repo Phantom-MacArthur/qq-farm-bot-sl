@@ -5,6 +5,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
+import TradeQuantityInput from '@/components/commerce/TradeQuantityInput.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
@@ -153,6 +154,7 @@ onUnmounted(() => {
       </span></div>
 
       <div class="mystery-body panel-scroll-body panel-scroll-body--bleed panel-end-space">
+        <div class="mystery-inset">
         <div v-if="!isOffline && ((error && mystery) || notice)" class="shop-message" :class="{ 'is-success': !!notice && !error }" role="status">
           <span>{{ error || notice }}</span>
           <RefreshButton v-if="error" label="重新读取" size="small" @click="commerceStore.fetchMystery(currentAccountId)" />
@@ -198,6 +200,7 @@ onUnmounted(() => {
             <span class="i-carbon-information" aria-hidden="true" />{{ purchaseHint }}
           </p>
         </article>
+        </div>
 
         <!-- 在访时购买历史接在货品卡下方，两者共用正文滚动区。 -->
         <template v-if="currentAccountId && presence === 'online' && (mysteryHistoryLoaded || mysteryHistory.length)">
@@ -239,12 +242,16 @@ onUnmounted(() => {
               <span>×{{ mystery.npc.reward.count }}</span>
             </div>
             <dl class="dialog-summary">
+              <div class="dialog-summary__quantity">
+                <dt>购买数量</dt>
+                <dd><TradeQuantityInput :count="1" :max="1" label="购买数量" disabled /></dd>
+              </div>
               <div><dt>总价</dt><dd>{{ mystery.npc.price.count.toLocaleString() }} {{ mystery.npc.price.name }}</dd></div>
-              <div><dt>购买后余额</dt><dd>{{ mystery.npc.price.balance === null ? '--' : Math.max(0, mystery.npc.price.balance - mystery.npc.price.count).toLocaleString() }}</dd></div>
+              <div><dt>购买后余额</dt><dd>{{ mystery.npc.price.balance === null ? '暂不可用' : Math.max(0, mystery.npc.price.balance - mystery.npc.price.count).toLocaleString() }}</dd></div>
             </dl>
             <div class="dialog-actions">
               <button type="button" class="dialog-confirm" :disabled="mysteryPurchasing || !canPurchase" @click="confirmPurchase">
-                <div v-if="mysteryPurchasing" class="i-carbon-circle-dash animate-spin" />
+                <div v-if="mysteryPurchasing" class="ui-loading-ring" />
                 <div v-else class="i-carbon-shopping-cart-plus" />
                 {{ mysteryPurchasing ? '购买中' : '购买' }}
               </button>
@@ -291,8 +298,16 @@ onUnmounted(() => {
   flex-basis: 0;
 }
 
-.mystery-body > :not(.history-list) {
-  margin-inline: var(--ui-main-card-inset) var(--panel-pad, var(--ui-main-card-inset));
+.mystery-inset {
+  display: grid;
+  grid-template-columns: var(--ui-main-card-inset) minmax(0, 1fr) var(--panel-pad, var(--ui-main-card-inset));
+  row-gap: 12px;
+}
+.mystery-inset > * {
+  grid-column: 2;
+}
+.mystery-inset:empty {
+  display: none;
 }
 
 .shop-message {
@@ -325,23 +340,23 @@ onUnmounted(() => {
 }
 
 .merchant-status__text {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-overflow: ellipsis;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
 .merchant-discount {
-  margin-left: auto;
   flex: none;
   padding: 2px 10px;
   border-radius: 999px;
   color: #fff;
   background: var(--ui-danger-fill);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
   line-height: 20px;
 }
@@ -409,28 +424,22 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.merchant-offer__info p {
-  margin: 0;
-  color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
-  font-variant-numeric: tabular-nums;
-}
-
-.merchant-offer__info del,
 .merchant-price del {
-  margin-left: 6px;
+  padding-inline-start: 6px;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .merchant-price {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 4px;
   color: var(--ui-warning);
   font-size: var(--ui-font-size-large-15);
   font-variant-numeric: tabular-nums;
+}
+.merchant-offer__info {
+  gap: 8px;
 }
 
 .merchant-price :deep(.item-image) {
@@ -451,14 +460,14 @@ onUnmounted(() => {
   margin: 0;
   padding: 10px 18px 14px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
 .merchant-hint span {
   flex: none;
-  margin-top: 3px;
+  align-self: baseline;
 }
 
 /* 来访商人卡：与购买历史同在正文里，按内容收缩不参与弹性高度分配。 */
@@ -489,7 +498,7 @@ onUnmounted(() => {
   flex: 1 1 auto;
   min-height: 0;
   place-items: center;
-  margin-block: 12px 0;
+  padding: 12px var(--ui-main-card-inset) 0;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
   text-align: center;
@@ -503,6 +512,8 @@ onUnmounted(() => {
 }
 
 .history-row__main {
+  display: grid;
+  gap: 2px;
   min-width: 0;
   flex: 1;
 }
@@ -523,13 +534,14 @@ onUnmounted(() => {
 }
 
 .history-row__meta {
-  margin-top: 2px;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
 .history-row__cost {
+  display: grid;
+  gap: 2px;
   flex: none;
   text-align: right;
 }
@@ -543,9 +555,8 @@ onUnmounted(() => {
 }
 
 .history-row__discount {
-  margin-top: 2px;
   color: var(--ui-warning);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .purchase-overlay {
@@ -569,29 +580,6 @@ onUnmounted(() => {
   background: var(--ui-surface-strong);
   box-shadow: var(--ui-shadow-lg);
 }
-.dialog-close {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border: 1px solid var(--ui-border);
-  border-radius: 9px;
-  color: var(--ui-muted);
-  background: var(--ui-surface);
-  cursor: pointer;
-}
-.dialog-kicker {
-  color: var(--ui-violet);
-  font-size: var(--ui-content-item-font-height-tiny-12);
-  font-weight: var(--fw-700);
-}
-.purchase-dialog h2 {
-  margin: 4px 42px 18px 0;
-  font-size: var(--ui-font-size-large-15);
-}
 .dialog-goods {
   display: flex;
   align-items: center;
@@ -605,40 +593,34 @@ onUnmounted(() => {
   width: 64px;
   height: 64px;
 }
-.dialog-goods > div:last-child {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-.dialog-goods strong {
-  overflow: hidden;
-  font-size: var(--ui-font-size-large-15);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .dialog-goods span {
-  margin-top: 3px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
-}
-.dialog-summary {
-  margin: 14px 0 18px;
+  font-size: var(--ui-font-size-tiny-12);
 }
 .dialog-summary > div {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 2px;
-  border-bottom: 1px solid var(--ui-border);
+  padding: 9px 14px;
+}
+.dialog-summary > div + div {
+  border-top: 1px solid var(--ui-border);
 }
 .dialog-summary dt {
+  flex: none;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .dialog-summary dd {
   margin: 0;
   color: var(--ui-warning);
   font-weight: var(--fw-700);
+}
+.dialog-summary__quantity {
+  gap: 12px;
+}
+.dialog-summary__quantity dd {
+  min-width: 0;
 }
 .dialog-actions {
   display: grid;
@@ -663,8 +645,7 @@ onUnmounted(() => {
   color: white;
   background: var(--ui-primary-fill);
 }
-.dialog-actions button:disabled,
-.dialog-close:disabled {
+.dialog-actions button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -688,9 +669,8 @@ onUnmounted(() => {
 
 <style scoped>
 .purchase-dialog { width: 300px; max-width: 100%; padding: 0; }
-.dialog-intro { margin: 12px; text-align: center; font-weight: var(--fw-400); }
-.dialog-goods { margin: 12px; padding: 0; background: transparent; justify-content: center; }
-.dialog-summary { margin: 0; padding: 0; border-top: 1px solid var(--ui-border); }
-.dialog-summary > div { margin: 12px; }
-.dialog-actions { margin: 12px; padding: 0; display: grid; grid-template-columns: 1fr 1fr; }
+.dialog-intro { padding: 12px; text-align: center; font-weight: var(--fw-400); }
+.dialog-goods { padding: 0 12px 12px; background: transparent; justify-content: center; }
+.dialog-summary { border-top: 1px solid var(--ui-border); }
+.dialog-actions { padding: 12px; grid-template-columns: 1fr 1fr; }
 </style>

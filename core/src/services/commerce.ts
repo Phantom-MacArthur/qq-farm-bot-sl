@@ -654,6 +654,8 @@ async function purchaseMysteryOffer(
 }
 
 module.exports = {
+    currencyBalances,
+    serializePurchase,
     getPropsShop,
     purchaseProps,
     getPetShop,

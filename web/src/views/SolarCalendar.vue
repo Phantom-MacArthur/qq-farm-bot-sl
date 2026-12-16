@@ -13,6 +13,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import PageTabs from '@/components/PageTabs.vue'
+import { usePathTab } from '@/router/usePathTab'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
@@ -38,6 +39,13 @@ const error = ref('')
 const firstReadFailed = computed(() => !!error.value && !calendarData.value)
 const showOffline = computed(() => isOffline.value || firstReadFailed.value)
 const seasonId = ref(0)
+const seasonPath = usePathTab<string>('')
+watch(seasonPath, () => ensureSeasonSelected())
+
+function selectSeason(value: number) {
+  seasonId.value = value
+  seasonPath.value = String(value)
+}
 const questionId = ref(0)
 const answer = ref<number | null>(null)
 const receivedAt = ref(Date.now())
@@ -54,7 +62,10 @@ const seasonTabs = computed<{ id: number, name: string }[]>(() => {
   return lastSeasons.value.length ? lastSeasons.value : FALLBACK_SEASONS
 })
 function ensureSeasonSelected() {
-  if (!seasonTabs.value.some(v => v.id === seasonId.value))
+  const fromPath = Number(seasonPath.value)
+  if (seasonTabs.value.some(season => season.id === fromPath))
+    seasonId.value = fromPath
+  else if (!seasonTabs.value.some(v => v.id === seasonId.value))
     seasonId.value = seasonTabs.value[seasonTabs.value.length - 1]?.id || 0
 }
 const events = computed<any[]>(() => visibleEvents(calendarData.value?.events || [], season.value, calendarData.value?.seasons || []))
@@ -241,7 +252,7 @@ onUnmounted(() => sequence++)
 
 <template>
   <div class="solar fixed-content-page">
-    <PageTabs v-model:value="seasonId" class="solar-tabs">
+    <PageTabs :value="seasonId" @update:value="selectSeason" class="solar-tabs">
       <NTab v-for="entry in seasonTabs" :key="entry.id" :name="entry.id" :disabled="busy">
         <span class="inline-flex items-center gap-2">
           <span
@@ -261,7 +272,7 @@ onUnmounted(() => sequence++)
       <small>节令进度按当前账号读取</small>
     </div>
     <div v-else-if="!showOffline && !calendarData" class="solar-empty panel-scroll-body">
-      <span :class="busy ? 'i-carbon-renew animate-spin' : 'i-carbon-calendar'" />
+      <span :class="busy ? 'ui-loading-ring' : 'i-carbon-calendar'" />
       <strong>{{ error || (busy ? '正在读取节令日历' : '暂未获取到节令日历') }}</strong>
       <RefreshButton
         class="solar-refresh"
@@ -315,10 +326,12 @@ onUnmounted(() => sequence++)
 
       <ol class="term-list panel-list" aria-label="节令列表">
         <li v-for="event in events" :key="event.id" class="term" :class="`term--${phase(event)}`">
-          <div class="date-leaf" aria-hidden="true">
-            <span class="date-leaf__month">{{ leaf(event).month }}</span>
-            <b class="date-leaf__day">{{ leaf(event).day }}</b>
-            <span class="date-leaf__until">{{ leaf(event).until }}</span>
+          <div class="term__date" aria-hidden="true">
+            <div class="date-leaf">
+              <span class="date-leaf__month">{{ leaf(event).month }}</span>
+              <b class="date-leaf__day">{{ leaf(event).day }}</b>
+              <span class="date-leaf__until">{{ leaf(event).until }}</span>
+            </div>
           </div>
 
           <div class="term__body">
@@ -410,12 +423,15 @@ onUnmounted(() => sequence++)
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  margin-top: 20px;
   padding: 56px 20px;
   border: 1px dashed var(--ui-border-strong);
   border-radius: var(--ui-radius-card);
   color: var(--ui-muted);
   text-align: center;
+}
+.solar:has(> .solar-empty)::before {
+  content: '';
+  flex: 0 0 20px;
 }
 .solar-empty > span {
   font-size: var(--ui-font-size-large-15);
@@ -444,6 +460,7 @@ onUnmounted(() => sequence++)
 }
 .season-bar__progress {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 12px;
   font-size: var(--ui-font-size-small-13);
@@ -482,8 +499,8 @@ onUnmounted(() => sequence++)
 }
 
 /* 刷新键：走全局 .panel-refresh 模板（primary 实底 + 图标 + 文案），靠右对齐 */
-.solar-refresh {
-  margin-left: auto;
+.solar-empty .solar-refresh {
+  align-self: flex-end;
 }
 
 /* 行背景和分隔线铺满内容栏，日历图标沿用模板自带的 12px 外边距。 */
@@ -509,8 +526,12 @@ onUnmounted(() => sequence++)
   padding-block-end: 0;
 }
 
-.term:last-child .date-leaf {
-  margin-block-end: 0;
+.term__date {
+  display: grid;
+  padding: 12px;
+}
+.term:last-child .term__date {
+  padding-block-end: 0;
 }
 .term--open {
   background: var(--seal-soft);
@@ -567,7 +588,7 @@ onUnmounted(() => sequence++)
   border-radius: 999px;
   color: var(--ui-muted);
   background: var(--ui-bg-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -589,7 +610,7 @@ onUnmounted(() => sequence++)
   /* 诗句整句不换行：每句一行展示，句与句也不折到下一行 */
   flex-wrap: nowrap;
   gap: 0 18px;
-  margin: 8px 0 0;
+  padding-block-start: 8px;
   color: var(--ui-muted);
   font-family: var(--serif);
   font-size: var(--ui-font-size-medium-14);
@@ -609,7 +630,7 @@ onUnmounted(() => sequence++)
   display: grid;
   align-content: start;
   gap: 8px;
-  margin-inline-start: var(--term-inset);
+  padding-inline-start: var(--term-inset);
 }
 .reward-line {
   display: grid;
@@ -631,8 +652,7 @@ onUnmounted(() => sequence++)
   flex-wrap: wrap;
   gap: 6px 14px;
   min-width: 0;
-  /* 奖励图标紧贴「节令奖励」标签 */
-  margin-left: 8px;
+  padding-inline-start: 8px;
 }
 .chip {
   display: inline-flex;
@@ -671,7 +691,7 @@ onUnmounted(() => sequence++)
 }
 .term__tips span {
   flex: none;
-  margin-top: 3px;
+  align-self: baseline;
 }
 
 /* 宽屏：节令是按时间排列的序列，保持单列时间线。
@@ -694,17 +714,17 @@ onUnmounted(() => sequence++)
   }
   /* 诗句一律不换行：正文列取 max-content 并保留 284px 下限
      （一局诗句两段并排：126 + 18 + 140），无诗句的行奖励起点不漂移；
-     与奖励列的 50px 间距改由正文自身 margin-right 承担。 */
+     正文列末尾预留 50px 再接奖励列。 */
   .term__body {
     width: max-content;
     max-width: none;
-    min-width: 284px;
-    margin-right: 50px;
+    min-width: 334px;
+    padding-inline-end: 50px;
   }
   .term__rewards {
     grid-column: auto;
     align-self: center;
-    margin-inline-start: 0;
+    padding-inline-start: 0;
   }
   /* 奖励栏用全局的 max-content 三栏即可，无需在此重复覆盖。 */
 }
@@ -741,7 +761,7 @@ onUnmounted(() => sequence++)
 .answer-options {
   display: grid;
   gap: 10px;
-  margin-top: 12px;
+  padding-block-start: 12px;
 }
 .answer-options label {
   display: flex;
@@ -803,9 +823,11 @@ onUnmounted(() => sequence++)
 }
 .answer-options label small {
   flex-shrink: 0;
-  margin-left: auto;
   color: var(--ui-danger);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
+}
+.answer-options__text {
+  flex: 1 1 auto;
 }
 .answer-options label .answer-options__correct {
   padding: 2px 6px;

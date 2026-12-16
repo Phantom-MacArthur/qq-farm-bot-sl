@@ -43,12 +43,12 @@ const activeWxPusherUid = computed({
   <!-- 外层 SettingsPanel 已经是一张白卡，这里再套一层 page-card-surface 会在面板里多出一圈
        1px 描边和投影，外围与圆角处看起来就是灰边；本组件只负责排内容。 -->
   <div>
-    <div class="space-y-3">
+    <div class="gap-y-3 flex flex-col">
       <!-- 推送渠道与凭据同一行且全部等宽：渠道下拉不再固定 180px 短于输入框。 -->
       <div class="flex flex-wrap items-end gap-3">
         <div class="min-w-[180px] flex flex-1 flex-col gap-1.5">
           <div class="flex items-center justify-between">
-            <span class="text-sm text-gray-700 font-medium dark:text-gray-300">推送渠道</span>
+            <span class="ui-text-medium-14 text-gray-700 font-medium dark:text-gray-300">推送渠道</span>
             <!-- 官网常驻下划线，悬停变蓝；BaseButton 上的颜色类需要 ! 前缀才压得住 naive-ui -->
             <BaseButton
               variant="text"
@@ -114,7 +114,7 @@ const activeWxPusherUid = computed({
           />
         </div>
       </div>
-      <p class="text-sm text-gray-500">保存后，通知只通过所选渠道发送。</p>
+      <p class="ui-text-medium-14 text-gray-500">保存后，通知只通过所选渠道发送。</p>
     </div>
   </div>
 </template>

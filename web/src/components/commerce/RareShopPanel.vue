@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatMallLimit } from '@/utils/mall-purchase'
 import { formatCompactAmount } from '@/utils/format-number'
 import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
 import type { RareShopSlotDto } from '@/stores/commerce'
@@ -146,7 +147,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="rare-shop panel-fill">
-    <section class="rare-page page-card-surface panel-scroll-layout margin-shell"><div class="margin-content !m-0">
+    <section class="rare-page page-card-surface panel-scroll-layout margin-shell"><div class="margin-content layout-inset-0">
     <header class="panel-titlebar panel-titlebar--flush margin-shell"><div class="margin-content rare-heading">
     <CommerceShopBar
       :status="status"
@@ -196,7 +197,7 @@ onBeforeUnmount(() => {
 
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="稀有货架与余额按当前账号读取" icon="i-carbon-user-avatar" />
     <div v-else-if="rareLoading && !rare" class="shop-loading">
-      <span class="i-svg-spinners-90-ring-with-bg" />
+      <span class="ui-loading-ring" />
     </div>
     <EmptyState v-else-if="!rare && error" tone="error" title="稀有商店读取失败" :description="error" icon="i-carbon-warning-alt">
       <NButton secondary @click="load">
@@ -218,7 +219,7 @@ onBeforeUnmount(() => {
             <b>×{{ slot.remaining }}</b>
           </span>
         </div>
-        <div class="goods-card__meta">限购 {{ slot.boughtCount }}/{{ slot.totalLimit }}</div>
+        <div class="goods-card__meta"><span class="commerce-limit">{{ formatMallLimit('限购', slot.boughtCount, slot.totalLimit) }}</span></div>
         <NButton type="primary" class="goods-card__purchase" :disabled="!canBuy(slot)" :loading="rarePurchasingIndex === slot.index" @click="choose(slot)">
           <template v-if="!soldOut(slot)">
             <CommerceItemImage :src="slot.price.image" :alt="slot.price.name" size="sm" />
@@ -254,314 +255,53 @@ onBeforeUnmount(() => {
   </div>
 </template>
 
+<style scoped src="./mall-goods.css" />
+
 <style scoped>
-.rare-shop {
+.rare-shop,
+.rare-content {
   display: flex;
   flex-direction: column;
-  gap: 0;
 }
-
-.rare-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.rare-page {
+  min-height: 0;
 }
-
-.rare-hint {
-  margin: 0;
-  color: var(--ui-muted);
-  font-size: 12px;
-}
-
-.rare-toolbar__info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.rare-heading > :deep(*) {
+  flex: 1;
   min-width: 0;
 }
-
-.rare-hint--ad {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--ui-primary);
-  font-variant-numeric: tabular-nums;
+.rare-content:has(.rare-grid) {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  grid-template-rows: 12px auto 12px;
+  align-content: start;
 }
-
-.rare-hint--ad.is-empty {
+.rare-content:has(.rare-grid)::after {
+  content: none;
+}
+.rare-grid {
+  grid-area: 2 / 2;
+}
+.rare-refresh-count {
+  flex: 1 1 auto;
+  white-space: nowrap;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-size-small-13);
+}
+.rare-refresh-count > span {
   color: var(--ui-warning);
 }
-
-.rare-notes {
+.rare-instructions {
   display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface-soft);
-  list-style: none;
-  color: var(--ui-muted);
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-.rare-notes li {
-  display: flex;
-  align-items: flex-start;
   gap: 6px;
 }
-
-.rare-notes li > span:first-child {
-  flex: none;
-  margin-top: 1px;
-  color: var(--ui-primary);
-  font-size: 14px;
+.rare-instructions p {
+  white-space: nowrap;
 }
-
-.rare-notes strong {
-  color: var(--ui-ink);
-  font-weight: var(--fw-650);
-}
-
 .shop-loading {
   display: grid;
   min-height: 240px;
   place-items: center;
   color: var(--ui-primary);
-  font-size: 28px;
 }
-
-.rare-card {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: 66px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--ui-shadow-sm);
-}
-
-.rare-card.is-unavailable {
-  opacity: 0.66;
-}
-
-.rare-card__visual {
-  position: relative;
-}
-
-.rare-card__visual :deep(.item-image) {
-  width: 66px;
-  height: 66px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--ui-surface-soft);
-}
-
-.rare-tag {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  padding: 0 6px;
-  border-radius: 6px;
-  color: var(--ui-danger);
-  background: var(--ui-danger-soft);
-  font-size: 11px;
-  font-weight: var(--fw-700);
-}
-
-.rare-stock {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  padding: 0 5px;
-  border-radius: 6px;
-  color: #fff;
-  background: rgb(0 0 0 / 55%);
-  font-size: 11px;
-  font-weight: var(--fw-700);
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-
-.rare-card__main {
-  min-width: 0;
-}
-
-.rare-card__name {
-  margin: 0;
-  overflow: hidden;
-  color: var(--ui-ink);
-  font-size: 14px;
-  font-weight: var(--fw-650);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rare-card__count,
-.rare-card__status {
-  margin: 3px 0 0;
-  color: var(--ui-muted);
-  font-size: 12px;
-}
-
-.rare-card__limit {
-  margin-left: 8px;
-  color: var(--ui-ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.rare-card__status.is-warn {
-  color: var(--ui-warning);
-}
-
-.rare-card__buy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
-}
-
-.rare-price {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-variant-numeric: tabular-nums;
-}
-
-.rare-price :deep(.item-image) {
-  width: 20px;
-  height: 20px;
-  border: 0;
-  background: transparent;
-}
-
-.rare-price strong {
-  color: var(--ui-ink);
-  font-size: 13px;
-}
-
-.rare-dialog {
-  width: min(460px, 92vw);
-}
-
-.rare-dialog p {
-  margin: 0;
-  color: var(--ui-muted);
-  font-size: 13px;
-  line-height: 1.6;
-}
-
-.rare-dialog__body {
-  display: grid;
-  gap: 8px;
-}
-
-.rare-dialog__item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.rare-dialog__item strong {
-  color: var(--ui-ink);
-}
-
-.rare-dialog__item p {
-  margin-top: 4px;
-}
-
-.rare-dialog__count {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 12px;
-  color: var(--ui-ink);
-  font-size: 13px;
-}
-
-.rare-stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.rare-stepper__max {
-  min-width: 34px;
-  height: 32px;
-  padding: 0 6px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  color: var(--ui-ink);
-  background: var(--ui-surface-soft);
-  cursor: pointer;
-}
-
-.rare-dialog__playing {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--ui-primary);
-  font-size: 22px;
-}
-
-.rare-stepper__max:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.rare-dialog__total {
-  margin-top: 12px !important;
-  color: var(--ui-primary) !important;
-  font-weight: var(--fw-600);
-}
-
-.rare-dialog__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-</style>
-
-<style scoped>
-.rare-page { min-height: 0; }
-.rare-heading { width: auto; }
-.rare-heading > :deep(*) { flex: 1; min-width: 0; }
-.rare-content { display: flex; flex-direction: column; gap: 12px; }
-.rare-content > :is(.rare-toolbar, .rare-notes, .rare-grid) { margin: 12px; }
-.rare-content > :is(.rare-toolbar, .rare-notes, .rare-grid):last-child { margin-block-end: 0; }
-.rare-content::after { block-size: 0; flex-basis: 0; }
-.rare-card { border-radius: var(--ui-radius-card); background: var(--ui-surface); box-shadow: none; }
-.rare-card__name { font-weight: var(--fw-400); }
-</style>
-
-<style scoped>
-.rare-refresh-count { margin-right: auto; white-space: nowrap; color: var(--ui-muted); font-size: var(--ui-font-size-small-13); }
-.rare-refresh-count > span { color: var(--ui-warning); }
-.rare-instructions { display: grid; gap: 6px; }
-.rare-instructions p { margin: 0; white-space: nowrap; }
-</style>
-
-<style scoped>
-.rare-card__main,
-.rare-card__buy { white-space: nowrap; }
-.rare-card__count,
-.rare-card__status { overflow: hidden; text-overflow: ellipsis; }
-</style>
-
-<style scoped src="./mall-goods.css"></style>
-<style scoped>
-.rare-card { display: flex; padding: 0; border: 0; background: var(--ui-surface-strong); }
-.rare-content:has(.rare-grid) { background: transparent; }
-</style>
-<style scoped>
-.rare-card.is-unavailable { opacity: 1; }
-</style>
-
-<style scoped>
-.rare-card.goods-card { border: 1px solid var(--ui-border); }
 </style>

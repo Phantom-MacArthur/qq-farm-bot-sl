@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { NTab } from 'naive-ui/es/tabs'
-import { computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { usePathTab } from '@/router/usePathTab'
 import ItemsCatalog from '@/components/catalog/ItemsCatalog.vue'
 import SeedsCatalog from '@/components/catalog/SeedsCatalog.vue'
 import CollectionsPanel from '@/components/CollectionsPanel.vue'
@@ -10,16 +9,7 @@ import MutationCatalogPanel from '@/components/MutationCatalogPanel.vue'
 import PageTabs from '@/components/PageTabs.vue'
 
 type BookTab = 'seeds' | 'crop' | 'mutant' | 'collection' | 'catalog' | 'items'
-const BOOK_TABS: BookTab[] = ['seeds', 'crop', 'mutant', 'collection', 'catalog', 'items']
-const route = useRoute()
-const router = useRouter()
-const currentTab = computed<BookTab>({
-  get: () => {
-    const tab = route.query.tab as BookTab | undefined
-    return tab && BOOK_TABS.includes(tab) ? tab : 'seeds'
-  },
-  set: tab => void router.replace({ query: { ...route.query, tab: tab === 'seeds' ? undefined : tab } }),
-})
+const currentTab = usePathTab<BookTab>('seeds')
 </script>
 
 <template>

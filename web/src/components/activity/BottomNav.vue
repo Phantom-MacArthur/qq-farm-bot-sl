@@ -102,6 +102,7 @@ button[data-active] {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 .activity-nav__copy strong {
   overflow: hidden;
@@ -111,10 +112,9 @@ button[data-active] {
   white-space: nowrap;
 }
 .activity-nav__copy small {
-  margin-top: 2px;
   overflow: hidden;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -52,7 +52,7 @@ useReconnectRefresh(refreshActivity)
         <strong>请先选择账号</strong><span>活动数据按当前账号加载</span>
       </div>
       <div v-else-if="loading && !qixi" class="activity-state detail-state">
-        <div class="activity-spinner" /><strong>正在加载鹊桥活动</strong>
+        <div class="ui-loading-ring" /><strong>正在加载鹊桥活动</strong>
       </div>
       <template v-else>
         <div v-if="error || actionError || notice" class="activity-message" :class="{ success: notice && !error && !actionError }" role="status">

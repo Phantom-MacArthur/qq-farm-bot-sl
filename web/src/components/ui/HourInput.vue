@@ -57,7 +57,7 @@ function handleKeydown(event: KeyboardEvent) {
         </div>
       </template>
     </NInput>
-    <span v-if="invalid" :id="`${id}-error`" class="text-xs text-[var(--ui-danger)]" role="alert">请输入 0–23 的整数</span>
+    <span v-if="invalid" :id="`${id}-error`" class="text-[var(--ui-danger)]" role="alert">请输入 0–23 的整数</span>
   </div>
 </template>
 
@@ -72,11 +72,11 @@ function handleKeydown(event: KeyboardEvent) {
 
 .hour-input__buttons button {
   display: grid;
-  width: 16px;
-  height: 14px;
+  width: var(--ui-stepper-button-size);
+  height: var(--ui-stepper-button-size);
   place-items: center;
   border-radius: 4px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-large-15);
   cursor: pointer;
 }
 

@@ -924,6 +924,7 @@ onUnmounted(() => {
             <span :class="op.icon" />
             <span class="farm-action-label">{{ op.label }}</span>
           </NButton>
+          <span class="layout-flex-spacer" aria-hidden="true" />
           <NButton
             class="panel-multiselect-toggle"
             size="medium"
@@ -965,7 +966,7 @@ onUnmounted(() => {
             <OfflineState v-else-if="isOffline" />
 
             <div v-else-if="loading || presence === 'unknown'" class="flex justify-center py-12">
-              <div class="i-svg-spinners-90-ring-with-bg text-4xl text-green-500" />
+              <div class="ui-loading-ring text-green-500" />
             </div>
 
             <OfflineState v-else-if="error" :retry="() => farmStore.fetchLands(currentAccountId)" />
@@ -1012,7 +1013,7 @@ onUnmounted(() => {
                   :placeholder="interactionItemPlaceholder"
                   aria-label="选择道具"
                 />
-                <span v-if="interactionItemsError" class="farm-item-error">{{ interactionItemsError }}<button type="button" @click="currentAccountId && farmStore.fetchInteractionItems(currentAccountId)">重试</button></span>
+                <span v-if="interactionItemsError" class="farm-item-error farm-item-error--retry">{{ interactionItemsError }}<button type="button" @click="currentAccountId && farmStore.fetchInteractionItems(currentAccountId)">重试</button></span>
                 <p v-else-if="selectedInteractionItem?.description">
                   {{ selectedInteractionItem.description }}
                 </p>
@@ -1066,17 +1067,28 @@ onUnmounted(() => {
 
     <ConfirmModal
       :show="fertilizerConfirmVisible"
-      title="施肥"
-      message="将为所有生长中的作物施用一次所选化肥，确认施肥吗？"
-      confirm-text="确认施肥"
+      title="批量施肥"
+      compact
+      :message="`批量为${bulkFertilizerCount}株作物施肥`"
+      confirm-text="确认"
+      message-class="ui-text-small-13"
+      style="width: min(240px, calc(100vw - 24px))"
       :loading="fertilizePending"
       @confirm="handleFertilizeAll"
       @cancel="fertilizerConfirmVisible = false"
     >
-      <BaseSelect v-model="bulkFertilizerType" label="化肥类型" :options="bulkFertilizerOptions" :disabled="fertilizePending" />
-      <p class="mt-3 text-sm text-gray-500">
-        可施肥 {{ bulkFertilizerCount }} 株作物
-      </p>
+      <BaseSelect
+        v-model="bulkFertilizerType"
+        aria-label="化肥类型"
+        :theme-overrides="{
+          peers: {
+            InternalSelection: { fontSizeMedium: 'var(--ui-font-size-small-13)' },
+            InternalSelectMenu: { optionFontSizeMedium: 'var(--ui-font-size-small-13)' },
+          },
+        }"
+        :options="bulkFertilizerOptions"
+        :disabled="fertilizePending"
+      />
     </ConfirmModal>
 
     <ConfirmModal
@@ -1136,7 +1148,7 @@ onUnmounted(() => {
   padding: 12px var(--ui-main-card-inset) 12px var(--ui-main-card-inset);
   border-bottom: 1px solid var(--ui-border);
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .farm-action-summary__states,
 .farm-action-summary__stock {
@@ -1148,7 +1160,8 @@ onUnmounted(() => {
   gap: 6px;
 }
 .farm-action-summary__stock {
-  margin-inline-start: auto;
+  flex-grow: 1;
+  justify-content: flex-end;
 }
 .farm-action-summary__stock span > span {
   color: var(--ui-primary);
@@ -1186,7 +1199,7 @@ onUnmounted(() => {
 .farm-selection-setup {
   display: grid;
   gap: 12px;
-  margin-bottom: 12px;
+  padding-block-end: 12px;
 }
 
 .farm-item-picker {
@@ -1194,7 +1207,7 @@ onUnmounted(() => {
   max-width: 420px;
   gap: 8px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
 }
 
@@ -1213,12 +1226,17 @@ onUnmounted(() => {
 
 .farm-item-hint {
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.5;
 }
 
+.farm-item-error--retry {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .farm-item-error button {
-  margin-left: 8px;
   color: var(--ui-primary);
 }
 

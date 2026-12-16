@@ -308,6 +308,7 @@ defineExpose({
             <span>清理</span>
           </NButton>
         </template>
+        <span v-if="canSelect || selecting" class="layout-flex-spacer" aria-hidden="true" />
         <NButton
           v-if="canSelect || selecting"
           class="panel-multiselect-toggle toolbar-control"
@@ -324,7 +325,7 @@ defineExpose({
         </NButton>
       </div>
     </header>
-    <hr class="m-0 border-0 border-t border-[var(--ui-border)]">
+    <hr class="border-0 border-t border-[var(--ui-border)]">
 
     <div v-if="backups.length === 0" class="rollback-empty">无</div>
 
@@ -359,7 +360,7 @@ defineExpose({
             {{ item.commitSubject || item.releaseId }}
           </div>
           <div class="release-item__meta">
-            <code class="release-item__sha text-xs font-mono" :title="item.pairedWebReleaseId ? '含对应前端页面' : undefined">{{ item.shortCommit || 'local' }}</code>
+            <code class="release-item__sha ui-text-tiny-12 font-mono" :title="item.pairedWebReleaseId ? '含对应前端页面' : undefined">{{ item.shortCommit || 'local' }}</code>
             <span>{{ formatReleaseTime(item.createdAt) }}</span>
             <span aria-hidden="true">·</span>
             <span>{{ formatBytes(item.sizeBytes) }}</span>
@@ -440,12 +441,17 @@ defineExpose({
 <style scoped>
 .rollback-panel__content {
   display: grid;
+  grid-template-columns: var(--ui-settings-space) minmax(0, 1fr) var(--ui-settings-space);
   gap: 12px;
-  margin-block: var(--ui-settings-space);
+  column-gap: 0;
+  padding-block: var(--ui-settings-space);
 }
 
+.rollback-panel__content > * {
+  grid-column: 1 / -1;
+}
 .rollback-panel__content > :is(header, .rollback-empty, .release-list, .rollback-panel__error) {
-  margin-inline: var(--ui-settings-space);
+  grid-column: 2;
 }
 
 .rollback-panel {
@@ -474,7 +480,7 @@ defineExpose({
 
 .rollback-panel__title {
   color: var(--ui-ink);
-  font-size: 14px;
+  font-size: var(--ui-font-size-medium-14);
   font-weight: var(--fw-600);
   line-height: 20px;
   white-space: nowrap;
@@ -486,7 +492,7 @@ defineExpose({
   border-radius: 999px;
   background: var(--ui-surface-soft);
   color: var(--ui-muted);
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   font-weight: var(--fw-500);
   line-height: 18px;
   white-space: nowrap;
@@ -502,18 +508,18 @@ defineExpose({
 
 .rollback-panel__selection {
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
 }
 
 .rollback-panel__error {
   color: var(--ui-danger);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .rollback-empty {
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .release-list {
@@ -575,7 +581,7 @@ defineExpose({
 .release-item__subject {
   overflow: hidden;
   color: var(--ui-ink);
-  font-size: 13px;
+  font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-500);
   line-height: 19px;
   text-overflow: ellipsis;
@@ -589,7 +595,7 @@ defineExpose({
   align-items: center;
   gap: 2px 6px;
   color: var(--ui-muted);
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   line-height: 17px;
 }
 
@@ -601,7 +607,7 @@ defineExpose({
 .release-badge {
   padding: 0 6px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: var(--ui-font-size-tiny-10);
   font-weight: var(--fw-600);
   line-height: 16px;
 }
@@ -613,7 +619,7 @@ defineExpose({
 
 .release-item__reason {
   color: var(--ui-warning);
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   line-height: 1.45;
 }
 

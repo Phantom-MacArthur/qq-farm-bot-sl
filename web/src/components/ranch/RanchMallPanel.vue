@@ -14,6 +14,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
+import { formatMallLimit, getMallLimitLabel } from '@/utils/mall-purchase'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 
 const props = defineProps<{ tab: 'shop' | 'market' | 'cans' }>()
@@ -63,6 +64,8 @@ interface RanchGood {
   free?: boolean
   maxCount?: number
   remaining?: number | null
+  limitTotal?: number | null
+  limitType?: number
   requiredLevel?: string | null
   shelfId?: number
   shopId?: number
@@ -216,42 +219,43 @@ function submit(count: number) {
                 class="goods-card"
                 :class="{ 'is-unavailable': !good.available }"
               >
-                <div class="goods-card__content">
-                  <h3 class="goods-card__name" :title="good.name || good.reward.name">
-                    {{ good.name || good.reward.name }}
-                  </h3>
-                  <div class="goods-card__rewards">
-                    <span
-                      v-for="reward in good.rewards?.length ? good.rewards : [good.reward]"
-                      :key="reward.id"
-                      class="reward-chip"
-                      :title="`${reward.name} ×${formatCount(reward.count)}`"
-                    >
-                      <CommerceItemImage :src="reward.image" :alt="reward.name" size="md" />
-                      <b>×{{ formatCount(reward.count) }}</b>
-                    </span>
-                  </div>
-                  <div class="goods-card__meta">
-                    <span v-if="good.animal?.husbandry_type">{{ good.animal.husbandry_type }}</span>
-                    <span v-if="good.remaining != null">剩余 {{ good.remaining }}</span>
-                    <span v-if="!good.available" class="is-warn">{{ unavailableReason(good) }}</span>
-                    <span v-else-if="good.requiredLevel && Number(good.requiredLevel) > 1">(Lv.{{ good.requiredLevel }})</span>
-                  </div>
-                  <NButton
-                    type="primary"
-                    class="goods-card__purchase"
-                    :disabled="disabled || !good.available || maxCount(good) < 1"
-                    :title="unavailableReason(good) || (good.free ? '领取' : VERB[tab])"
-                    :aria-label="good.free ? `领取${good.name || good.reward.name}` : `${VERB[tab]}${good.name || good.reward.name}，${formatCount(good.price.count)} ${good.price.name}`"
-                    @click="buy(good)"
+                <h3 class="goods-card__name" :title="good.name || good.reward.name">
+                  {{ good.name || good.reward.name }}
+                </h3>
+                <div class="goods-card__rewards">
+                  <span
+                    v-for="reward in good.rewards?.length ? good.rewards : [good.reward]"
+                    :key="reward.id"
+                    class="reward-chip"
+                    :title="`${reward.name} ×${formatCount(reward.count)}`"
                   >
-                    <template v-if="good.free">领取</template>
-                    <template v-else>
-                      <CommerceItemImage :src="good.price.image" :alt="good.price.name" size="sm" />
-                      <span>{{ formatCount(good.price.count) }}</span>
-                    </template>
-                  </NButton>
+                    <CommerceItemImage :src="reward.image" :alt="reward.name" size="md" />
+                    <b>×{{ formatCount(reward.count) }}</b>
+                  </span>
                 </div>
+                <div class="goods-card__meta">
+                  <span v-if="good.animal?.husbandry_type">{{ good.animal.husbandry_type }}</span>
+                  <span v-if="good.limitTotal && good.remaining != null" class="commerce-limit">
+                    {{ formatMallLimit(getMallLimitLabel(good.limitType), good.limitTotal - good.remaining, good.limitTotal) }}
+                  </span>
+                  <span v-else-if="good.remaining != null" class="commerce-limit">限购剩余 {{ good.remaining }}</span>
+                  <span v-if="!good.available" class="is-warn">{{ unavailableReason(good) }}</span>
+                  <span v-else-if="good.requiredLevel && Number(good.requiredLevel) > 1">(Lv.{{ good.requiredLevel }})</span>
+                </div>
+                <NButton
+                  type="primary"
+                  class="goods-card__purchase"
+                  :disabled="disabled || !good.available || maxCount(good) < 1"
+                  :title="unavailableReason(good) || (good.free ? '领取' : VERB[tab])"
+                  :aria-label="good.free ? `领取${good.name || good.reward.name}` : `${VERB[tab]}${good.name || good.reward.name}，${formatCount(good.price.count)} ${good.price.name}`"
+                  @click="buy(good)"
+                >
+                  <template v-if="good.free">领取</template>
+                  <template v-else>
+                    <CommerceItemImage :src="good.price.image" :alt="good.price.name" size="sm" />
+                    <span>{{ formatCount(good.price.count) }}</span>
+                  </template>
+                </NButton>
               </article>
             </section>
           </RanchGate>
@@ -280,8 +284,7 @@ function submit(count: number) {
 }
 
 .mall-heading,
-.mall-body,
-.goods-grid > .goods-card {
+.mall-body {
   display: grid;
   grid-template-columns: var(--ranch-mall-inset) minmax(0, 1fr) var(--ranch-mall-inset);
   grid-template-rows: var(--ranch-mall-inset) auto var(--ranch-mall-inset);
@@ -291,8 +294,7 @@ function submit(count: number) {
 }
 
 .mall-shopbar,
-.mall-content,
-.goods-card__content {
+.mall-content {
   grid-area: 2 / 2;
   min-width: 0;
 }
@@ -311,16 +313,6 @@ function submit(count: number) {
   padding: 0;
 }
 
-.goods-card__content {
-  display: grid;
-  grid-template-rows: auto 44px 1fr auto;
-  gap: 8px;
-}
-
-.goods-card__content > * {
-  margin: 0;
-  min-width: 0;
-}
 
 .goods-grid.goods-grid--compact {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr));

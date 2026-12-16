@@ -92,9 +92,10 @@ function costName(item: { id: number, name: string }) {
 }
 
 .quote__group h4 {
-  margin: 0 0 2px;
+  padding-block-end: 2px;
+  margin: 0;
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
 }
 

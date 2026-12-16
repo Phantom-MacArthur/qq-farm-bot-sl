@@ -2,6 +2,7 @@ import type { Application, Request, Response } from 'express';
 import type { AdminContext } from '../context';
 import type { ActivityRouteContext } from './types';
 import { handleActivityApiError } from './error-handler';
+import { allowActivityRequest } from './activity-window';
 
 const { getAccId } = require('../middleware');
 
@@ -10,6 +11,9 @@ export function createActivityRouteContext(app: Application, ctx: AdminContext):
         const accountId = getAccId(ctx, req);
         if (!accountId) return res.status(400).json({ ok: false, error: 'Missing x-account-id' });
         try {
+            if (!await allowActivityRequest(req, res, space => space === 'ranch'
+                ? ctx.provider.getRanchActivityDirectorySnapshot(accountId)
+                : ctx.provider.getActivityDirectorySnapshot(accountId))) return undefined;
             const data = await handler(accountId, req, res);
             if (!res.headersSent) return res.json({ ok: true, data });
             return undefined;

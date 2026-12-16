@@ -252,15 +252,17 @@ watch(friendList, (friends) => {
                 <strong>{{ friendName(friend) }}</strong>
                 <small>Lv.{{ friend.level || '--' }}</small>
               </span>
-              <span v-if="inspectingGid === friend.gid" class="friend-option__loading i-carbon-circle-dash animate-spin" />
+              <span v-if="inspectingGid === friend.gid" class="friend-option__loading ui-loading-ring" />
             </button>
           </div>
         </div>
         <div class="collect-composer">
-          <div class="inventory-item">
-            <img v-if="activity.inventory.collectionBottle.image" :src="activity.inventory.collectionBottle.image" alt="">
-            <span>{{ activity.inventory.collectionBottle.name || '天气采集瓶' }}</span>
-            <strong>{{ activity.inventory.known ? activity.inventory.collectionBottle.count : '--' }}</strong>
+          <div class="inventory-item-spacing">
+            <div class="inventory-item">
+              <img v-if="activity.inventory.collectionBottle.image" :src="activity.inventory.collectionBottle.image" alt="">
+              <span>{{ activity.inventory.collectionBottle.name || '天气采集瓶' }}</span>
+              <strong>{{ activity.inventory.known ? activity.inventory.collectionBottle.count : '--' }}</strong>
+            </div>
           </div>
           <div v-if="selectedFriend && selectedFriendState" class="selected-friend">
             <div class="selected-friend__heading">
@@ -285,70 +287,75 @@ watch(friendList, (friends) => {
           <div v-else class="selected-friend selected-friend--empty">
             <span class="i-carbon-user-follow" /><strong>选择一位好友</strong>
           </div>
+          <div class="collect-composer__spacer" aria-hidden="true" />
           <button type="button" class="operation-button" :disabled="collectDisabled" @click="submitCollect">
-            <span v-if="pendingCollect || inspectingSelected" class="i-carbon-circle-dash animate-spin" />
+            <span v-if="pendingCollect || inspectingSelected" class="ui-loading-ring" />
             <span v-else class="i-carbon-rain-drop" />
             {{ collectButtonLabel }}
           </button>
         </div>
       </div>
-      <div class="task-progress">
-        <div class="task-progress__title">
-          <strong>活动任务</strong>
-          <span>完成天气相关目标可获得右侧奖励</span>
-        </div>
-        <div v-for="task in activity.tasks" :key="task.id" class="task-row">
-          <div class="task-row__main" :class="{ 'task-row__main--inventory': isInventoryTask(task.itemId) }">
-            <div class="task-row__heading">
-              <strong>{{ taskName(task) }}</strong>
-              <span v-if="isInventoryTask(task.itemId)" class="task-stock">持有 {{ inventoryTaskCount(task.itemId) }}</span>
-              <span v-else :class="{ completed: taskCompleted(task) }">{{ taskStatus(task) }} · {{ taskCurrent(task) }} / {{ taskTarget(task) }}</span>
-            </div>
-            <div v-if="!isInventoryTask(task.itemId)" class="task-meter">
-              <i :class="{ completed: taskCompleted(task) }" :style="{ width: `${taskPercent(task)}%` }" />
-            </div>
+      <div class="task-progress-spacing">
+        <div class="task-progress">
+          <div class="task-progress__title">
+            <strong>活动任务</strong>
+            <span>完成天气相关目标可获得右侧奖励</span>
           </div>
-          <RewardItem v-if="task.reward.id !== '0'" :name="task.reward.name || task.reward.id" :count="task.reward.count" :image="task.reward.image" :rarity="task.reward.rarity" compact />
-        </div>
-        <div v-if="!activity.tasks.length" class="task-empty">
-          暂无活动任务数据
+          <div v-for="task in activity.tasks" :key="task.id" class="task-row">
+            <div class="task-row__main" :class="{ 'task-row__main--inventory': isInventoryTask(task.itemId) }">
+              <div class="task-row__heading">
+                <strong>{{ taskName(task) }}</strong>
+                <span v-if="isInventoryTask(task.itemId)" class="task-stock">持有 {{ inventoryTaskCount(task.itemId) }}</span>
+                <span v-else :class="{ completed: taskCompleted(task) }">{{ taskStatus(task) }} · {{ taskCurrent(task) }} / {{ taskTarget(task) }}</span>
+              </div>
+              <div v-if="!isInventoryTask(task.itemId)" class="task-meter">
+                <i :class="{ completed: taskCompleted(task) }" :style="{ width: `${taskPercent(task)}%` }" />
+              </div>
+            </div>
+            <RewardItem v-if="task.reward.id !== '0'" :name="task.reward.name || task.reward.id" :count="task.reward.count" :image="task.reward.image" :rarity="task.reward.rarity" compact />
+          </div>
+          <div v-if="!activity.tasks.length" class="task-empty">
+            暂无活动任务数据
+          </div>
         </div>
       </div>
     </section>
 
-    <section v-if="activity" class="panel item-panel">
-      <header>
-        <h2>天气活动道具</h2>
-        <span>主动道具按目标使用，闪电感应为被动加成</span>
-      </header>
-      <div class="weather-items">
-        <button type="button" class="weather-item" @click="openInteractionItem('farm', '5003')">
-          <img :src="activity.inventory.lightningMutationBottle.image" alt="">
-          <span><strong>闪电变异瓶</strong><small>我的未成熟 1×1 作物 · 库存 {{ activity.inventory.known ? activity.inventory.lightningMutationBottle.count : '--' }}</small></span>
-          <em>去我的农场</em>
-        </button>
-        <button type="button" class="weather-item" @click="openInteractionItem('friends', '5004')">
-          <img :src="activity.inventory.lightningAttractBottle.image" alt="">
-          <span><strong>霹雳引雷瓶</strong><small>好友作物变雷击木，售价 ×1.5 · 库存 {{ activity.inventory.known ? activity.inventory.lightningAttractBottle.count : '--' }}</small></span>
-          <em>去好友</em>
-        </button>
-        <button type="button" class="weather-item" @click="openInteractionItem('friends', '5005')">
-          <img :src="activity.inventory.frogBottle.image" alt="">
-          <span><strong>青蛙使坏瓶</strong><small>好友农场整体放青蛙，获得 30 经验 · 库存 {{ activity.inventory.known ? activity.inventory.frogBottle.count : '--' }}</small></span>
-          <em>去好友</em>
-        </button>
-        <button type="button" class="weather-item" @click="openInteractionItem('friends', '5006')">
-          <img :src="activity.inventory.darkCloudBottle.image" alt="">
-          <span><strong>乌云使坏瓶</strong><small>好友作物放乌云，获得 30 经验 · 库存 {{ activity.inventory.known ? activity.inventory.darkCloudBottle.count : '--' }}</small></span>
-          <em>去好友</em>
-        </button>
-        <div class="weather-item weather-item--passive">
-          <img :src="activity.inventory.lightningSense.image" alt="">
-          <span><strong>闪电感应</strong><small>无需主动使用，每份提升 {{ activity.inventory.lightningSense.effectPerItemPercent || 2 }}% 闪电变异概率</small></span>
-          <em>{{ activity.inventory.lightningSense.active ? `当前 +${activity.inventory.lightningSense.effectPercent || 0}%` : '未获得' }}</em>
+    <div v-if="activity" class="item-panel-slot">
+      <section class="panel">
+        <header>
+          <h2>天气活动道具</h2>
+          <span>主动道具按目标使用，闪电感应为被动加成</span>
+        </header>
+        <div class="weather-items">
+          <button type="button" class="weather-item" @click="openInteractionItem('farm', '5003')">
+            <img :src="activity.inventory.lightningMutationBottle.image" alt="">
+            <span><strong>闪电变异瓶</strong><small>我的未成熟 1×1 作物 · 库存 {{ activity.inventory.known ? activity.inventory.lightningMutationBottle.count : '--' }}</small></span>
+            <em>去我的农场</em>
+          </button>
+          <button type="button" class="weather-item" @click="openInteractionItem('friends', '5004')">
+            <img :src="activity.inventory.lightningAttractBottle.image" alt="">
+            <span><strong>霹雳引雷瓶</strong><small>好友作物变雷击木，售价 ×1.5 · 库存 {{ activity.inventory.known ? activity.inventory.lightningAttractBottle.count : '--' }}</small></span>
+            <em>去好友</em>
+          </button>
+          <button type="button" class="weather-item" @click="openInteractionItem('friends', '5005')">
+            <img :src="activity.inventory.frogBottle.image" alt="">
+            <span><strong>青蛙使坏瓶</strong><small>好友农场整体放青蛙，获得 30 经验 · 库存 {{ activity.inventory.known ? activity.inventory.frogBottle.count : '--' }}</small></span>
+            <em>去好友</em>
+          </button>
+          <button type="button" class="weather-item" @click="openInteractionItem('friends', '5006')">
+            <img :src="activity.inventory.darkCloudBottle.image" alt="">
+            <span><strong>乌云使坏瓶</strong><small>好友作物放乌云，获得 30 经验 · 库存 {{ activity.inventory.known ? activity.inventory.darkCloudBottle.count : '--' }}</small></span>
+            <em>去好友</em>
+          </button>
+          <div class="weather-item weather-item--passive">
+            <img :src="activity.inventory.lightningSense.image" alt="">
+            <span><strong>闪电感应</strong><small>无需主动使用，每份提升 {{ activity.inventory.lightningSense.effectPerItemPercent || 2 }}% 闪电变异概率</small></span>
+            <em>{{ activity.inventory.lightningSense.active ? `当前 +${activity.inventory.lightningSense.effectPercent || 0}%` : '未获得' }}</em>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
 
     <section v-if="activity" class="weather-grid operation-grid">
       <article class="panel operation-panel">
@@ -364,7 +371,7 @@ watch(friendList, (friends) => {
           暂未读取到补给目录
         </p>
         <button type="button" class="operation-button" :disabled="pendingBuy || !catalogGoods" @click="emit('buy')">
-          <span v-if="pendingBuy" class="i-carbon-circle-dash animate-spin" />
+          <span v-if="pendingBuy" class="ui-loading-ring" />
           <span v-else class="i-carbon-shopping-cart" />
           {{ pendingBuy ? '购买中…' : '购买天气瓶' }}
         </button>
@@ -372,16 +379,18 @@ watch(friendList, (friends) => {
 
       <article class="panel operation-panel">
         <header><h2>召唤降雨</h2><span>{{ weatherActive ? '已有特殊天气' : '使用降雨瓶' }}</span></header>
-        <div class="inventory-item">
-          <img v-if="activity.inventory.rainBottle.image" :src="activity.inventory.rainBottle.image" alt="">
-          <span>{{ activity.inventory.rainBottle.name || '雷雨召唤瓶' }}</span>
-          <strong>{{ activity.inventory.known ? activity.inventory.rainBottle.count : '--' }}</strong>
+        <div class="inventory-item-spacing">
+          <div class="inventory-item">
+            <img v-if="activity.inventory.rainBottle.image" :src="activity.inventory.rainBottle.image" alt="">
+            <span>{{ activity.inventory.rainBottle.name || '雷雨召唤瓶' }}</span>
+            <strong>{{ activity.inventory.known ? activity.inventory.rainBottle.count : '--' }}</strong>
+          </div>
         </div>
         <p class="operation-description">
           {{ weatherActive ? '当前特殊天气结束后，才能再次召唤降雨。' : '使用好友采集获得的降雨瓶，为当前农场召唤一场天气。' }}
         </p>
         <button type="button" class="operation-button" :disabled="summonDisabled" @click="emit('summon')">
-          <span v-if="pendingSummon" class="i-carbon-circle-dash animate-spin" />
+          <span v-if="pendingSummon" class="ui-loading-ring" />
           <span v-else-if="weatherActive" class="i-carbon-time" />
           <span v-else class="i-carbon-rain-drop" />
           {{ pendingSummon ? '召唤中…' : (weatherActive ? '特殊天气进行中' : (rainBottleUnavailable ? '雷雨召唤瓶不足' : '召唤降雨')) }}
@@ -423,6 +432,9 @@ watch(friendList, (friends) => {
 
 <style scoped>
 .weather-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-height: 100%;
   padding: 28px;
   color: #203a32;
@@ -438,9 +450,10 @@ watch(friendList, (friends) => {
   grid-template-columns: 1.4fr 0.6fr;
   gap: 12px;
 }
-.item-panel {
-  margin-top: 12px;
+.item-panel-slot {
+  padding-block-start: 12px;
 }
+
 .weather-items {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -498,7 +511,7 @@ watch(friendList, (friends) => {
   display: -webkit-box;
   overflow: hidden;
   color: #5e7068;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.35;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -506,7 +519,7 @@ watch(friendList, (friends) => {
 .weather-item em {
   min-width: 68px;
   color: #357b62;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-style: normal;
   line-height: 1.35;
   text-align: right;
@@ -518,7 +531,6 @@ watch(friendList, (friends) => {
   grid-template-columns: 46px minmax(0, 1fr) minmax(150px, auto) auto;
   gap: 14px;
   align-items: center;
-  margin-bottom: 12px;
   padding: 15px 18px;
   border: 1px solid rgba(49, 82, 70, 0.12);
   border-radius: 14px;
@@ -554,7 +566,7 @@ watch(friendList, (friends) => {
 .weather-status__content span,
 .weather-status__period span {
   color: #71817a;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .weather-status__content strong,
 .weather-status__period strong {
@@ -565,7 +577,7 @@ watch(friendList, (friends) => {
   border-radius: 6px;
   color: #2f7459;
   background: rgba(221, 241, 233, 0.9);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 .weather-status.active .weather-status__badge {
@@ -573,7 +585,6 @@ watch(friendList, (friends) => {
   background: rgba(245, 222, 157, 0.72);
 }
 .panel {
-  margin-bottom: 12px;
   padding: 20px;
   border: 1px solid rgba(49, 82, 70, 0.12);
   border-radius: 14px;
@@ -585,12 +596,12 @@ watch(friendList, (friends) => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  padding-block-end: 14px;
 }
 .panel header > span {
   max-width: 68%;
   color: #6c7d76;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.5;
   text-align: right;
   overflow-wrap: anywhere;
@@ -613,9 +624,13 @@ watch(friendList, (friends) => {
   background: #3b9a73;
 }
 .task-progress {
-  margin-top: 18px;
+  display: grid;
+  gap: 10px;
   padding-top: 12px;
   border-top: 1px solid rgba(48, 79, 68, 0.1);
+}
+.task-progress-spacing {
+  padding: 18px 0 0;
 }
 .task-progress__title {
   display: flex;
@@ -629,7 +644,7 @@ watch(friendList, (friends) => {
 }
 .task-progress__title span {
   color: #6c7d76;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .task-row {
   display: flex;
@@ -637,7 +652,6 @@ watch(friendList, (friends) => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 10px;
   --inset-top: 8px; --inset-right: 0; --inset-bottom: 8px; --inset-left: 0;
   border-top: 1px solid rgba(48, 79, 68, 0.1);
 }
@@ -667,7 +681,7 @@ watch(friendList, (friends) => {
 .task-row__heading span {
   flex: none;
   color: #6c7d76;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
 }
 .task-row__heading span.completed {
@@ -676,7 +690,6 @@ watch(friendList, (friends) => {
 }
 .task-stock {
   display: block;
-  margin-left: auto;
   color: #236e52 !important;
   font-weight: var(--fw-700);
   text-align: right !important;
@@ -703,7 +716,7 @@ watch(friendList, (friends) => {
 .task-empty {
   padding: 12px 0 6px;
   color: #6c7d76;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-align: center;
 }
 .operation-grid {
@@ -724,11 +737,13 @@ watch(friendList, (friends) => {
   min-height: 48px;
   align-items: center;
   gap: 9px;
-  margin-bottom: 12px;
   padding: 7px 9px;
   border: 1px solid rgba(49, 82, 70, 0.1);
   border-radius: 8px;
   background: rgba(245, 250, 247, 0.78);
+}
+.inventory-item-spacing {
+  padding: 0 0 12px;
 }
 .inventory-item img {
   width: 40px;
@@ -742,7 +757,7 @@ watch(friendList, (friends) => {
   color: #536b61;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .inventory-item strong {
   color: #236e52;
@@ -767,6 +782,7 @@ watch(friendList, (friends) => {
 }
 .operation-description {
   margin: 0;
+  flex-grow: 1;
   line-height: 1.7;
 }
 .operation-empty {
@@ -779,7 +795,6 @@ watch(friendList, (friends) => {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  margin-top: auto;
   padding: 9px 14px;
   border: 0;
   border-radius: 7px;
@@ -853,7 +868,7 @@ watch(friendList, (friends) => {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   overflow: auto;
-  margin-top: 10px;
+  padding-block-start: 10px;
 }
 .friend-option {
   display: grid;
@@ -899,12 +914,15 @@ watch(friendList, (friends) => {
 }
 .friend-option__name small {
   color: #71817a;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .friend-option__loading {
   color: #4b8b72;
-  font-size: var(--ui-font-size-medium-14);
 }
+.collect-composer__spacer {
+  flex-grow: 1;
+}
+
 .collect-composer {
   display: flex;
   flex-direction: column;
@@ -921,7 +939,7 @@ watch(friendList, (friends) => {
 .selected-friend span,
 .selected-friend small {
   color: #71817a;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .selected-friend__heading {
   display: flex;
@@ -931,7 +949,7 @@ watch(friendList, (friends) => {
 }
 .selected-friend__heading em {
   color: #64766e;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-style: normal;
   font-weight: var(--fw-700);
 }
@@ -1004,7 +1022,7 @@ watch(friendList, (friends) => {
 .research-node span,
 .research-node em {
   color: #71817a;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-style: normal;
 }
 .research-node strong {
@@ -1045,6 +1063,6 @@ watch(friendList, (friends) => {
   line-height: 1.7;
 }
 .rules-panel p + p {
-  margin-top: 8px;
+  padding-block-start: 8px;
 }
 </style>

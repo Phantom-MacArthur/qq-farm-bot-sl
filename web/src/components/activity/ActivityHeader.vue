@@ -126,6 +126,8 @@ const meta = computed(() => {
 .activity-header__title {
   min-width: 0;
   flex: 1;
+  display: grid;
+  gap: 3px;
 }
 
 h1 {
@@ -144,10 +146,10 @@ h1 {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin: 3px 0 0;
+  margin: 0;
   overflow: hidden;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -158,6 +160,10 @@ h1 {
   text-overflow: ellipsis;
 }
 
+.activity-header__meta-text:has(+ .activity-header__badge) {
+  padding-inline-end: 4px;
+}
+
 .activity-header__meta-icon {
   flex: none;
   font-size: var(--ui-font-size-small-13);
@@ -165,12 +171,11 @@ h1 {
 
 .activity-header__badge {
   flex: none;
-  margin-left: 4px;
   padding: 1px 8px;
   border-radius: 999px;
   color: #2f7a52;
   background: #e4f1e7;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 18px;
 }

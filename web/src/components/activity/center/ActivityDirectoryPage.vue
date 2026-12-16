@@ -4,7 +4,8 @@ import { NModal } from 'naive-ui/es/modal'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
+import { usePathTab } from '@/router/usePathTab'
 import api from '@/api'
 import { activityHasGameplay } from '@/components/activity/gameplays'
 import PageTabs from '@/components/PageTabs.vue'
@@ -23,17 +24,9 @@ const emit = defineEmits<{
   back: []
   open: [activity: ActivityDirectoryItemDto]
 }>()
-const VIEW_TABS: ActivityViewTab[] = ['active', 'past']
-const giftCodeOpen = ref(false)
-const route = useRoute()
 const router = useRouter()
-const currentTab = computed<ActivityViewTab>({
-  get: () => {
-    const tab = route.query.tab as ActivityViewTab | undefined
-    return tab && VIEW_TABS.includes(tab) ? tab : 'active'
-  },
-  set: tab => void router.replace({ query: { ...route.query, tab: tab === 'active' ? undefined : tab } }),
-})
+const currentTab = usePathTab<ActivityViewTab>('active')
+const giftCodeOpen = ref(false)
 
 const accountStore = useAccountStore()
 const activityStore = useActivityCenterStore()
@@ -255,6 +248,8 @@ function validActivityTime(value: unknown): number | null {
   return timestamp > 0 && Number.isFinite(new Date(timestamp).getTime()) ? timestamp : null
 }
 function activityStatus(activity: ActivityDirectoryItemDto): ActivityStatus {
+  if (activity.gameplayKey === 'yishuhuanfu')
+    return 'ended'
   const startTime = validActivityTime(activity.startTime)
   const endTime = validActivityTime(activity.endTime)
   if (endTime !== null && serverNow.value >= endTime)
@@ -377,7 +372,7 @@ function openActivity(activity: ActivityDirectoryItemDto) {
   if (!activityCanOpen(activity))
     return
   if (linksToPetTravel(activity))
-    void router.push({ name: 'pets', query: { tab: 'travel' } })
+    void router.push({ name: 'pets', params: { tab: 'travel' } })
   else
     emit('open', activity)
 }
@@ -411,7 +406,7 @@ useReconnectRefresh(() => load(true))
       </span></div>
       <div class="panel-scroll-body">
       <div v-if="loading && !hasActivities" class="picker-state">
-        <div class="activity-spinner picker-spinner" />
+        <div class="ui-loading-ring" />
         <strong>正在加载活动</strong>
       </div>
       <OfflineState v-else-if="error && !hasActivities && !catalogAvailable" :retry="props.offline ? undefined : () => load(true)" />
@@ -423,7 +418,7 @@ useReconnectRefresh(() => load(true))
           刷新活动
         </button>
       </div>
-      <p v-else-if="currentTab === 'active' ? !activeCards.length && !showGiftCode : !pastActivities.length" class="m-3 text-center text-[var(--ui-muted)]">
+      <p v-else-if="currentTab === 'active' ? !activeCards.length && !showGiftCode : !pastActivities.length" class="p-3 text-center text-[var(--ui-muted)]">
         {{ currentTab === 'active' ? '当前没有进行中的活动' : '当前没有往期活动' }}
       </p>
       <div v-if="showGiftCode || (currentTab === 'active' ? activeCards.length : pastActivities.length)" class="picker-sections" :class="{ 'picker-sections--active panel-end-space': currentTab === 'active' }">
@@ -662,7 +657,7 @@ useReconnectRefresh(() => load(true))
 
 .past-row__status {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .past-row__edition {
@@ -671,7 +666,7 @@ useReconnectRefresh(() => load(true))
   border-radius: 5px;
   color: var(--ui-blue);
   background: var(--ui-blue-soft);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 16px;
 }
 
@@ -690,7 +685,7 @@ useReconnectRefresh(() => load(true))
 
 .past-row__period p {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -715,7 +710,7 @@ useReconnectRefresh(() => load(true))
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin: 0 auto;
+  align-self: center;
   /* 卡片自身无内边距，状态区自己带水平留白 */
   padding: 30px var(--ui-main-card-inset) 30px var(--ui-main-card-inset);
   color: var(--ui-muted);
@@ -734,12 +729,16 @@ useReconnectRefresh(() => load(true))
 .picker-state span {
   max-width: 420px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+.picker-state:has(> button) > span {
+  padding-block-end: 8px;
 }
 
 .picker-state button {
   min-height: var(--ui-content-item-control-height-30);
-  margin-top: 8px;
+
   padding: 0 15px;
   border: 1px solid var(--ui-border);
   border-radius: 6px;
@@ -754,9 +753,4 @@ useReconnectRefresh(() => load(true))
   cursor: wait;
 }
 
-.picker-state .picker-spinner {
-  width: 42px;
-  height: 42px;
-  font-size: 0;
-}
 </style>

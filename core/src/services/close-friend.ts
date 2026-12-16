@@ -177,7 +177,7 @@ function mapFriend(raw: any): any {
         relationLevel,
         /** 已领取升级奖励的等级（f10）；关系等级 > 它说明还有等级奖励没领 */
         claimedLevel,
-        rewardClaimable: relationType > 0 && relationLevel > claimedLevel,
+        rewardClaimable: relationType > 0 && relationLevel > Math.max(DEFAULT_RELATION_LEVEL, claimedLevel),
         intimacy: num(raw.intimacy),
         /** 距下一级还需的亲密度：1 级 100+400=500、2 级 540+330=870 */
         intimacyNext: num(raw.intimacy_next),

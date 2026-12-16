@@ -206,12 +206,14 @@ onUnmounted(() => {
           <small>活动数据按当前账号加载</small>
         </div>
         <div v-else-if="!state" class="autumn-state">
-          <div v-if="busy" class="autumn-spinner" />
+          <div v-if="busy" class="ui-loading-ring" />
           <span v-else class="autumn-state__icon i-carbon-cloud-offline" />
           <strong>{{ busy ? '正在读取活动进度' : '暂未获取到活动数据' }}</strong>
-          <button v-if="!busy" type="button" class="btn btn--ghost" @click="request()">
-            <span class="i-carbon-renew" />重新加载
-          </button>
+          <div v-if="!busy" class="autumn-state__action">
+            <button type="button" class="btn btn--ghost" @click="request()">
+              <span class="i-carbon-renew" />重新加载
+            </button>
+          </div>
         </div>
 
         <div v-else class="autumn-body">
@@ -288,7 +290,7 @@ onUnmounted(() => {
                     <span class="i-carbon-shuffle" />换一组方向
                   </button>
                   <button class="btn btn--primary btn--lg" type="button" :disabled="busy || !state.canDraw" @click="request('draw')">
-                    <span :class="busy ? 'i-carbon-circle-dash animate-spin' : 'i-carbon-star'" />开始祈愿
+                    <span :class="busy ? 'ui-loading-ring' : 'i-carbon-star'" />开始祈愿
                   </button>
                 </div>
               </template>
@@ -459,6 +461,8 @@ onUnmounted(() => {
 .autumn-scroll {
   position: absolute;
   inset: 86px 0 0;
+  display: grid;
+  justify-items: center;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -466,8 +470,10 @@ onUnmounted(() => {
   scrollbar-color: var(--line) transparent;
 }
 .autumn-body {
+  display: grid;
+  align-content: start;
+  row-gap: 12px;
   width: min(980px, 100%);
-  margin: 0 auto;
   padding: 26px 22px 56px;
 }
 h2,
@@ -536,7 +542,7 @@ summary:focus-visible {
   border-radius: 999px;
   color: var(--muted);
   background: rgba(120, 110, 95, 0.1);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
   white-space: nowrap;
 }
@@ -569,30 +575,19 @@ summary:focus-visible {
   color: var(--muted);
   font-size: var(--ui-font-size-small-13);
 }
-.autumn-state .btn {
-  margin-top: 8px;
+.autumn-state__action {
+  display: grid;
+  grid-template-rows: 8px auto;
 }
-.autumn-spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid var(--line);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: autumn-spin 0.85s linear infinite;
+.autumn-state__action > button {
+  grid-row: 2;
 }
-@keyframes autumn-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* 头图 */
 .hero {
   display: flex;
   align-items: center;
   gap: 22px;
-  margin-bottom: 22px;
-  padding: 4px 2px;
+  padding: 4px 2px 14px;
 }
 .hero__art {
   width: 104px;
@@ -615,12 +610,12 @@ summary:focus-visible {
 }
 .hero__eyebrow {
   color: var(--accent);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
   letter-spacing: 0.06em;
 }
 .hero__copy h2 {
-  margin: 6px 0 8px;
+  padding-block: 6px 8px;
   font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', SimSun, serif;
   font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-900);
@@ -649,13 +644,13 @@ summary:focus-visible {
 }
 .hero__stats dt {
   color: var(--muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .hero__stats dd {
   display: flex;
   align-items: baseline;
   gap: 3px;
-  margin: 4px 0 0;
+  padding-block-start: 4px;
   font-size: var(--ui-font-size-small-13);
 }
 .hero__stats b {
@@ -667,7 +662,7 @@ summary:focus-visible {
 
 /* 面板 */
 .panel {
-  margin-bottom: 12px;
+  display: grid;
   padding: 22px 24px 24px;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -681,7 +676,7 @@ summary:focus-visible {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 18px;
+  padding-block-end: 18px;
 }
 .panel__head > div {
   min-width: 0;
@@ -691,7 +686,7 @@ summary:focus-visible {
   line-height: 1.4;
 }
 .panel__head p {
-  margin: 4px 0 0;
+  padding-block-start: 4px;
   color: var(--muted);
   font-size: var(--ui-font-size-small-13);
   line-height: 1.6;
@@ -730,7 +725,7 @@ summary:focus-visible {
 }
 .stick small {
   color: var(--muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   letter-spacing: 0.1em;
 }
 .stick__icon {
@@ -747,7 +742,7 @@ summary:focus-visible {
 .stick__mark {
   min-height: 20px;
   color: var(--accent);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 .stick--active {
@@ -761,16 +756,20 @@ summary:focus-visible {
   display: inline-block;
   width: 6px;
   height: 6px;
-  margin-right: 5px;
   border-radius: 50%;
   background: var(--seal);
   vertical-align: middle;
+}
+.stick--active .stick__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 .action-row {
   display: flex;
   justify-content: center;
   gap: 12px;
-  margin-top: 24px;
+  padding-block-start: 24px;
 }
 
 /* 签文 */
@@ -781,7 +780,8 @@ summary:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 18px;
-  margin: 0 auto;
+  justify-self: center;
+  width: 100%;
   padding: 30px 24px 26px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -865,14 +865,14 @@ summary:focus-visible {
 }
 .day__label {
   color: var(--muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 .day__name {
   min-height: 2.8em;
   display: -webkit-box;
   overflow: hidden;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.4;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -978,7 +978,7 @@ summary:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.35;
 }
 .rung li span {
@@ -1056,7 +1056,8 @@ summary:focus-visible {
   padding: 0;
 }
 .fold summary {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 12px 24px;
@@ -1075,7 +1076,6 @@ summary:focus-visible {
   content: '';
   width: 7px;
   height: 7px;
-  margin-left: auto;
   border-right: 2px solid var(--muted);
   border-bottom: 2px solid var(--muted);
   transform: rotate(45deg);
@@ -1085,18 +1085,19 @@ summary:focus-visible {
   transform: rotate(-135deg);
 }
 .fold__body {
-  padding: 4px 24px 20px;
+  display: grid;
+  gap: 10px;
+  padding: 18px 24px 20px;
   border-top: 1px dashed var(--line);
 }
 .fold__empty {
-  margin: 10px 0 0;
   color: var(--muted);
   font-size: var(--ui-font-size-medium-14);
 }
 .segmented {
   display: inline-flex;
+  justify-self: start;
   gap: 2px;
-  margin-top: 14px;
   padding: 3px;
   border-radius: 999px;
   background: rgba(120, 110, 95, 0.1);
@@ -1118,7 +1119,6 @@ summary:focus-visible {
   box-shadow: 0 1px 3px rgba(55, 45, 30, 0.12);
 }
 .records {
-  margin: 10px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -1140,11 +1140,10 @@ summary:focus-visible {
 .records time {
   grid-column: 1 / -1;
   color: var(--muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 .rules p {
-  margin: 0 0 6px;
   color: #4f4538;
   font-size: var(--ui-font-size-medium-14);
   line-height: 1.85;
@@ -1152,12 +1151,14 @@ summary:focus-visible {
 .autumn--happy .rules p {
   color: #3f4d44;
 }
-.rules p:first-child {
-  margin-top: 14px;
+.fold__body.rules {
+  gap: 6px;
 }
 .rules .rules__title {
-  margin-top: 12px;
   color: var(--accent);
   font-weight: var(--fw-700);
+}
+.rules .rules__title:not(:first-child) {
+  padding-block-start: 6px;
 }
 </style>

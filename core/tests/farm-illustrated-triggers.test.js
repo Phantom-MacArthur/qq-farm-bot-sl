@@ -40,6 +40,9 @@ function workerHarness(clock = { at: 100_000 }, ledger = { at: 0 }) {
         '../services/farm-illustrated-rewards': { claimFarmIllustratedRewards: async canContinue => {
             if (canContinue()) checks.push('illustrated');
         } },
+        '../services/illustrated': { clearIllustratedNew: async type => checks.push(`read:${type}`) },
+        '../services/ranch/transport': { isUnlocked: () => true },
+        '../services/ranch/book': { clearGiantBookNew: record('read:giant') },
         '../services/email': { checkAndClaimEmails: record('email') },
         '../services/warehouse': {
             openFertilizerGiftPacksSilently: record('fertilizer'),
@@ -74,13 +77,14 @@ function workerHarness(clock = { at: 100_000 }, ledger = { at: 0 }) {
         timers.delete('farm_reward_checks');
         await timer.callback();
     }
-    return { ...worker, checks, clock, ledger, nextTimer, fire };
+    return { ...worker, automation, checks, clock, ledger, nextTimer, fire };
 }
 
 test('farm reward checks share a one-hour schedule and do not repeat after restart', async () => {
     const first = workerHarness();
     await first.check();
-    const expected = ['email', 'charity', 'share', 'month', 'free', 'vip', 'illustrated', 'task', 'fertilizer'];
+    const expected = ['email', 'charity', 'share', 'month', 'free', 'vip', 'illustrated', 'task', 'fertilizer',
+        'read:1', 'read:2', 'read:giant'];
     assert.deepEqual(first.checks, expected);
     first.clock.at += hour - 1;
     const restarted = workerHarness(first.clock, first.ledger);
@@ -92,6 +96,15 @@ test('farm reward checks share a one-hour schedule and do not repeat after resta
     await restarted.fire();
     assert.deepEqual(restarted.checks, expected);
     assert.equal(restarted.nextTimer().at, first.clock.at + hour);
+});
+
+test('illustrated entries are marked read on the hourly timer with reward switches off', async () => {
+    const h = workerHarness();
+    for (const key of Object.keys(h.automation)) h.automation[key] = false;
+    h.schedule();
+    await h.fire();
+    assert.deepEqual(h.checks, ['read:1', 'read:2', 'read:giant']);
+    assert.equal(h.nextTimer().at, h.clock.at + hour);
 });
 
 test('a reward check queued for an earlier connection sends no requests', async () => {

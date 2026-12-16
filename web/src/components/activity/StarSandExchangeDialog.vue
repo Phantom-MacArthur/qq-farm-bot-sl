@@ -183,9 +183,11 @@ onBeforeUnmount(() => unlockPage(false))
             </div>
           </div>
 
-          <div class="balance-row">
-            <span>可用余额</span>
-            <b>{{ balanceKnown ? (balance ?? '0') : '未知' }}</b>
+          <div class="balance-row-spacing">
+            <div class="balance-row">
+              <span>可用余额</span>
+              <b>{{ balanceKnown ? (balance ?? '0') : '未知' }}</b>
+            </div>
           </div>
 
           <div class="quantity-section">
@@ -227,9 +229,11 @@ onBeforeUnmount(() => unlockPage(false))
             </p>
           </div>
 
-          <div class="totals" aria-live="polite">
-            <span>总获得 <b>{{ totalItemCount }}</b> {{ goods.item.name }}</span>
-            <span>总消耗 <b>{{ totalCost }}</b> {{ goods.cost.name || shop?.currency.name || '星砂' }}</span>
+          <div class="totals-spacing">
+            <div class="totals" aria-live="polite">
+              <span>总获得 <b>{{ totalItemCount }}</b> {{ goods.item.name }}</span>
+              <span>总消耗 <b>{{ totalCost }}</b> {{ goods.cost.name || shop?.currency.name || '星砂' }}</span>
+            </div>
           </div>
 
           <p :id="descriptionId" class="confirmation-copy">
@@ -283,7 +287,7 @@ onBeforeUnmount(() => unlockPage(false))
   display: flex;
   justify-content: center;
   align-items: center;
-  margin-bottom: 15px;
+  padding-block-end: 15px;
 }
 .exchange-dialog h2 {
   margin: 0;
@@ -303,7 +307,6 @@ onBeforeUnmount(() => unlockPage(false))
   border-radius: 50%;
   color: white;
   background: #326ca7;
-  font: var(--fw-400) 27px/30px Arial;
   cursor: pointer;
 }
 .close-button:disabled {
@@ -352,16 +355,18 @@ onBeforeUnmount(() => unlockPage(false))
 }
 .goods-copy span {
   color: #cce9f6;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .balance-row {
   display: flex;
   justify-content: space-between;
-  margin: 12px 2px 8px;
   padding: 9px 12px;
   border-radius: 10px;
   color: #cdeafb;
   background: rgba(5, 33, 83, 0.42);
+}
+.balance-row-spacing {
+  padding: 12px 2px 8px;
 }
 .balance-row b {
   color: #fff0a6;
@@ -371,7 +376,7 @@ onBeforeUnmount(() => unlockPage(false))
 }
 .quantity-section label {
   display: block;
-  margin-bottom: 7px;
+  padding-block-end: 7px;
   font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-700);
 }
@@ -398,13 +403,13 @@ onBeforeUnmount(() => unlockPage(false))
   cursor: not-allowed;
 }
 .quantity-control .maximum-button {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .validation-message,
 .limit-message {
   min-height: 17px;
-  margin: 5px 2px 0;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  padding: 5px 2px 0;
+  font-size: var(--ui-font-size-tiny-12);
 }
 .validation-message {
   color: #ffd1c9;
@@ -415,13 +420,15 @@ onBeforeUnmount(() => unlockPage(false))
 .totals {
   display: grid;
   gap: 4px;
-  margin-top: 5px;
   padding: 11px 12px;
   border: 1px solid rgba(255, 230, 133, 0.36);
   border-radius: 11px;
   color: #d9edf8;
   background: rgba(7, 30, 78, 0.42);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
+}
+.totals-spacing {
+  padding: 5px 0 0;
 }
 .totals span {
   display: flex;
@@ -432,9 +439,9 @@ onBeforeUnmount(() => unlockPage(false))
   color: #fff0a4;
 }
 .confirmation-copy {
-  margin: 12px 5px;
+  padding: 12px 5px;
   color: #bcd9e8;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.55;
   text-align: center;
 }

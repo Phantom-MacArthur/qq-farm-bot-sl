@@ -68,7 +68,8 @@ function handleShowChange(show: boolean) {
 
 .activity-rules-dialog--compact {
   width: min(520px, calc(100vw - 24px));
-  margin-block: 12px;
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
   overflow-wrap: anywhere;
 }
 
@@ -78,13 +79,16 @@ function handleShowChange(show: boolean) {
 }
 
 .activity-rules-copy {
+  display: grid;
+  gap: 12px;
+  padding-block-end: 12px;
   color: var(--ui-ink, var(--n-text-color));
   font-size: var(--ui-font-size-medium-14);
   line-height: 1.7;
 }
 
 .activity-rules-copy p {
-  margin: 0 0 12px;
+  margin: 0;
   white-space: pre-line;
 }
 
@@ -92,8 +96,8 @@ function handleShowChange(show: boolean) {
   font-weight: var(--fw-600);
 }
 
-.activity-rules-dialog--compact .activity-rules-copy p:last-child {
-  margin-bottom: 0;
+.activity-rules-dialog--compact .activity-rules-copy {
+  padding-block-end: 0;
 }
 
 .activity-rules-empty {

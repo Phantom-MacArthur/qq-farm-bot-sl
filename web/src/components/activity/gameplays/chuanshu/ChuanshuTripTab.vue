@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import TravelItemIcon from './TravelItemIcon.vue'
+import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import { useCopyFeedback } from '@/composables/useCopyFeedback'
@@ -7,11 +8,14 @@ import { useToastStore } from '@/stores/toast'
 import type { TravelActivityDto, TravelDogDto, TravelFoodDto, TravelInviteDto, TravelLetterLogDto, TravelToyDto } from '@/stores/travel'
 import { onClickOutside, useEventListener } from '@vueuse/core'
 import { NPopover } from 'naive-ui/es/popover'
+import { NTooltip } from 'naive-ui/es/tooltip'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { travelAsset } from './assets'
 
 const props = defineProps<{
   activity: TravelActivityDto | null
+  selfAvatar?: string
+  selfName?: string
   checkDepartureStatus: () => Promise<TravelActivityDto | null | undefined>
   pending?: Record<string, boolean>
   /** 接受邀请后待出发的同游伙伴，出发时原样带给服务端 */
@@ -34,8 +38,6 @@ const emit = defineEmits<{
   'buy-food': [{ goodsId: string, count: number }]
   'invite': [uid: string]
   'accept': [uid: string]
-  'reject': [uid: string]
-  'initial': []
   'join': [{ uid: string, inviteCode: string, nickname: string }]
   'unjoin': []
 }>()
@@ -45,7 +47,6 @@ const foodId = ref('')
 const foodCount = ref(1)
 const toyId = ref('')
 const dogId = ref('')
-const inviteUid = ref('')
 const nowTick = ref(Date.now())
 
 let timer: ReturnType<typeof setInterval> | null = null
@@ -202,7 +203,7 @@ watch(() => props.activity, (value) => {
     foodId.value = value.foods.find(food => food.owned > 0 && food.unlocked)?.id
       || ''
   }
-  if (toyId.value && !value.toys.some(toy => toy.id === toyId.value && toy.count > 0))
+  if (toyId.value && !value.toys.some(toy => toy.id === toyId.value && Number(toy.count) > 0))
     toyId.value = ''
   if (!dogId.value || dogBlocked(value.dogs.find(dog => dog.id === dogId.value)).value) {
     // 休息倒计时未走完的也不预选：服务端会拒绝让休息中的狗出发
@@ -267,49 +268,52 @@ const buyTargetId = ref('')
 const buyFoodTarget = computed<TravelFoodDto | null>(() => (
   buyTargetId.value ? foods.value.find(food => food.id === buyTargetId.value) ?? null : null
 ))
-const buyCount = ref(1)
 const buyMax = computed(() => Math.max(1, Number(buyFoodTarget.value?.shop?.oneBuyCount) || 99))
-const buyTotal = computed(() => (buyFoodTarget.value?.price || 0) * buyCount.value)
-const buyCurrency = computed(() => buyFoodTarget.value?.currency || (buyFoodTarget.value?.shop?.currencyId === '1004' ? '钻石' : '金币'))
-function currencyImage(id: string | undefined, name: string) {
-  const ids: Record<string, string> = { 金币: '1001', 点券: '1002', 钻石: '1004', 金豆豆: '1005' }
-  const currencyId = id || ids[name]
-  return currencyId ? `/game-config/seed_images_named/seed_images/${currencyId}.png` : undefined
-}
-const buyCurrencyImage = computed(() => currencyImage(buyFoodTarget.value?.shop?.currencyId, buyCurrency.value))
-const buyBalance = computed(() => {
+const foodOffer = computed(() => {
+  const food = buyFoodTarget.value
+  const shop = food?.shop
+  if (!food || !shop)
+    return null
+
+  const currencyId = shop.currencyId || '1001'
   const wallet = props.activity?.wallet
-  if (buyCurrency.value === '钻石')
-    return Number(wallet?.diamond || 0)
-  if (buyCurrency.value === '金豆豆')
-    return Number(wallet?.goldBean || 0)
-  return Number(wallet?.gold || 0)
+  const balances: Record<string, number | undefined> = {
+    1001: wallet?.gold,
+    1004: wallet?.diamond,
+    1005: wallet?.goldBean,
+  }
+  return {
+    id: shop.goodsId,
+    name: food.name,
+    rewards: [{ id: food.id, name: food.name, image: travelAsset(food.image), count: shop.itemCount || 1 }],
+    price: {
+      id: currencyId,
+      name: food.currency || (currencyId === '1004' ? '钻石' : '金币'),
+      image: `/game-config/seed_images_named/seed_images/${currencyId}.png`,
+      count: food.price,
+      balance: balances[currencyId] ?? null,
+    },
+    isFree: false,
+    purchasable: canBuyFood(food),
+    limit: null,
+  }
 })
-const buyEnough = computed(() => buyBalance.value >= buyTotal.value)
 
 function openBuy(food: TravelFoodDto) {
-  if (!canBuyFood(food))
-    return
-  buyTargetId.value = food.id
-  buyCount.value = 1
+  if (canBuyFood(food) && !props.pending?.buyFood)
+    buyTargetId.value = food.id
 }
 function closeBuy() {
   buyTargetId.value = ''
 }
-function confirmBuy() {
-  const target = buyFoodTarget.value
-  if (!target || !canBuyFood(target) || props.pending?.buyFood)
-    return
-  emit('buy-food', { goodsId: String(target.shop?.goodsId), count: buyCount.value })
-  closeBuy()
-}
+watch(() => props.section, closeBuy)
 
-/** 1 万 / 20 这种标价：大数按中文习惯压缩，弹层里仍显示精确总价。 */
-function priceText(value: number): string {
-  const n = Math.max(0, Math.floor(value))
-  if (n >= 10000 && n % 10000 === 0)
-    return `${n / 10000}万`
-  return n.toLocaleString('zh-CN')
+function confirmBuy(count: number) {
+  const offer = foodOffer.value
+  if (!offer?.purchasable || props.pending?.buyFood)
+    return
+  emit('buy-food', { goodsId: offer.id, count })
+  closeBuy()
 }
 
 /** 点卡片只做选中；购买走卡片上独立的「购买」按钮。 */
@@ -382,9 +386,6 @@ const inviteCode = computed(() => props.activity?.invites.inviteCode ?? '')
 const busy = computed(() => props.pending ?? {})
 
 const friendKeyword = ref('')
-const expanded = ref(false)
-const uidOpen = ref(false)
-const inviteCodeOpen = ref(false)
 const { copied: inviteCodeCopied, copy: copyInviteCodeText } = useCopyFeedback()
 const invitationStatus = computed(() => {
   if (alreadyCompanion.value)
@@ -399,11 +400,10 @@ async function copyInviteCode() {
     await copyInviteCodeText(inviteCode.value)
   }
   catch {
-    toast.info('请选中邀请码后手动复制')
+    toast.error('复制邀请码失败')
   }
 }
 const failedAvatars = ref(new Set<string>())
-const VISIBLE_LIMIT = 8
 
 /**
  * 好友状态位：实测 ListSentInvites 的 entry.field 5。
@@ -462,10 +462,6 @@ const filteredRows = computed<TravelInviteDto[]>(() => {
     (row.nickname || '').toLowerCase().includes(keyword) || String(row.uid).includes(keyword)
   ))
 })
-const visibleRows = computed<TravelInviteDto[]>(() => (
-  expanded.value ? filteredRows.value : filteredRows.value.slice(0, VISIBLE_LIMIT)
-))
-const hiddenCount = computed(() => Math.max(0, filteredRows.value.length - visibleRows.value.length))
 
 function markAvatarFailed(uid: string) {
   failedAvatars.value = new Set(failedAvatars.value).add(uid)
@@ -504,6 +500,8 @@ useEventListener('keydown', (event) => {
 })
 const pickerInfoStyle = ref({ top: '0px', left: '0px' })
 const fillMessage = ref('')
+const unavailableDog: PickerRow = { id: '', name: '无可用宠物' }
+const unavailableFood: PickerRow = { id: '', name: '无可用食物' }
 
 const travelFields = computed(() => {
   const dogRows: PickerRow[] = dogs.value.map(dog => ({
@@ -514,11 +512,11 @@ const travelFields = computed(() => {
   }))
   const toyRows: PickerRow[] = [
     { id: '', name: '无玩具' },
-    ...toys.value.map(toy => ({ ...toy, toy, status: `库存 ${toy.count}`, disabled: toy.count <= 0 })),
+    ...toys.value.map(toy => ({ ...toy, toy, status: `库存 ${toy.count}`, disabled: Number(toy.count) <= 0 })),
   ]
   return ([
-    { kind: 'dog', label: '宠物', rows: dogRows, selected: dogRows.find(row => row.id === dogId.value) },
-    { kind: 'food', label: '食物', rows: foodRows, selected: foodRows.find(row => row.id === foodId.value) },
+    { kind: 'dog', label: '宠物', rows: dogRows, selected: dogRows.find(row => row.id === dogId.value && !row.disabled) ?? (dogRows.some(row => !row.disabled) ? undefined : unavailableDog) },
+    { kind: 'food', label: '食物', rows: foodRows, selected: foodRows.find(row => row.id === foodId.value && !row.disabled) ?? (foodRows.some(row => !row.disabled) ? undefined : unavailableFood) },
     { kind: 'toy', label: '玩具', rows: toyRows, selected: toyRows.find(row => row.id === toyId.value) },
   ] as const)
 })
@@ -526,6 +524,14 @@ const travelFields = computed(() => {
 const infoCities = computed(() => Object.entries(pickerInfo.value?.food?.cityWeights || {})
   .map(([id, weight]) => ({ id, weight, name: props.activity?.cities.find(city => city.id === id)?.name || id }))
   .sort((a, b) => b.weight - a.weight))
+
+function travelSkillText(value: string) {
+  return value.replace(/<\/?b\s*>|&lt;\/?b\s*&gt;/gi, '')
+}
+
+function travelTextParts(value: string) {
+  return value.split(/([+＋−-]?\d+(?:\.\d+)?[%％]?)/)
+}
 
 const pickerInfoLines = computed(() => {
   const row = pickerInfo.value
@@ -535,9 +541,9 @@ const pickerInfoLines = computed(() => {
   if (row.dog) {
     lines.push(`旅行加快 +${row.dog.speedBonus}%`)
     if (row.dog.skillList?.length)
-      lines.push(...row.dog.skillList.map(skill => `${skill.name}：${skill.desc}`))
+      lines.push(...row.dog.skillList.map(skill => `${skill.name}：${travelSkillText(skill.desc)}`))
     else
-      lines.push(row.dog.skillDesc)
+      lines.push(travelSkillText(row.dog.skillDesc))
   }
   if (row.food) {
     lines.push([row.food.desc, `单份 ${durationShort(row.food.travelMinutes)}`].filter(Boolean).join(' · '))
@@ -545,7 +551,7 @@ const pickerInfoLines = computed(() => {
   }
   if (row.toy)
     lines.push(row.toy.desc || row.toy.type)
-  return lines.filter(Boolean).map(line => line!.split(/(\d+(?:\.\d+)?)/))
+  return lines.filter((line): line is string => !!line).map(travelTextParts)
 })
 
 function closePicker(kind: PickerKind) {
@@ -592,23 +598,25 @@ function applyFoodCount(event: Event) {
 
 function fillTravelPicks() {
   const activity = props.activity
-  if (!activity)
-    return
-  const dog = dogs.value.filter(row => !row.guarding && !dogBlocked(row).value)
-    .sort((a, b) => b.speedBonus - a.speedBonus)[0]
-  if (!dog) {
-    fillMessage.value = '没有空闲且可出游的宠物'
+  const dog = dogs.value.filter(row => !dogBlocked(row).value)
+    .sort((a, b) => Number(!!a.guarding) - Number(!!b.guarding) || b.speedBonus - a.speedBonus)[0]
+  dogId.value = dog?.id ?? ''
+  toyId.value = ''
+  fillMessage.value = ''
+  const usableFoods = foods.value.filter(foodUsable)
+  const goldFoods = usableFoods.filter(food => food.shop?.currencyId === '1001' || food.currency === '金币')
+  const candidates = goldFoods.length ? goldFoods : usableFoods
+  const spareFood = candidates.slice().sort((a, b) => a.price - b.price)[0]
+  if (!activity || !spareFood) {
+    foodId.value = ''
     return
   }
-
-  const goldFoods = foods.value.filter(food => foodUsable(food)
-    && (food.shop?.currencyId === '1001' || food.currency === '金币'))
   const regularTargets = new Map(activity.cities.map(city => [
     city.id,
     [...new Set(city.cards.filter(card => !card.owned).map(card => card.id)),
       ...activity.collections.filter(item => !item.owned && item.city === city.name).map(item => item.id)],
   ]))
-  const plans = goldFoods.map(food => {
+  const plans = candidates.map(food => {
     const targets = activity.cities.filter(city => Number(food.cityWeights?.[city.id]) > 0 && regularTargets.get(city.id)?.length)
     return {
       food, targets,
@@ -618,26 +626,21 @@ function fillTravelPicks() {
   }).sort((a, b) => b.coverage - a.coverage || b.weight - a.weight || a.food.price - b.food.price)
   const regular = plans.find(plan => plan.coverage > 0)
   const panda = activity.collections.some(item => !item.owned && item.city === '熊猫基地')
-  const embroidery = toys.value.find(toy => toy.id === '70110000' && toy.count > 0)
-  const spareFood = goldFoods.slice().sort((a, b) => a.price - b.price)[0]
+  const embroidery = toys.value.find(toy => toy.id === '70110000' && Number(toy.count) > 0)
 
   if (regular) {
     selectFood(regular.food)
     toyId.value = ''
     fillMessage.value = `目标：${regular.targets.map(city => city.name).join('、')}的未收录收藏`
   }
-  else if (panda && embroidery && spareFood) {
+  else if (panda && embroidery) {
     selectFood(spareFood)
     toyId.value = embroidery.id
     fillMessage.value = '目标：熊猫基地藏品'
   }
   else {
-    fillMessage.value = !goldFoods.length ? '背包没有可用的金币食物'
-      : panda && !embroidery ? '缺少绣花，暂无法为熊猫基地藏品配行囊'
-        : '现有金币食物未匹配到缺失收藏'
-    return
+    selectFood(spareFood)
   }
-  dogId.value = dog.id
   foodCount.value = 1
 }
 
@@ -692,7 +695,7 @@ async function submitPlace(confirmedDogId = '') {
       return
     }
     input.foodCount = Math.min(input.foodCount, food.owned, food.placeMax || 1)
-    if (input.toyId && !snapshot.toys.some(toy => toy.id === input.toyId && toy.count > 0)) {
+    if (input.toyId && !snapshot.toys.some(toy => toy.id === input.toyId && Number(toy.count) > 0)) {
       toast.warning('所选玩具库存不足，请重新选择')
       return
     }
@@ -716,14 +719,6 @@ function cancelRecall() {
   recallAsk.value = false
 }
 
-function submitInvite() {
-  const uid = inviteUid.value.trim()
-  if (inviteBlocked() || !/^[1-9]\d{4,19}$/.test(uid))
-    return
-  emit('invite', uid)
-  inviteUid.value = ''
-  uidOpen.value = false
-}
 </script>
 
 <template>
@@ -747,16 +742,21 @@ function submitInvite() {
               </span>
             </span>
           </span>
-          <span v-if="running && mates.length" class="hero__mates" :title="mates.map(mate => mate.nickname).join('、')">
-            <img v-for="mate in mates.filter(mate => mate.avatar)" :key="mate.uid" :src="mate.avatar" alt="">
-            {{ mates.length }} 位同行好友
-          </span>
-          <span v-else-if="!running && restClockText" class="hero__clock">休息剩余 <span>{{ restClockText }}</span></span>
-          <BaseButton v-else-if="!running" variant="outline" size="sm" :loading="busy.initial" @click="emit('initial')">
-            领初始道具
-          </BaseButton>
+          <span v-if="!running && restClockText" class="hero__clock">休息剩余 <span>{{ restClockText }}</span></span>
         </div>
         <template v-if="running">
+          <div v-if="mates.length" class="hero__mates">
+            <span>结伴旅行</span>
+            <span class="hero__mate" :title="selfName || '我'">
+              <img v-if="selfAvatar" :src="selfAvatar" alt="">
+              <template v-else>{{ (selfName || '我').slice(0, 1) }}</template>
+            </span>
+            <span v-for="mate in mates" :key="mate.uid" class="hero__mate" :title="mate.nickname">
+              <img v-if="mate.avatar" :src="mate.avatar" alt="">
+              <template v-else>{{ (mate.nickname || '友').slice(0, 1) }}</template>
+            </span>
+            <span>我 + {{ mates.length }} 位好友</span>
+          </div>
           <div class="ui-progress-track ui-experience-track" role="progressbar" aria-label="行程进度" :aria-valuenow="Math.floor(progress)">
             <i class="ui-experience-fill" :style="{ width: `${progress}%` }" />
           </div>
@@ -779,92 +779,103 @@ function submitInvite() {
         </div>
         <div v-if="activity?.levelSkills?.length" class="hero__row hero__row--details">
           <span class="hero__skills">
-            <span v-for="skill in activity?.levelSkills" :key="skill.id" :title="skill.desc">{{ skill.name }}</span>
+            <NTooltip v-for="skill in activity?.levelSkills" :key="skill.id">
+              <template #trigger><span tabindex="0">{{ skill.name }}</span></template>
+              <span v-for="(part, index) in travelTextParts(travelSkillText(skill.desc))" :key="index" :class="{ 'travel-info__number': index % 2 === 1 }">{{ part }}</span>
+            </NTooltip>
           </span>
         </div>
       </div>
     </section>
 
     <!-- 游历结算：归家后 status=1，游戏里弹「游历结算」点领取才入账（ClaimSettle） -->
-    <section v-if="section !== 'coop' && settlePending" class="settle">
-      <span class="settle__badge" aria-hidden="true">结</span>
-      <div class="settle__body">
-        <div class="settle__head">
-          <b>游历结算待领取</b>
-          <span>{{ runningDogName }} 已归家，领取后即可再次出发</span>
+    <div v-if="section !== 'coop' && settlePending" class="trip-notice-slot">
+      <section class="settle">
+        <span class="settle__badge" aria-hidden="true">结</span>
+        <div class="settle__body">
+          <div class="settle__head">
+            <b>游历结算待领取</b>
+            <span>{{ runningDogName }} 已归家，领取后即可再次出发</span>
+          </div>
+          <div class="settle__items">
+            <em v-for="label in ['基础奖励', '随机奖励', '事件奖励', '剩余道具']" :key="label">{{ label }}</em>
+            <span>游历经验</span>
+          </div>
         </div>
-        <div class="settle__items">
-          <em v-for="label in ['基础奖励', '随机奖励', '事件奖励', '剩余道具']" :key="label">{{ label }}</em>
-          <span>游历经验</span>
-        </div>
-      </div>
-      <button
-        type="button"
-        class="settle__btn"
-        :disabled="busy.claimSettle"
-        @click="emit('claim-settle')"
-      >
-        {{ busy.claimSettle ? '领取中…' : '领取' }}
-      </button>
-    </section>
+        <button
+          type="button"
+          class="settle__btn"
+          :disabled="busy.claimSettle"
+          @click="emit('claim-settle')"
+        >
+          {{ busy.claimSettle ? '领取中…' : '领取' }}
+        </button>
+      </section>
+    </div>
 
     <!-- 宠物寄回来的信：有就置顶提醒，点领取拿奖励（抓包 20 金豆豆） -->
-    <section v-if="section !== 'coop' && letters.length" class="mailbox">
-      <span class="mailbox__badge" aria-hidden="true">信</span>
-      <div class="mailbox__text">
-        <b>{{ firstLetter?.dogName }} 寄来一封信</b>
-        <small v-if="firstLetter?.rewards.length" class="travel-rewards">
-          <span v-for="(item, index) in firstLetter.rewards" :key="index">
-            <TravelItemIcon :image="item.image" :name="item.name || '道具'" /> ×{{ item.count }}
-          </span>
-        </small>
-        <small v-else>点击领取奖励</small>
-      </div>
-      <button
-        type="button"
-        class="mailbox__btn"
-        :disabled="busy.claimLetter"
-        @click="emit('claim-letter')"
-      >
-        {{ busy.claimLetter ? '领取中…' : '领取' }}
-      </button>
-    </section>
-
-    <!-- 来信记录：信件领完服务端就删了，这里留一份本地账，能看到领过什么 -->
-    <section v-if="section !== 'coop' && letterRecords.length" class="letterlog">
-      <button type="button" class="letterlog__head" :aria-expanded="logOpen" @click="logOpen = !logOpen">
-        <span class="letterlog__icon" aria-hidden="true">✉</span>
-        <span class="letterlog__title">来信记录</span>
-        <span class="letterlog__count">已领 {{ letterRecords.length }} 封</span>
-        <i class="letterlog__arrow" :class="{ 'letterlog__arrow--open': logOpen }" />
-      </button>
-      <ul v-if="logOpen" class="letterlog__list">
-        <li v-for="row in letterRecords" :key="row.key" class="letterlog__row">
-          <div class="letterlog__main">
-            <b>{{ row.dogName || '宠物' }} 的来信</b>
-            <small>{{ clockText(row.claimedAt) }}</small>
-          </div>
-          <span class="letterlog__gifts travel-rewards">
-            <span v-for="(item, index) in row.rewards" :key="index">
+    <div v-if="section !== 'coop' && letters.length" class="trip-notice-slot">
+      <section class="mailbox">
+        <span class="mailbox__badge" aria-hidden="true">信</span>
+        <div class="mailbox__text">
+          <b>{{ firstLetter?.dogName }} 寄来一封信</b>
+          <small v-if="firstLetter?.rewards.length" class="travel-rewards">
+            <span v-for="(item, index) in firstLetter.rewards" :key="index">
               <TravelItemIcon :image="item.image" :name="item.name || '道具'" /> ×{{ item.count }}
             </span>
-            <span v-if="!row.rewards.length">已领取</span>
-          </span>
-        </li>
-      </ul>
-    </section>
+          </small>
+          <small v-else>点击领取奖励</small>
+        </div>
+        <button
+          type="button"
+          class="mailbox__btn"
+          :disabled="busy.claimLetter"
+          @click="emit('claim-letter')"
+        >
+          {{ busy.claimLetter ? '领取中…' : '领取' }}
+        </button>
+      </section>
+    </div>
+
+    <!-- 来信记录：信件领完服务端就删了，这里留一份本地账，能看到领过什么 -->
+    <div v-if="section !== 'coop' && letterRecords.length" class="trip-notice-slot">
+      <section class="letterlog">
+        <button type="button" class="letterlog__head" :aria-expanded="logOpen" @click="logOpen = !logOpen">
+          <span class="letterlog__icon" aria-hidden="true">✉</span>
+          <span class="letterlog__title">来信记录</span>
+          <span class="letterlog__count">已领 {{ letterRecords.length }} 封</span>
+          <i class="letterlog__arrow" :class="{ 'letterlog__arrow--open': logOpen }" />
+        </button>
+        <ul v-if="logOpen" class="letterlog__list">
+          <li v-for="row in letterRecords" :key="row.key" class="letterlog__row">
+            <div class="letterlog__main">
+              <b>{{ row.dogName || '宠物' }} 的来信</b>
+              <small>{{ clockText(row.claimedAt) }}</small>
+            </div>
+            <span class="letterlog__gifts travel-rewards">
+              <span v-for="(item, index) in row.rewards" :key="index">
+                <TravelItemIcon :image="item.image" :name="item.name || '道具'" /> ×{{ item.count }}
+              </span>
+              <span v-if="!row.rewards.length">已领取</span>
+            </span>
+          </li>
+        </ul>
+      </section>
+    </div>
 
     <section v-if="section !== 'coop'" class="picker">
       <header class="picker__head">
         <h3>准备出发</h3>
       </header>
 
-      <div v-if="companion" class="coop">
-        <span class="coop__dot" />
-        <span class="coop__text">与 <b>{{ companion.nickname }}</b> 结伴出发（须在邀请窗口内）</span>
-        <button type="button" class="coop__off" @click="emit('unjoin')">
-          取消同游
-        </button>
+      <div v-if="companion" class="coop-slot">
+        <div class="coop">
+          <span class="coop__dot" />
+          <span class="coop__text">与 <b>{{ companion.nickname }}</b> 结伴出发（须在邀请窗口内）</span>
+          <button type="button" class="coop__off" @click="emit('unjoin')">
+            取消同游
+          </button>
+        </div>
       </div>
 
       <div class="travel-pickers">
@@ -889,7 +900,7 @@ function submitInvite() {
                 >
                   <span v-if="field.selected" class="travel-option__art">
                     <img v-if="field.selected.image" :src="travelAsset(field.selected.image)" alt="">
-                    <span v-else-if="field.kind === 'toy' && !field.selected.id" class="i-fa-solid-ban travel-option__none" aria-hidden="true" />
+                    <span v-else-if="!field.selected.id" class="i-fa-solid-ban travel-option__none" aria-hidden="true" />
                   </span>
                   <span>{{ field.selected?.name || '请选择' }}<small v-if="field.selected?.status">{{ field.selected.status }}</small></span>
                 </button>
@@ -959,7 +970,7 @@ function submitInvite() {
         <span v-else-if="selectedFood" class="travel-fill-message hero__clock">
           预计时间 <span>{{ countClock(totalMinutes * 60) }}</span>
         </span>
-        <BaseButton variant="outline" size="sm" :disabled="running || busy.place" @click="fillTravelPicks">
+        <BaseButton variant="outline" size="sm" @click="fillTravelPicks">
           自动填入
         </BaseButton>
         <BaseButton variant="primary" size="sm" :loading="busy.place" @click="submitPlace()">
@@ -976,41 +987,23 @@ function submitInvite() {
           <span v-if="inviteOpen && !alreadyCompanion" class="company__clock">{{ countClock(inviteLeft) }}</span>
         </span>
         <BaseButton
-          v-if="inviteCode" size="sm" variant="outline" :aria-expanded="inviteCodeOpen"
-          @click="inviteCodeOpen = !inviteCodeOpen"
+          v-if="inviteCode" size="sm" variant="outline"
+          @click="copyInviteCode"
         >
-          邀请码
+          {{ inviteCodeCopied ? '已复制' : '复制邀请码' }}
         </BaseButton>
       </header>
 
-      <div v-if="inviteCode && inviteCodeOpen" class="company__code">
-        <code>{{ inviteCode }}</code>
-        <BaseButton size="sm" variant="outline" @click="copyInviteCode">
-          {{ inviteCodeCopied ? '已复制' : '复制' }}
-        </BaseButton>
-      </div>
 
       <div class="company__grid" :class="{ 'company__grid--single': alreadyCompanion }">
         <section v-if="!alreadyCompanion" class="company__col" aria-label="本次行程好友">
           <div class="company__head">
             <h4>好友 <em>{{ filteredRows.length }}</em></h4>
-            <div class="company__tools">
-              <BaseInput v-model="friendKeyword" type="search" placeholder="搜索好友" clearable />
-              <BaseButton size="sm" variant="outline" :disabled="!inviteOpen" :aria-expanded="uidOpen" @click="uidOpen = !uidOpen">
-                按 UID 邀请
-              </BaseButton>
-            </div>
+            <BaseInput v-model="friendKeyword" type="search" :search-text-width="6" placeholder="搜索好友" clearable />
           </div>
 
-          <div v-if="uidOpen && inviteOpen" class="company__tools">
-            <BaseInput v-model="inviteUid" placeholder="好友 UID" aria-label="好友 UID" :input-props="{ inputmode: 'numeric' }" @keyup.enter="submitInvite" />
-            <BaseButton size="sm" variant="primary" :disabled="inviteBlocked() || !/^[1-9]\d{4,19}$/.test(inviteUid.trim())" @click="submitInvite">
-              邀请
-            </BaseButton>
-          </div>
-
-          <ul v-if="visibleRows.length" class="people people--friends">
-            <li v-for="row in visibleRows" :key="row.uid" class="person">
+          <ul v-if="filteredRows.length" class="people people--friends" tabindex="0" aria-label="可邀请好友列表">
+            <li v-for="row in filteredRows" :key="row.uid" class="person">
               <img
                 v-if="row.avatar && !failedAvatars.has(String(row.uid))" class="person__avatar"
                 :src="row.avatar" alt="" @error="markAvatarFailed(String(row.uid))"
@@ -1033,9 +1026,6 @@ function submitInvite() {
             </li>
           </ul>
           <p v-else class="empty-line">{{ friendKeyword.trim() ? '没有匹配的好友' : '当前行程暂无可邀请好友' }}</p>
-          <BaseButton v-if="!expanded && hiddenCount > 0" class="company__more" size="sm" variant="text" @click="expanded = true">
-            展开其余 {{ hiddenCount }} 位
-          </BaseButton>
         </section>
 
         <section class="company__col" aria-label="收到的邀请">
@@ -1060,9 +1050,6 @@ function submitInvite() {
                 >
                   去准备
                 </BaseButton>
-                <BaseButton size="sm" variant="outline" :disabled="busy.refuse" @click="emit('reject', String(row.uid))">
-                  忽略
-                </BaseButton>
               </div>
             </li>
           </ul>
@@ -1071,59 +1058,15 @@ function submitInvite() {
       </div>
     </section>
 
-    <!-- 行囊里已解锁但库存为 0 的食物：点卡片弹出购买框（BuyGoods） -->
-    <Teleport to="body">
-      <div v-if="buyFoodTarget" class="ask" @click.self="closeBuy">
-        <div class="buy" role="dialog" aria-modal="true" aria-label="购买行囊食物">
-          <button type="button" class="buy__close" aria-label="关闭" @click="closeBuy">×</button>
-          <h3 class="buy__title">购买</h3>
-          <div class="buy__item">
-            <span class="buy__art">
-              <img v-if="buyFoodTarget.image" :src="travelAsset(buyFoodTarget.image)" alt="">
-              <span v-else>{{ buyFoodTarget.name.slice(0, 1) }}</span>
-            </span>
-            <div class="buy__meta">
-              <b>{{ buyFoodTarget.name }}</b>
-              <p>{{ buyFoodTarget.desc || '放入行囊后即可带去旅行' }}</p>
-            </div>
-          </div>
-          <div class="buy__stepper">
-            <button type="button" :disabled="buyCount <= 1" @click="buyCount = Math.max(1, buyCount - 1)">−</button>
-            <span class="buy__track">
-              <input
-                v-model.number="buyCount"
-                type="range"
-                min="1"
-                :max="buyMax"
-                step="1"
-                :aria-label="`购买数量，最多 ${buyMax} 份`"
-              >
-            </span>
-            <button type="button" :disabled="buyCount >= buyMax" @click="buyCount = Math.min(buyMax, buyCount + 1)">＋</button>
-            <button type="button" class="buy__max" @click="buyCount = buyMax">最多</button>
-          </div>
-          <div class="buy__sum">
-            <span>购买数量：<b>{{ buyCount }}</b> 份</span>
-            <span class="buy__price">
-              <TravelItemIcon :image="buyCurrencyImage" :name="buyCurrency" />
-              {{ buyTotal.toLocaleString('zh-CN') }}
-            </span>
-          </div>
-          <p class="buy__balance" :class="{ 'buy__balance--low': !buyEnough }">
-            当前余额 <TravelItemIcon :image="buyCurrencyImage" :name="buyCurrency" /> {{ buyBalance.toLocaleString('zh-CN') }}
-            <template v-if="!buyEnough"> · 还差 {{ (buyTotal - buyBalance).toLocaleString('zh-CN') }}</template>
-          </p>
-          <button
-            type="button"
-            class="buy__ok"
-            :disabled="!buyEnough || busy.buyFood"
-            @click="confirmBuy"
-          >
-            {{ busy.buyFood ? '购买中…' : (!buyEnough ? `余额不足` : '购买并放入') }}
-          </button>
-        </div>
-      </div>
-    </Teleport>
+    <PurchaseDialog
+      mall-typography
+      :open="section !== 'coop' && !!foodOffer"
+      :goods="foodOffer"
+      :quantity-cap="buyMax"
+      :pending="busy.buyFood"
+      @close="closeBuy"
+      @confirm="confirmBuy"
+    />
 
     <!-- 出发前有狗在看家：先确认收回（守护与旅行互斥） -->
     <Teleport to="body">
@@ -1153,6 +1096,14 @@ function submitInvite() {
   flex-direction: column;
   gap: 12px;
 }
+.trip-notice-slot {
+  display: grid;
+  grid-template-rows: auto 12px;
+}
+.coop-slot {
+  display: grid;
+  grid-template-rows: auto 10px;
+}
 .hero {
   display: grid;
   gap: 12px;
@@ -1172,11 +1123,11 @@ function submitInvite() {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  font-size: 13px;
+  font-size: var(--ui-font-size-small-13);
   color: var(--ui-ink);
 }
 .hero__row--details {
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--ui-muted);
 }
 .hero__who,
@@ -1206,8 +1157,8 @@ function submitInvite() {
   flex: none;
 }
 .hero__item .hero__no-toy {
-  width: 18px;
-  height: 18px;
+  width: var(--ui-font-size-large-18);
+  height: var(--ui-font-size-large-18);
   flex: none;
 }
 .hero__item {
@@ -1227,6 +1178,21 @@ function submitInvite() {
   height: 100%;
   object-fit: contain;
 }
+.hero__mates {
+  flex-wrap: wrap;
+}
+
+.hero__mate {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--ui-surface-soft);
+  font-size: var(--ui-font-size-tiny-12);
+}
+
 .hero__mates img {
   width: 20px;
   height: 20px;
@@ -1236,7 +1202,7 @@ function submitInvite() {
 .hero__clock,
 .hero__experience {
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
   color: var(--ui-muted);
   white-space: nowrap;
@@ -1261,7 +1227,6 @@ function submitInvite() {
   display: flex;
   align-items: center;
   gap: 11px;
-  margin-bottom: 12px;
   padding: 11px 13px;
   border: 1px solid color-mix(in srgb, var(--ui-primary) 38%, var(--ui-border));
   border-radius: 12px;
@@ -1274,7 +1239,7 @@ function submitInvite() {
   height: 36px;
   flex: none;
   border-radius: 10px;
-  font-size: 15px;
+  font-size: var(--ui-font-size-large-15);
   font-weight: 400;
   color: var(--ui-primary);
   background: color-mix(in srgb, var(--ui-primary) 14%, var(--ui-surface-solid));
@@ -1294,11 +1259,11 @@ function submitInvite() {
   gap: 8px;
 }
 .settle__head b {
-  font-size: 12.5px;
+  font-size: var(--ui-font-size-small-13);
   color: var(--ui-ink);
 }
 .settle__head span {
-  font-size: 10.5px;
+  font-size: var(--ui-font-size-tiny-11);
   color: var(--ui-muted);
 }
 .settle__items {
@@ -1311,7 +1276,7 @@ function submitInvite() {
   padding: 1px 7px;
   border: 1px solid var(--ui-border);
   border-radius: 999px;
-  font-size: 10px;
+  font-size: var(--ui-font-size-tiny-10);
   font-style: normal;
   color: var(--ui-muted);
   background: var(--ui-surface-solid);
@@ -1325,7 +1290,7 @@ function submitInvite() {
   padding: 6px 16px;
   border: none;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: 400;
   color: #fff;
   background: var(--ui-primary);
@@ -1340,7 +1305,6 @@ function submitInvite() {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-bottom: 12px;
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, #c9a227 40%, var(--ui-border));
   border-radius: 12px;
@@ -1355,7 +1319,7 @@ function submitInvite() {
   height: 34px;
   flex: none;
   border-radius: 9px;
-  font-size: 15px;
+  font-size: var(--ui-font-size-large-15);
   font-weight: 400;
   color: #8a6a12;
   background: #fff8e2;
@@ -1369,11 +1333,11 @@ function submitInvite() {
   min-width: 0;
 }
 .mailbox__text b {
-  font-size: 12.5px;
+  font-size: var(--ui-font-size-small-13);
   color: var(--ui-ink);
 }
 .mailbox__text small {
-  font-size: 10.5px;
+  font-size: var(--ui-font-size-tiny-11);
   color: #8a6a12;
 }
 .mailbox__btn {
@@ -1381,7 +1345,7 @@ function submitInvite() {
   padding: 5px 14px;
   border: none;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: 400;
   color: #fff;
   background: #c9a227;
@@ -1393,7 +1357,6 @@ function submitInvite() {
   cursor: not-allowed;
 }
 .letterlog {
-  margin-bottom: 12px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
   background: var(--ui-surface-solid);
@@ -1421,24 +1384,23 @@ function submitInvite() {
   height: 24px;
   flex: none;
   border-radius: 7px;
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
 }
 .letterlog__title {
-  font-size: 12px;
+  flex: 1;
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: 400;
   color: var(--ui-ink);
 }
 .letterlog__count {
-  margin-left: auto;
-  font-size: 10.5px;
+  font-size: var(--ui-font-size-tiny-11);
   color: var(--ui-subtle);
 }
 .letterlog__arrow {
   width: 6px;
   height: 6px;
-  margin-right: 2px;
   border-right: 1.5px solid var(--ui-muted);
   border-bottom: 1.5px solid var(--ui-muted);
   transform: rotate(45deg) translateY(-2px);
@@ -1470,19 +1432,19 @@ function submitInvite() {
   min-width: 0;
 }
 .letterlog__main b {
-  font-size: 11.5px;
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: 400;
   color: var(--ui-ink);
 }
 .letterlog__main small {
-  font-size: 10px;
+  font-size: var(--ui-font-size-tiny-10);
   color: var(--ui-subtle);
 }
 .letterlog__gifts {
   flex: none;
   padding: 2px 9px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--ui-font-size-tiny-11);
   color: #8a6a12;
   background: color-mix(in srgb, #f6e6b6 62%, var(--ui-surface-solid));
 }
@@ -1495,7 +1457,12 @@ function submitInvite() {
   box-shadow: var(--ui-shadow-sm);
 }
 .company {
-  display: grid;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-height: 0;
   gap: 12px;
   padding: 12px;
   container-type: inline-size;
@@ -1505,27 +1472,22 @@ function submitInvite() {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  padding-block-end: 12px;
 }
 .picker__head h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--ui-font-size-medium-14);
   font-weight: 400;
   color: var(--ui-ink);
-}
-.picker__head span {
-  font-size: 11px;
-  color: var(--ui-subtle);
 }
 .coop {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 10px;
   padding: 6px 11px;
   border: 1px solid color-mix(in srgb, var(--chuanshu-accent) 26%, transparent);
   border-radius: 9px;
-  font-size: 11.5px;
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--chuanshu-accent);
   background: var(--chuanshu-accent-soft);
 }
@@ -1548,383 +1510,13 @@ function submitInvite() {
   padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--chuanshu-accent) 32%, transparent);
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--ui-font-size-tiny-11);
   color: var(--chuanshu-accent);
   background: transparent;
   cursor: pointer;
 }
 .coop__off:hover {
   background: color-mix(in srgb, var(--chuanshu-accent) 12%, transparent);
-}
-.field {
-  margin-bottom: 14px;
-}
-.field__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-.field__title {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 400;
-  color: var(--ui-ink);
-}
-.field__title em {
-  font-style: normal;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 400;
-  color: var(--chuanshu-accent);
-  background: var(--chuanshu-accent-soft);
-}
-.field__hint {
-  font-size: 10.5px;
-  color: var(--ui-subtle);
-}
-.picks {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 8px;
-}
-/* 食物卡多一列购买按钮，给足宽度避免库存/价格被挤成省略号 */
-.picks--food {
-  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
-}
-.picks--toy {
-  grid-template-columns: repeat(auto-fill, minmax(146px, 1fr));
-}
-.picks--dog {
-  grid-template-columns: repeat(auto-fill, minmax(198px, 1fr));
-}
-.pick {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 10px;
-  border: 1px solid var(--ui-border);
-  border-radius: 11px;
-  background: var(--ui-surface-solid);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
-}
-.pick:hover:not(:disabled):not(.pick--off) {
-  border-color: var(--ui-border-strong);
-  transform: translateY(-1px);
-}
-.pick--on {
-  border-color: color-mix(in srgb, var(--chuanshu-accent) 62%, var(--ui-border));
-  background: color-mix(in srgb, var(--chuanshu-accent-soft) 68%, var(--ui-surface-solid));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--chuanshu-accent) 18%, transparent);
-}
-.pick--off {
-  cursor: not-allowed;
-  background: var(--ui-surface-soft);
-}
-/* 没库存 / 未解锁：整卡灰掉，和游戏里一致的置灰态 */
-.pick--off .pick__art,
-.pick--off .pick__body {
-  filter: grayscale(1);
-  opacity: 0.55;
-}
-.pick__stock {
-  color: var(--ui-muted);
-}
-/* 未获得：唯一使用灰图/灰字的态 */
-.pick--lock {
-  cursor: not-allowed;
-  border-style: dashed;
-}
-.pick--lock .pick__body b {
-  color: var(--ui-subtle);
-}
-/* 旅行中：蓝色，图片保持彩色 */
-.pick--trip {
-  cursor: default;
-  border-color: color-mix(in srgb, #3d7ea6 40%, var(--ui-border));
-  background: color-mix(in srgb, #3d7ea6 8%, var(--ui-surface-solid));
-}
-.pick--trip .badge--busy {
-  color: #3d7ea6;
-  background: color-mix(in srgb, #3d7ea6 16%, transparent);
-}
-.pick--trip .pick__art {
-  border: 1px solid color-mix(in srgb, #3d7ea6 26%, transparent);
-}
-/* 守护中：琥珀，图片保持彩色 */
-.pick--guard {
-  cursor: default;
-  border-color: color-mix(in srgb, #b4762b 44%, var(--ui-border));
-  background: color-mix(in srgb, #b4762b 10%, var(--ui-surface-solid));
-}
-/* 待结算 / 疲劳：中性但不用灰图 */
-.pick--rest {
-  cursor: not-allowed;
-  background: var(--ui-surface-soft);
-}
-.pick--rest .pick__art {
-  opacity: 0.85;
-}
-.pick__art {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  flex: none;
-  border-radius: 10px;
-  overflow: hidden;
-  background: var(--ui-surface-soft);
-}
-.pick__art img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.pick--sm .pick__art {
-  width: 38px;
-  height: 38px;
-}
-.pick__art-text {
-  font-size: 16px;
-  font-weight: 400;
-  color: var(--ui-subtle);
-}
-.pick__rarity {
-  position: absolute;
-  right: 1px;
-  bottom: 1px;
-  padding: 0 4px;
-  border-radius: 999px;
-  font-size: 9px;
-  font-style: normal;
-  font-weight: 400;
-  color: #fff;
-  background: var(--chuanshu-accent);
-}
-.pick__body {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
-}
-.pick__body b {
-  font-size: 12.5px;
-  font-weight: 400;
-  color: var(--ui-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pick__body small {
-  font-size: 10px;
-  color: var(--ui-subtle);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pick__lock {
-  color: var(--ui-danger) !important;
-}
-.pick__price {
-  color: var(--chuanshu-accent) !important;
-}
-.pick__badges {
-  display: flex;
-  gap: 4px;
-  margin-top: 2px;
-}
-.badge {
-  padding: 0 6px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-style: normal;
-  line-height: 15px;
-}
-.badge--ok {
-  color: #2f7a5a;
-  background: color-mix(in srgb, #2f7a5a 14%, transparent);
-}
-/* 休息倒计时：数字等宽，秒数跳动时宽度不抖 */
-.badge--clock {
-  font-variant-numeric: tabular-nums;
-}
-.badge--guard {
-  color: #b4762b;
-  background: color-mix(in srgb, #b4762b 16%, transparent);
-}
-.badge--busy {
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
-}
-.badge--lock {
-  color: var(--ui-subtle);
-  background: var(--ui-surface-soft);
-}
-.pick__recall {
-  flex: none;
-  padding: 3px 9px;
-  border: 1px solid color-mix(in srgb, #b4762b 42%, transparent);
-  border-radius: 999px;
-  font-size: 10px;
-  color: #b4762b;
-  background: transparent;
-  cursor: pointer;
-}
-.pick__recall:hover:not(:disabled) {
-  background: color-mix(in srgb, #b4762b 12%, transparent);
-}
-.pick__guard {
-  flex: none;
-  padding: 3px 10px;
-  border: 1px solid color-mix(in srgb, var(--chuanshu-accent) 46%, transparent);
-  border-radius: 999px;
-  font-size: 10px;
-  color: var(--chuanshu-accent);
-  background: transparent;
-  cursor: pointer;
-}
-.pick__guard:hover:not(:disabled) {
-  background: var(--chuanshu-accent-soft);
-}
-.pick__guard:disabled,
-.pick__recall:disabled {
-  color: var(--ui-subtle);
-  border-color: var(--ui-border);
-  cursor: not-allowed;
-}
-.portion {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0 0 14px;
-  padding: 9px 12px;
-  border: 1px dashed color-mix(in srgb, var(--chuanshu-accent) 34%, var(--ui-border));
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--chuanshu-accent-soft) 42%, transparent);
-}
-.portion__label {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: 1;
-  min-width: 0;
-}
-.portion__label b {
-  font-size: 12.5px;
-  color: var(--ui-ink);
-}
-.portion__label small {
-  font-size: 10.5px;
-  color: var(--ui-muted);
-}
-.stepper {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--ui-border);
-  border-radius: 999px;
-  background: var(--ui-surface-solid);
-}
-.stepper button {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 22px;
-  border: none;
-  border-radius: 999px;
-  font-size: 13px;
-  line-height: 1;
-  color: var(--chuanshu-accent);
-  background: transparent;
-  cursor: pointer;
-}
-.stepper button:hover:not(:disabled) {
-  background: var(--chuanshu-accent-soft);
-}
-.stepper button:disabled {
-  color: var(--ui-subtle);
-  cursor: not-allowed;
-}
-.stepper b {
-  min-width: 22px;
-  font-size: 12.5px;
-  text-align: center;
-  color: var(--ui-ink);
-  font-variant-numeric: tabular-nums;
-}
-.portion__total {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  flex: none;
-}
-.portion__total span {
-  font-size: 10px;
-  color: var(--ui-subtle);
-}
-.portion__total b {
-  font-size: 13px;
-  color: var(--chuanshu-accent);
-  font-variant-numeric: tabular-nums;
-}
-.guardbar {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  margin: 0 0 9px;
-  padding: 7px 10px;
-  border: 1px solid color-mix(in srgb, #b4762b 40%, var(--ui-border));
-  border-radius: 10px;
-  background: color-mix(in srgb, #b4762b 9%, transparent);
-}
-.guardbar__art {
-  width: 30px;
-  height: 30px;
-  flex: none;
-  border-radius: 8px;
-  object-fit: contain;
-  background: var(--ui-surface-solid);
-}
-.guardbar__text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  flex: 1;
-  min-width: 0;
-}
-.guardbar__text b {
-  font-size: 12px;
-  color: var(--ui-ink);
-}
-.guardbar__text small {
-  font-size: 10.5px;
-  color: var(--ui-muted);
-}
-.guardbar__btn {
-  flex: none;
-  padding: 4px 12px;
-  border: none;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 400;
-  color: #fff;
-  background: #b4762b;
-  cursor: pointer;
-}
-.guardbar__btn:disabled {
-  color: var(--ui-subtle);
-  background: var(--ui-surface-soft);
-  cursor: not-allowed;
 }
 .picker__foot {
   display: flex;
@@ -1934,35 +1526,27 @@ function submitInvite() {
   padding-top: 12px;
 }
 .company__toolbar,
-.company__head,
-.company__code {
+.company__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
 }
-.company__toolbar,
-.company__code {
+.company__toolbar {
+  flex-shrink: 0;
   padding-block-end: 12px;
   border-bottom: 1px solid var(--ui-border);
 }
-.company__code code {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
 .company__status,
-.company__tools,
 .person__actions {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 .company__status,
-.company__code,
 .empty-line {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--ui-muted);
 }
 .company__clock {
@@ -1971,17 +1555,24 @@ function submitInvite() {
 }
 .company__grid {
   display: grid;
+  flex: 1 1 0;
+  min-height: 0;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 12px;
 }
 .company__grid--single {
   grid-template-columns: minmax(0, 1fr);
 }
 .company__col {
-  display: grid;
-  align-content: start;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+  min-height: 0;
   min-width: 0;
+}
+.company__col > :not(.people) {
+  flex: none;
 }
 .company__head {
   min-height: var(--ui-content-item-control-height-30);
@@ -1992,12 +1583,17 @@ function submitInvite() {
 }
 .company__head em {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-style: normal;
 }
 .people {
   display: grid;
+  align-content: start;
   gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
   padding: 0;
   margin: 0;
   list-style: none;
@@ -2044,7 +1640,7 @@ function submitInvite() {
 .person__meta small,
 .person__state {
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .person__state {
   padding: 2px 6px;
@@ -2055,14 +1651,6 @@ function submitInvite() {
 .empty-line {
   padding: 12px;
   text-align: center;
-}
-.company__more {
-  justify-self: start;
-}
-@container (max-width: 620px) {
-  .company__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 /* 收回确认弹窗：Teleport 到 body，用固定色 */
 .ask {
@@ -2085,16 +1673,15 @@ function submitInvite() {
   text-align: center;
 }
 .ask__card h3 {
-  margin: 0 0 10px;
   padding-bottom: 9px;
   border-bottom: 1px dashed #e3cfae;
-  font-size: 14px;
+  font-size: var(--ui-font-size-medium-14);
   font-weight: 400;
   color: #7a5230;
 }
 .ask__card p {
-  margin: 0 0 16px;
-  font-size: 13px;
+  padding-block: 10px 16px;
+  font-size: var(--ui-font-size-small-13);
   color: #5b4a33;
 }
 .ask__foot {
@@ -2105,7 +1692,7 @@ function submitInvite() {
   flex: 1;
   padding: 8px 0;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: var(--ui-font-size-small-13);
   font-weight: 400;
   cursor: pointer;
 }
@@ -2120,210 +1707,6 @@ function submitInvite() {
   background: linear-gradient(180deg, #8ecb62, #66a844);
 }
 
-/* 食物卡片：左侧选中区 + 右侧常驻「购买」按钮 */
-.pick__buy {
-  flex: none;
-  align-self: center;
-  margin-left: auto;
-  padding: 5px 10px;
-  border: 1px solid color-mix(in srgb, var(--chuanshu-accent) 52%, var(--ui-border));
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--chuanshu-accent) 10%, var(--ui-surface-solid));
-  color: var(--chuanshu-accent);
-  font-size: 10.5px;
-  font-weight: 400;
-  line-height: 1.3;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-.pick__buy:hover {
-  background: var(--chuanshu-accent);
-  border-color: var(--chuanshu-accent);
-  color: #fff;
-}
-.cur {
-  display: inline-grid;
-  place-items: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  border-radius: 999px;
-  font-size: 9px;
-  font-weight: 400;
-  line-height: 1;
-  color: #fff;
-  white-space: nowrap;
-}
-.cur--gold {
-  background: linear-gradient(180deg, #f3bb43, #dd8b1f);
-}
-.cur--diamond {
-  background: linear-gradient(180deg, #6bc2f2, #3582c4);
-}
-
-/* 行囊食物购买弹层：与游戏内「购买」面板同构 */
-.buy {
-  position: relative;
-  width: min(360px, 100%);
-  padding: 22px 20px 18px;
-  border: 1px solid #e6d0ab;
-  border-radius: 18px;
-  background: linear-gradient(180deg, #fffdf6, #f9eed9);
-  box-shadow: 0 20px 52px rgb(40 26 10 / 32%);
-}
-.buy__close {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  width: 26px;
-  height: 26px;
-  border: none;
-  border-radius: 50%;
-  font-size: 18px;
-  line-height: 1;
-  color: #8b6544;
-  background: #f2dfbe;
-  cursor: pointer;
-}
-.buy__title {
-  margin: 0 0 14px;
-  padding-bottom: 9px;
-  border-bottom: 1px dashed #e3cfae;
-  font-size: 15px;
-  font-weight: 400;
-  text-align: center;
-  color: #7a5230;
-}
-.buy__item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px;
-  border: 1px solid #eddbb9;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 62%);
-}
-.buy__art {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 52px;
-  height: 52px;
-  border-radius: 12px;
-  font-size: 18px;
-  font-weight: 400;
-  color: #9a7752;
-  background: #f7e9cf;
-  overflow: hidden;
-}
-.buy__art img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.buy__meta {
-  min-width: 0;
-}
-.buy__meta b {
-  font-size: 14px;
-  color: #5b4128;
-}
-.buy__meta p {
-  margin: 4px 0 0;
-  font-size: 11px;
-  line-height: 1.5;
-  color: #967a5b;
-}
-.buy__stepper {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 16px 0 10px;
-}
-.buy__stepper button {
-  flex: none;
-  width: 30px;
-  height: 28px;
-  border: 1px solid #dcc6a2;
-  border-radius: 8px;
-  font-size: 15px;
-  color: #7a5230;
-  background: #fffaf0;
-  cursor: pointer;
-}
-.buy__stepper button:disabled {
-  color: #bca98d;
-  background: #f5ecdc;
-  cursor: not-allowed;
-}
-.buy__stepper .buy__max {
-  width: auto;
-  padding: 0 8px;
-  font-size: 11px;
-}
-.buy__track {
-  flex: 1;
-  display: flex;
-  align-items: center;
-}
-.buy__track input {
-  width: 100%;
-  accent-color: #8ecb62;
-}
-.buy__sum {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 9px;
-  border-top: 1px dashed #e3cfae;
-  font-size: 12px;
-  color: #7a5230;
-}
-.buy__sum b {
-  font-size: 14px;
-}
-.buy__price {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-weight: 400;
-  color: #8a5a24;
-}
-.buy__balance {
-  margin: 8px 0 12px;
-  font-size: 11px;
-  text-align: right;
-  color: #9b8467;
-}
-.buy__balance--low {
-  color: #c2543c;
-}
-.buy__ok {
-  width: 100%;
-  padding: 10px 0;
-  border: 1px solid #6fae4f;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 400;
-  color: #fff;
-  background: linear-gradient(180deg, #8ecb62, #66a844);
-  box-shadow: 0 4px 0 #568c36;
-  cursor: pointer;
-}
-.buy__ok:disabled {
-  border-color: #d2c2a8;
-  color: #fff;
-  background: #b9ab95;
-  box-shadow: none;
-  cursor: not-allowed;
-}
-@media (max-width: 400px) {
-  .buy {
-    padding: 20px 14px 16px;
-  }
-}
 b, strong, h2, h3, h4, h5, dt, button { font-weight: 400; }
 .travel-rewards { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; }
 
@@ -2339,7 +1722,7 @@ b, strong, h2, h3, h4, h5, dt, button { font-weight: 400; }
   min-width: 0;
 }
 .travel-select, .travel-menu, .travel-info, .travel-fill-message {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .travel-select, .travel-option {
   display: flex;
@@ -2393,7 +1776,7 @@ b, strong, h2, h3, h4, h5, dt, button { font-weight: 400; }
 }
 .travel-option__none {
   transform: scaleX(-1);
-  font-size: 18px;
+  font-size: var(--ui-font-size-large-18);
   color: var(--ui-subtle);
 }
 .travel-menu {
@@ -2430,7 +1813,7 @@ b, strong, h2, h3, h4, h5, dt, button { font-weight: 400; }
   place-items: center;
   padding: 2px;
   color: var(--ui-subtle);
-  font-size: 14px;
+  font-size: var(--ui-font-size-medium-14);
 }
 .travel-picker__icon:hover {
   color: var(--theme-primary);

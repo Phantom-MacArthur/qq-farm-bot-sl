@@ -17,7 +17,7 @@ import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useR
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
 import { useToastStore } from '@/stores/toast'
-import { getMallLimitLabel, getMallPurchaseAction } from '@/utils/mall-purchase'
+import { formatMallLimit, getMallLimitLabel, getMallPurchaseAction } from '@/utils/mall-purchase'
 
 type FilterKey = 'all' | 'free' | 'discount' | 'fertilizer' | 'pet' | 'activity'
 
@@ -141,7 +141,7 @@ onMounted(load)
 
 <template>
   <div class="mall-catalog panel-fill">
-    <section class="mall-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content !m-0">
+    <section class="mall-card page-card-surface rounded-2xl panel-scroll-layout">
       <div class="mall-head panel-titlebar panel-titlebar--flush shrink-0 margin-shell"><span class="margin-content">
         <CommerceShopBar
           class="mall-shopbar"
@@ -163,7 +163,7 @@ onMounted(load)
         </CommerceShopBar>
       </span></div>
 
-      <div class="mall-body panel-scroll-body panel-end-space">
+      <div class="mall-body panel-scroll-body">
         <div v-if="!isOffline && ((error && mall) || notice)" class="shop-message" :class="{ 'is-success': !!notice && !error }" role="status">
           <span>{{ error || notice }}</span>
           <RefreshButton v-if="error" label="重新读取" size="small" @click="load" />
@@ -175,7 +175,7 @@ onMounted(load)
         <EmptyState v-if="!currentAccountId" title="请先选择账号" description="商城商品与余额按当前账号读取" icon="i-carbon-user-avatar" />
         <OfflineState v-else-if="isOffline" />
         <div v-else-if="mallLoading && !mall" class="shop-loading">
-          <span class="i-svg-spinners-90-ring-with-bg" />
+          <span class="ui-loading-ring" />
         </div>
         <OfflineState v-else-if="!mall && error" :retry="load" />
         <EmptyState v-else-if="filteredGoods.length === 0" title="没有匹配的商品" description="换个分类或关键词试试" icon="i-carbon-search-locate" />
@@ -195,7 +195,7 @@ onMounted(load)
               </span>
             </div>
             <div class="goods-card__meta">
-              <span v-if="goods.limit">{{ limitLabel(goods) }} {{ goods.limit.bought }}/{{ goods.limit.max }}</span>
+              <span v-if="goods.limit" class="commerce-limit">{{ formatMallLimit(limitLabel(goods), goods.limit.bought, goods.limit.max) }}</span>
             </div>
             <NButton
               type="primary" class="goods-card__purchase"
@@ -212,7 +212,7 @@ onMounted(load)
           </article>
         </section>
       </div>
-    </span></section>
+    </section>
 
     <PurchaseDialog
       mall-typography
@@ -233,13 +233,6 @@ onMounted(load)
   gap: 14px;
 }
 
-/* 卡片外壳：标题栏（货币栏+刷新）走全局 .panel-titlebar 出血贴顶边，正文与标题栏用 gap 分隔。 */
-.mall-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
 .mall-shopbar {
   flex: 1;
   min-width: 0;
@@ -249,11 +242,7 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.mall-body::after {
-  block-size: 0;
-  flex-basis: 0;
+  padding: 12px;
 }
 
 .shop-loading {
@@ -262,10 +251,6 @@ onMounted(load)
   place-items: center;
   color: var(--ui-primary);
   font-size: var(--ui-font-size-large-15);
-}
-
-.goods-card {
-  padding: 14px var(--ui-main-card-inset) 14px var(--ui-main-card-inset);
 }
 
 .shop-message {
@@ -293,8 +278,3 @@ onMounted(load)
 </style>
 
 <style scoped src="./mall-goods.css"></style>
-
-<style scoped>
-.goods-card { padding: 0; }
-.mall-body .goods-grid { margin: 12px 12px 0; }
-</style>

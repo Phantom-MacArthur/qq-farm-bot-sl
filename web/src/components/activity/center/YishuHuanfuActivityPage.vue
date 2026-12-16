@@ -448,19 +448,20 @@ onBeforeUnmount(() => {
       </section>
       <div ref="contentScroll" class="panel-scroll-body">
         <div class="yshf-content">
-          <div
-            v-if="!firstReadFailed && !panelUnavailable && (localMessage || (!offline && (error || actionError || notice)))"
-            class="yshf-view__message"
-            :class="{ success: notice && !error && !actionError }"
-            role="status"
-          >
-            <span>{{ localMessage || actionError || error || notice }}</span>
+          <div class="yshf-view__message-spacing" v-if="!firstReadFailed && !panelUnavailable && (localMessage || (!offline && (error || actionError || notice)))">
+            <div
+              class="yshf-view__message"
+              :class="{ success: notice && !error && !actionError }"
+              role="status"
+            >
+              <span>{{ localMessage || actionError || error || notice }}</span>
+            </div>
           </div>
           <OfflineState v-if="firstReadFailed && currentAccountId" :retry="offline ? undefined : refreshActivity" />
           <EmptyState v-else-if="!currentAccountId || panelUnavailable" bare title="请先选择账号" icon="i-carbon-user-avatar" />
           <OfflineState v-else-if="offline && tab !== 'records'" />
           <div v-else-if="loading && !currentActivity && tab !== 'records'" class="yshf-loading" role="status" aria-label="正在读取活动">
-            <span class="i-svg-spinners-90-ring-with-bg" aria-hidden="true" />
+            <span class="ui-loading-ring" aria-hidden="true" />
           </div>
           <EmptyState v-else-if="!currentActivity && tab !== 'records'" bare title="暂未获取到活动数据" icon="i-carbon-calendar" />
 
@@ -705,7 +706,8 @@ onBeforeUnmount(() => {
 }
 
 .yshf-overview dd {
-  margin: 2px 0 0;
+  padding-block-start: 2px;
+  margin: 0;
   font-variant-numeric: tabular-nums;
 }
 .yshf-sale-dialog .settings-dialog__title {
@@ -727,7 +729,7 @@ onBeforeUnmount(() => {
 }
 
 .yshf-sale-dialog .settings-dialog__title {
-  margin: var(--ui-settings-space) 0 var(--ui-settings-space) var(--ui-settings-space);
+  padding: var(--ui-settings-space) 0 var(--ui-settings-space) var(--ui-settings-space);
 }
 
 .yshf-sale-dialog .settings-dialog__footer {
@@ -741,7 +743,7 @@ onBeforeUnmount(() => {
 .yshf-sale-details {
   display: grid;
   gap: 9px;
-  margin: var(--ui-settings-space);
+  padding: var(--ui-settings-space);
 }
 
 .yshf-sale-details > div,
@@ -766,7 +768,7 @@ onBeforeUnmount(() => {
 }
 
 .yshf-sale-message {
-  margin: 10px 0 0;
+  padding-block-start: 10px;
 }
 
 .yshf-loading {
@@ -782,12 +784,15 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 8px 12px;
   padding: 6px 10px;
   border: 1px solid color-mix(in srgb, var(--ui-danger) 26%, transparent);
   border-radius: 10px;
   color: var(--ui-danger);
   background: var(--ui-danger-soft);
+}
+
+.yshf-view__message-spacing {
+  padding: 8px 12px;
 }
 
 .yshf-view__message.success {

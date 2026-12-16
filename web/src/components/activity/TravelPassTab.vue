@@ -33,17 +33,21 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
         <div class="score">
           <span>{{ pass?.progress ?? '--' }}</span><i>/</i><span>{{ pass?.progressMax ?? '--' }}</span>
         </div>
-        <div class="progress ui-progress-track">
-          <i :style="{ width: `${percentage}%` }" />
+        <div class="progress-spacing">
+          <div class="progress ui-progress-track">
+            <i :style="{ width: `${percentage}%` }" />
+          </div>
         </div>
       </div>
     </section>
 
-    <div class="travel-tip">
-      <span>收获游记果实可获得游记积分</span>
-      <button type="button" aria-label="查看千星游记活动说明" @click="rulesOpen = true">
-        ?
-      </button>
+    <div class="travel-tip-spacing">
+      <div class="travel-tip">
+        <span>收获游记果实可获得游记积分</span>
+        <button type="button" aria-label="查看千星游记活动说明" @click="rulesOpen = true">
+          ?
+        </button>
+      </div>
     </div>
     <div class="travel-labels">
       <span>游记等级</span><span>游记奖励</span>
@@ -64,6 +68,7 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
       <span class="empty-star" aria-hidden="true">☆</span><p>暂无数据</p>
     </div>
 
+    <div class="claim-action-gap" aria-hidden="true" />
     <div class="claim-action">
       <button type="button" :disabled="!canClaim" @click="emit('claim')">
         {{ pending ? '领取中…' : '一键领取' }}
@@ -130,7 +135,7 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
   line-height: 1;
 }
 .travel-progress__badge small {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .travel-progress__main {
   min-width: 0;
@@ -144,7 +149,7 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
   white-space: nowrap;
 }
 .score {
-  margin-top: 6px;
+  padding-block-start: 6px;
   color: #fff;
   font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-700);
@@ -156,12 +161,14 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
 }
 .progress {
   height: 11px;
-  margin-top: 7px;
   overflow: hidden;
   border: 1px solid #65b7e4;
   border-radius: 99px;
   background: #073f73;
   box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.4);
+}
+.progress-spacing {
+  padding: 7px 0 0;
 }
 .progress i {
   display: block;
@@ -175,12 +182,14 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin: 7px 3px 0;
   padding: 4px 8px 4px 12px;
   border-radius: 12px;
   color: #cbeaff;
   background: rgba(46, 139, 201, 0.3);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
+}
+.travel-tip-spacing {
+  padding: 7px 3px 0;
 }
 .travel-tip span {
   flex: 1;
@@ -209,7 +218,7 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
   justify-content: space-between;
   padding: 9px 34px 5px;
   color: #c9e9fa;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .travel-list {
   display: grid;
@@ -249,14 +258,13 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
 .level-medal {
   width: 66px;
   height: 75px;
-  margin-left: 5px;
 }
 .level-medal b {
   font-size: var(--ui-font-size-large-15);
   line-height: 1;
 }
 .level-medal small {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .reward-group {
   display: flex;
@@ -273,7 +281,7 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
   border-radius: 8px;
   color: #d0e5f0;
   background: rgba(0, 30, 68, 0.55);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .travel-empty {
   min-height: 220px;
@@ -288,7 +296,8 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
   color: rgba(167, 226, 251, 0.45);
 }
 .travel-empty p {
-  margin: 2px;
+  padding: 2px;
+  margin: 0;
 }
 .claim-action {
   position: fixed;
@@ -331,10 +340,21 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
 /* Generic activity gameplay layout. */
 .travel-tab {
   min-height: 100%;
-  padding: 24px;
+  padding: 24px 0 0;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 24px;
+  grid-auto-rows: max-content;
   color: #203a32;
   background: transparent;
 }
+.claim-action-gap {
+  height: 12px;
+}
+
+.travel-tab > :not(.claim-action) {
+  grid-column: 2;
+}
+
 .travel-progress {
   min-height: 112px;
   grid-template-columns: 82px minmax(0, 1fr);
@@ -385,12 +405,14 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
 }
 .travel-tip {
   justify-content: flex-start;
-  margin: 10px 0 0;
   padding: 8px 10px 8px 14px;
   border: 1px solid rgba(72, 111, 97, 0.1);
   border-radius: 10px;
   color: #62756e;
   background: rgba(244, 248, 246, 0.72);
+}
+.travel-tip-spacing {
+  padding: 10px 0 0;
 }
 .travel-tip span {
   text-align: left;
@@ -431,7 +453,7 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
 .level-medal {
   width: 58px;
   height: 66px;
-  margin-left: 8px;
+  justify-self: center;
   color: #366b58;
   background: #eef5f2;
 }
@@ -450,10 +472,10 @@ const canClaim = computed(() => Boolean(props.enabled && hasClaimableNode.value 
 }
 .claim-action {
   position: sticky;
+  grid-column: 1 / -1;
   right: auto;
   bottom: 0;
   left: auto;
-  margin: 12px -24px -24px;
   padding: 12px 24px;
   border-top: 1px solid rgba(45, 76, 65, 0.1);
   background: rgba(248, 251, 250, 0.82);

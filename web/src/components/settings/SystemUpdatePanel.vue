@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { GitCommit } from '@/components/settings/GitRollbackPanel.vue'
 import type { ReleasesSummary, RollbackReleaseItem } from '@/components/settings/ReleaseRollbackPanel.vue'
+import { NPopover } from 'naive-ui/es/popover'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
@@ -8,6 +9,7 @@ import GitRollbackPanel from '@/components/settings/GitRollbackPanel.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
 import SettingsPanel from '@/components/settings/SettingsPanel.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import { useCopyFeedback } from '@/composables/useCopyFeedback'
 import { useToastStore } from '@/stores/toast'
 
 interface UpdateStatus {
@@ -15,6 +17,7 @@ interface UpdateStatus {
   branch: string
   upstream: string
   shortCommit: string
+  distCommit?: string
   startupCommit: string
   behindCount: number
   aheadCount: number
@@ -51,6 +54,21 @@ const actionErrors: Record<UpdateAction, string> = {
 }
 
 const toast = useToastStore()
+const { copy: copyText } = useCopyFeedback()
+const updateCommands = [
+  { label: '源码更新', command: 'git pull --ff-only && bash update.sh all' },
+  { label: '从 dist 更新', command: 'git pull --ff-only && bash update.sh all --prebuilt' },
+  { label: '从本地压缩包更新', command: 'bash update.sh all --prebuilt --archive ./farm-build.tar.gz' },
+]
+async function copyUpdateCommand(command: string) {
+  try {
+    await copyText(command)
+    toast.success('命令已复制')
+  }
+  catch {
+    toast.error('复制命令失败')
+  }
+}
 const requestConfig = { skipErrorToast: true, timeout: 90_000 }
 const status = ref<UpdateStatus | null>(null)
 const backupPanel = ref<InstanceType<typeof ReleaseRollbackPanel> | null>(null)
@@ -200,7 +218,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="system-update-panel min-w-0 panel-fill gap-3">
     <SettingsPanel class="settings-panel--solid" aria-label="版本更新" end-space>
-      <span class="shrink-0 text-sm text-[var(--ui-muted)]">仅通过 start.sh 启动的后台托管模式支持网页一键版本更新</span>
+      <span class="shrink-0 ui-text-medium-14 text-[var(--ui-muted)]">仅通过 start.sh 启动的后台托管模式支持网页一键版本更新</span>
       <BaseButton
         v-if="status && status.behindCount > 0 && status.canPull"
         size="sm"
@@ -221,7 +239,24 @@ onBeforeUnmount(() => {
       >
         {{ status.behindCount > 0 ? '拉取并更新' : '应用更新' }}
       </BaseButton>
-      <div class="ml-auto flex shrink-0 items-center gap-2">
+      <span class="layout-flex-spacer" aria-hidden="true" />
+      <div class="flex shrink-0 items-center gap-2">
+        <NPopover trigger="click" placement="bottom-end">
+          <template #trigger>
+            <BaseButton size="sm" variant="text" aria-label="更新方法" title="更新方法">
+              <template #icon><span class="i-carbon-information" aria-hidden="true" /></template>
+            </BaseButton>
+          </template>
+          <div class="grid max-w-[min(33rem,80vw)] gap-2">
+            <div v-for="method in updateCommands" :key="method.command" class="grid gap-1">
+              <span>{{ method.label }}</span>
+              <div class="flex items-center gap-2">
+                <code class="min-w-0 break-all">{{ method.command }}</code>
+                <BaseButton size="sm" variant="outline" @click="copyUpdateCommand(method.command)">复制</BaseButton>
+              </div>
+            </div>
+          </div>
+        </NPopover>
         <BaseButton size="sm" variant="primary" :disabled="disabled || (status != null && !status.canCheck)" :loading="action === 'check'" @click="status ? runAction('check') : loadStatus()">
           <template #icon><span class="i-carbon-renew" aria-hidden="true" /></template>
           {{ !loading && !status ? '重新读取' : '检查更新' }}
@@ -232,16 +267,18 @@ onBeforeUnmount(() => {
         </BaseButton>
       </div>
       <template #body>
-        <p v-if="loading && !status" role="status" class="mx-3 mt-3">正在读取版本状态…</p>
-        <div v-if="status" class="m-3 space-y-2">
-          <dl class="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm">
+        <p v-if="loading && !status" role="status" class="px-3 pt-3">正在读取版本状态…</p>
+        <div v-if="status" class="gap-y-2 flex flex-col p-3">
+          <dl class="flex flex-wrap items-center gap-x-8 gap-y-2 ui-text-medium-14">
             <div><dt class="inline text-[var(--ui-muted)]">运行版本</dt> <dd class="inline font-mono">{{ formatVersion(status.branch, status.startupCommit) }}</dd></div>
-            <div><dt class="inline text-[var(--ui-muted)]">本地代码</dt> <dd class="inline font-mono">{{ formatVersion(status.branch, status.shortCommit) }}</dd></div>
+            <div><dt class="inline text-[var(--ui-muted)]">本地代码</dt> <dd class="inline font-mono">{{ formatVersion(status.branch, status.shortCommit) }}</dd>
+              <dd class="ms-2 inline text-[var(--ui-muted)]">dist 版本（{{ status.distCommit || '未同步' }}）</dd>
+            </div>
           </dl>
           <button
             v-if="status.dirtyFiles.length"
             type="button"
-            class="flex items-center gap-1 text-start text-sm text-amber-700 dark:text-amber-300"
+            class="flex items-center gap-1 text-start ui-text-medium-14 text-amber-700 dark:text-amber-300"
             :aria-expanded="dirtyFilesExpanded"
             aria-controls="system-update-dirty-files"
             @click="dirtyFilesExpanded = !dirtyFilesExpanded"
@@ -249,22 +286,22 @@ onBeforeUnmount(() => {
             <span class="shrink-0" :class="dirtyFilesExpanded ? 'i-carbon-chevron-down' : 'i-carbon-chevron-right'" aria-hidden="true" />
             {{ applyDirtyFiles.length ? '有未提交的文件修改，面板更新已暂停。' : '本地构建产物有变化，拉取新提交时会先暂存这些文件。' }}
           </button>
-          <ul v-if="status.dirtyFiles.length" v-show="dirtyFilesExpanded" id="system-update-dirty-files" class="list-none space-y-1 font-mono text-sm text-amber-700 dark:text-amber-300">
+          <ul v-if="status.dirtyFiles.length" v-show="dirtyFilesExpanded" id="system-update-dirty-files" class="list-none gap-y-1 font-mono ui-text-medium-14 text-amber-700 dark:text-amber-300 flex flex-col">
             <li v-for="file in applyDirtyFiles.length ? applyDirtyFiles : status.dirtyFiles" :key="file" class="break-all whitespace-pre-wrap">{{ file }}</li>
           </ul>
-          <p v-if="status.behindCount > 0" class="text-sm">有 {{ status.behindCount }} 个提交可更新。</p>
-          <p v-if="status.needsApply && !status.canPull && !applyDirtyFiles.length" class="text-sm">{{ status.updateHint }}</p>
-          <p v-if="status.aheadCount > 0" class="text-sm text-amber-700 dark:text-amber-300">
+          <p v-if="status.behindCount > 0" class="ui-text-medium-14">有 {{ status.behindCount }} 个提交可更新。</p>
+          <p v-if="status.needsApply && !status.canPull && !applyDirtyFiles.length" class="ui-text-medium-14">{{ status.updateHint }}</p>
+          <p v-if="status.aheadCount > 0" class="ui-text-medium-14 text-amber-700 dark:text-amber-300">
             当前分支有 {{ status.aheadCount }} 个未推送的提交，面板更新已暂停。
           </p>
-          <p v-if="unavailableReason" class="text-sm text-[var(--ui-muted)]">{{ unavailableReason }}</p>
-          <p v-if="status.hostMaintenance" class="text-sm text-[var(--ui-muted)]">{{ status.hostMaintenance }}</p>
-          <p v-if="deploying || status.job?.status === 'failed'" role="status" class="text-sm">
+          <p v-if="unavailableReason" class="ui-text-medium-14 text-[var(--ui-muted)]">{{ unavailableReason }}</p>
+          <p v-if="status.hostMaintenance" class="ui-text-medium-14 text-[var(--ui-muted)]">{{ status.hostMaintenance }}</p>
+          <p v-if="deploying || status.job?.status === 'failed'" role="status" class="ui-text-medium-14">
             {{ (status.job?.status !== 'succeeded' && status.job?.phase) || '正在更新或回滚' }}
             <span v-if="status.job?.status !== 'succeeded' && (status.job?.error || status.job?.detail)"> · {{ status.job.error || status.job.detail }}</span>
           </p>
         </div>
-        <p v-if="failure" role="alert" class="mx-3 mt-3 text-sm text-red-700 dark:text-red-300">{{ failure }}</p>
+        <p v-if="failure" role="alert" class="px-3 pt-3 ui-text-medium-14 text-red-700 dark:text-red-300">{{ failure }}</p>
         <div v-if="status" class="update-history">
           <ReleaseRollbackPanel
             ref="backupPanel"

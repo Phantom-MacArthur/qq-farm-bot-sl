@@ -75,109 +75,117 @@ function itemCount(uid: string) {
 
 <template>
   <div class="qingmei-page">
-    <header class="qingmei-hero">
-      <span class="qingmei-kicker">限时酿造</span>
-      <h1>{{ activity?.name || '青酿换万金' }}</h1>
-      <p>投入青梅，逐轮查看报价，在合适的时机出售。</p>
-    </header>
+    <div class="qingmei-hero-spacing">
+      <header class="qingmei-hero">
+        <span class="qingmei-kicker">限时酿造</span>
+        <h1>{{ activity?.name || '青酿换万金' }}</h1>
+        <p>投入青梅，逐轮查看报价，在合适的时机出售。</p>
+      </header>
+    </div>
 
-    <section v-if="activity" class="qingmei-panel balance-panel">
-      <div class="ingredient">
-        <img v-if="activity.ingredient.image" :src="activity.ingredient.image" alt="青梅">
-        <div>
-          <span>可用青梅</span>
-          <strong>{{ activity.balanceKnown ? activity.balance : '--' }}</strong>
+    <div class="qingmei-panel-spacing" v-if="activity">
+      <section class="qingmei-panel balance-panel">
+        <div class="ingredient">
+          <img v-if="activity.ingredient.image" :src="activity.ingredient.image" alt="青梅">
+          <div>
+            <span>可用青梅</span>
+            <strong>{{ activity.balanceKnown ? activity.balance : '--' }}</strong>
+          </div>
         </div>
-      </div>
-      <button
-        type="button"
-        class="seed-button"
-        :disabled="busy || activity.dailySeed?.claimed"
-        @click="emit('claimSeed')"
-      >
-        {{ activity.dailySeed?.claimed ? '今日已领取' : '领取今日青梅种子' }}
-      </button>
-    </section>
+        <button
+          type="button"
+          class="seed-button"
+          :disabled="busy || activity.dailySeed?.claimed"
+          @click="emit('claimSeed')"
+        >
+          {{ activity.dailySeed?.claimed ? '今日已领取' : '领取今日青梅种子' }}
+        </button>
+      </section>
+    </div>
 
-    <section v-if="activity" class="qingmei-panel brew-panel">
-      <div class="section-heading">
-        <div>
-          <span>本轮酿造</span>
-          <strong>{{ activity.currentRound ? `第 ${activity.currentRound}/${activity.maxRounds} 轮` : '尚未开始' }}</strong>
+    <div class="qingmei-panel-spacing" v-if="activity">
+      <section class="qingmei-panel brew-panel">
+        <div class="section-heading">
+          <div>
+            <span>本轮酿造</span>
+            <strong>{{ activity.currentRound ? `第 ${activity.currentRound}/${activity.maxRounds} 轮` : '尚未开始' }}</strong>
+          </div>
+          <span class="base-price">保底单价 {{ activity.guaranteedPrice || activity.basePrice || '0' }}</span>
         </div>
-        <span class="base-price">保底单价 {{ activity.guaranteedPrice || activity.basePrice || '0' }}</span>
-      </div>
 
-      <div v-if="!activity.started" class="brew-setup">
-        <div class="setup-heading">
-          <span class="setup-label">选择酿造原料</span><button type="button" :disabled="busy || ingredients.length === 0" @click="toggleAll">
-            {{ allSelected ? '取消全选' : '全选' }}
-          </button>
-        </div>
-        <div class="ingredient-list">
-          <div v-for="item in ingredients" :key="item.key" class="ingredient-choice" :class="{ selected: selectedUids.has(item.uid) }">
-            <button type="button" class="ingredient-toggle" :disabled="busy" :aria-pressed="selectedUids.has(item.uid)" @click="toggleIngredient(item.uid)">
-              <img v-if="item.image" :src="item.image" alt="">
-              <span><strong>{{ item.name || '青梅果实' }}</strong><small>UID {{ item.uid }} · 背包拥有 ×{{ item.count }}<template v-if="mutantTypeLabel(item)"> · 变异 {{ mutantTypeLabel(item) }}</template></small></span>
-              <span class="selection-mark"><span v-if="selectedUids.has(item.uid)" class="i-carbon-checkmark" /></span>
+        <div v-if="!activity.started" class="brew-setup">
+          <div class="setup-heading">
+            <span class="setup-label">选择酿造原料</span><button type="button" :disabled="busy || ingredients.length === 0" @click="toggleAll">
+              {{ allSelected ? '取消全选' : '全选' }}
             </button>
-            <div class="count-control">
-              <BaseInput
-                type="number" class="w-16" :model-value="itemCount(item.uid)" :min="1" :max="Number(item.count)" :precision="0"
-                :input-props="{ inputmode: 'numeric' }" :disabled="busy || !selectedUids.has(item.uid)"
-                aria-label="使用数量" @update:model-value="setCount(item.uid, $event)"
-              />
-              <button type="button" class="maximum-button" :disabled="busy || !selectedUids.has(item.uid) || itemCount(item.uid) >= Number(item.count)" @click="setCount(item.uid, item.count)">
-                全部
+          </div>
+          <div class="ingredient-list">
+            <div v-for="item in ingredients" :key="item.key" class="ingredient-choice" :class="{ selected: selectedUids.has(item.uid) }">
+              <button type="button" class="ingredient-toggle" :disabled="busy" :aria-pressed="selectedUids.has(item.uid)" @click="toggleIngredient(item.uid)">
+                <img v-if="item.image" :src="item.image" alt="">
+                <span><strong>{{ item.name || '青梅果实' }}</strong><small>UID {{ item.uid }} · 背包拥有 ×{{ item.count }}<template v-if="mutantTypeLabel(item)"> · 变异 {{ mutantTypeLabel(item) }}</template></small></span>
+                <span class="selection-mark"><span v-if="selectedUids.has(item.uid)" class="i-carbon-checkmark" /></span>
               </button>
+              <div class="count-control">
+                <BaseInput
+                  type="number" class="w-16" :model-value="itemCount(item.uid)" :min="1" :max="Number(item.count)" :precision="0"
+                  :input-props="{ inputmode: 'numeric' }" :disabled="busy || !selectedUids.has(item.uid)"
+                  aria-label="使用数量" @update:model-value="setCount(item.uid, $event)"
+                />
+                <button type="button" class="maximum-button" :disabled="busy || !selectedUids.has(item.uid) || itemCount(item.uid) >= Number(item.count)" @click="setCount(item.uid, item.count)">
+                  全部
+                </button>
+              </div>
             </div>
           </div>
+          <div class="start-controls">
+            <span>已选 {{ selectedIngredients.length }} 组，共 {{ selectedTotal }} 个</span>
+            <button type="button" :disabled="busy || selectedIngredients.length === 0 || !activity.actions.start.enabled" @click="emit('start', selectedIngredients)">
+              开始酿造
+            </button>
+          </div>
         </div>
-        <div class="start-controls">
-          <span>已选 {{ selectedIngredients.length }} 组，共 {{ selectedTotal }} 个</span>
-          <button type="button" :disabled="busy || selectedIngredients.length === 0 || !activity.actions.start.enabled" @click="emit('start', selectedIngredients)">
-            开始酿造
-          </button>
-        </div>
-      </div>
 
-      <template v-else>
-        <div class="quote-grid">
-          <div
-            v-for="quote in quotes"
-            :key="quote.index"
-            class="quote"
-          >
-            <span>第 {{ quote.index }} 轮</span>
-            <strong>{{ Number(quote.total).toLocaleString() }}</strong>
-            <small>单价 {{ quote.unitPrice }}</small>
+        <template v-else>
+          <div class="quote-grid">
+            <div
+              v-for="quote in quotes"
+              :key="quote.index"
+              class="quote"
+            >
+              <span>第 {{ quote.index }} 轮</span>
+              <strong>{{ Number(quote.total).toLocaleString() }}</strong>
+              <small>单价 {{ quote.unitPrice }}</small>
+            </div>
+            <div v-for="index in Math.max(0, activity.maxRounds - quotes.length)" :key="`pending-${index}`" class="quote pending">
+              <span>第 {{ quotes.length + index }} 轮</span>
+              <strong>待酿造</strong>
+            </div>
           </div>
-          <div v-for="index in Math.max(0, activity.maxRounds - quotes.length)" :key="`pending-${index}`" class="quote pending">
-            <span>第 {{ quotes.length + index }} 轮</span>
-            <strong>待酿造</strong>
+          <div class="brew-actions">
+            <button type="button" class="continue-button" :disabled="busy || !activity.actions.continue.enabled" @click="emit('continue')">
+              继续酿造
+            </button>
+            <button type="button" class="sell-button" :disabled="busy || !activity.actions.settle.enabled" @click="emit('settle')">
+              <div class="i-carbon-share" />
+              分享出售（1.5倍）
+            </button>
           </div>
-        </div>
-        <div class="brew-actions">
-          <button type="button" class="continue-button" :disabled="busy || !activity.actions.continue.enabled" @click="emit('continue')">
-            继续酿造
-          </button>
-          <button type="button" class="sell-button" :disabled="busy || !activity.actions.settle.enabled" @click="emit('settle')">
-            <div class="i-carbon-share" />
-            分享出售（1.5倍）
-          </button>
-        </div>
-        <p v-if="quotes.length === 0" class="first-quote-hint">
-          青梅已投入，点击继续酿造生成首轮报价。
+          <p v-if="quotes.length === 0" class="first-quote-hint">
+            青梅已投入，点击继续酿造生成首轮报价。
+          </p>
+        </template>
+      </section>
+    </div>
+
+    <div class="qingmei-rules-spacing" v-if="activity?.rules.paragraphs.length">
+      <section  class="qingmei-rules">
+        <h2>{{ activity.rules.title || '活动说明' }}</h2>
+        <p v-for="line in activity.rules.paragraphs" :key="line">
+          {{ line }}
         </p>
-      </template>
-    </section>
-
-    <section v-if="activity?.rules.paragraphs.length" class="qingmei-rules">
-      <h2>{{ activity.rules.title || '活动说明' }}</h2>
-      <p v-for="line in activity.rules.paragraphs" :key="line">
-        {{ line }}
-      </p>
-    </section>
+      </section>
+    </div>
 
     <div v-else-if="!activity" class="qingmei-empty">
       当前账号暂未发现青酿活动
@@ -198,21 +206,24 @@ function itemCount(uid: string) {
   );
 }
 .qingmei-hero {
-  margin: 0 auto 14px;
   padding: 18px;
   border: 1px solid rgba(49, 82, 70, 0.12);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.66);
   box-shadow: 0 10px 26px rgba(38, 68, 57, 0.07);
 }
+.qingmei-hero-spacing {
+  padding: 0 0 14px;
+}
 .qingmei-kicker {
   display: block;
   color: #5c7b6c;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 .qingmei-hero h1 {
-  margin: 2px 0 5px;
+  padding: 2px 0 5px;
+  margin: 0;
   color: #2b493f;
   font-size: var(--ui-font-size-large-15);
   line-height: 1.1;
@@ -221,15 +232,17 @@ function itemCount(uid: string) {
 .qingmei-hero p {
   margin: 0;
   color: #647a70;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .qingmei-panel {
-  margin-bottom: 12px;
   padding: 14px;
   border: 1px solid rgba(49, 82, 70, 0.12);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.66);
   box-shadow: 0 10px 26px rgba(38, 68, 57, 0.07);
+}
+.qingmei-panel-spacing {
+  padding: 0 0 12px;
 }
 .balance-panel {
   display: flex;
@@ -255,7 +268,7 @@ function itemCount(uid: string) {
 .ingredient span,
 .section-heading span {
   color: #718276;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .ingredient strong {
   font-size: var(--ui-font-size-large-15);
@@ -283,10 +296,10 @@ function itemCount(uid: string) {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 13px;
+  padding-block-end: 13px;
 }
 .section-heading strong {
-  margin-top: 2px;
+  padding-block-start: 2px;
   font-size: var(--ui-font-size-large-15);
 }
 .base-price {
@@ -310,13 +323,13 @@ function itemCount(uid: string) {
 .setup-label,
 .start-controls > span {
   color: #64766b;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .setup-heading button {
   border: 0;
   color: #2e8a66;
   background: transparent;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
   cursor: pointer;
 }
@@ -376,9 +389,9 @@ function itemCount(uid: string) {
   white-space: nowrap;
 }
 .ingredient-toggle small {
-  margin-top: 3px;
+  padding-block-start: 3px;
   color: #708277;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 /* 多选勾选框全站统一：16px 圆形（对齐「作物图鉴」图标右上角的 .book-tile__check）。 */
 .selection-mark {
@@ -391,7 +404,7 @@ function itemCount(uid: string) {
   border-radius: 50%;
   color: white;
   background: white;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .ingredient-choice.selected .selection-mark {
   border-color: #2e8a66;
@@ -422,7 +435,7 @@ function itemCount(uid: string) {
   opacity: 0.45;
 }
 .count-control .maximum-button {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 .quote-grid {
@@ -444,7 +457,7 @@ function itemCount(uid: string) {
 }
 .quote span,
 .quote small {
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .quote strong {
   max-width: 100%;
@@ -458,13 +471,13 @@ function itemCount(uid: string) {
 }
 .quote.pending strong {
   color: #728079;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 .brew-actions {
   display: grid;
   grid-template-columns: 1fr 1.35fr;
   gap: 8px;
-  margin-top: 11px;
+  padding-block-start: 11px;
 }
 .continue-button {
   background: #3b9a73 !important;
@@ -477,28 +490,32 @@ function itemCount(uid: string) {
   background: #2e8a66 !important;
 }
 .first-quote-hint {
-  margin: 9px 0 0;
+  padding-block-start: 9px;
   color: #667b6f;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-align: center;
 }
 .qingmei-rules {
-  margin-top: 12px;
   padding: 12px 18px;
   border: 1px solid rgba(49, 82, 70, 0.1);
   border-radius: 14px;
   color: #647a70;
   background: rgba(255, 255, 255, 0.42);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.65;
 }
+.qingmei-rules-spacing {
+  padding: 12px 0 0;
+}
 .qingmei-rules h2 {
-  margin: 0 0 7px;
+  padding-block-end: 3px;
+  margin: 0;
   color: #2b493f;
   font-size: var(--ui-font-size-medium-14);
 }
 .qingmei-rules p {
-  margin: 4px 0;
+  padding-block: 4px;
+  margin: 0;
 }
 .qingmei-empty {
   padding: 80px 20px;

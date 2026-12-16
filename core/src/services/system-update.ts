@@ -63,6 +63,7 @@ export interface SystemUpdateStatus {
     hostMaintenance: string;
     upstream: string;
     upstreamCommit: string;
+    distCommit: string;
     remote: string;
     remoteBranch: string;
     behindCount: number;
@@ -358,6 +359,8 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
             ]));
         }
 
+        const distRef = `refs/remotes/origin/${process.env.QQ_FARM_DIST_BRANCH || 'dist'}`;
+        const distCommit = (await execGit(repoRoot, ['rev-parse', '--verify', '--short=7', distRef]).catch(() => '')).trim();
         const upstreamCommit = upstream ? (await execGit(repoRoot, ['rev-parse', '--short=7', '@{u}'])).trim() : '';
         let aheadCount = 0;
         let behindCount = 0;
@@ -399,6 +402,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
             commitSubject,
             upstream,
             upstreamCommit,
+            distCommit,
             remote,
             remoteBranch,
             aheadCount,
@@ -467,6 +471,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
                 hostMaintenance: '',
                 upstream: '',
                 upstreamCommit: '',
+                distCommit: '',
                 remote: '',
                 remoteBranch: '',
                 behindCount: 0,
@@ -552,6 +557,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
             hostMaintenance,
             upstream: repo.upstream,
             upstreamCommit: repo.upstreamCommit,
+            distCommit: repo.distCommit,
             remote: repo.remote,
             remoteBranch: repo.remoteBranch,
             behindCount: repo.behindCount,
@@ -842,7 +848,7 @@ function createSystemUpdateService(options: SystemUpdateServiceOptions = {}) {
 
         const initialJob = await launchDetachedControlJob({
             envInfo,
-            args: ['update', 'all'],
+            args: process.env.QQ_FARM_PREBUILT === '1' ? ['update', 'all', '--prebuilt'] : ['update', 'all'],
             jobIdPrefix: 'upd',
             phase: '正在准备更新',
             recentLine: '正在启动更新任务…',

@@ -55,7 +55,7 @@ const previews = computed(() => ['窝', '棚'].map((kind) => {
 </script>
 
 <template>
-  <div class="space-y-2">
+  <div class="gap-y-2 flex flex-col">
     <div class="flex items-center justify-between gap-2">
       <span class="base-field__label">{{ title }}</span>
       <BaseButton v-if="showRefresh" variant="ghost" :disabled="!connected || loading" @click="revision++">刷新预览</BaseButton>

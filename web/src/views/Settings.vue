@@ -8,7 +8,7 @@ import type { Account } from '@/stores/account'
 import { useNow } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { usePathTab } from '@/router/usePathTab'
 import api, { getApiErrorMessage } from '@/api'
 import AccountModal from '@/components/AccountModal.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
@@ -49,55 +49,12 @@ const fertilizerLandTypeOptions = [
   { label: '普通土地', short: '普', value: 'normal' },
 ]
 
-const router = useRouter()
-const route = useRoute()
 const accountStore = useAccountStore()
 const settingStore = useSettingStore()
 const statusStore = useStatusStore()
 
 type SettingsTab = 'account' | 'account-config' | 'notification'
-const settingsTabKeys: SettingsTab[] = ['account', 'account-config', 'notification']
-/** 旧地址（?tab=strategy / automation）统一落到合并后的常规设置页，避免书签失效。 */
-const LEGACY_SETTINGS_TABS: Record<string, SettingsTab> = {
-  strategy: 'account-config',
-  automation: 'account-config',
-  'ranch-config': 'account-config',
-}
-function normalizeSettingsTab(value: string): SettingsTab | null {
-  if (settingsTabKeys.includes(value as SettingsTab))
-    return value as SettingsTab
-  return LEGACY_SETTINGS_TABS[value] || null
-}
-
-function getInitialSettingsTab(): SettingsTab {
-  const queryTab = normalizeSettingsTab(String(route.query.tab || ''))
-  if (queryTab)
-    return queryTab
-  const storedTab = normalizeSettingsTab(localStorage.getItem('settings-active-tab') || '')
-  return storedTab || 'account'
-}
-
-const activeTab = ref<SettingsTab>(getInitialSettingsTab())
-
-watch(activeTab, (newTab) => {
-  if (route.meta.settingsPage !== 'account')
-    return
-  localStorage.setItem('settings-active-tab', newTab)
-  if (String(route.query.tab || '') !== newTab) {
-    router.replace({
-      query: { ...route.query, tab: newTab },
-      hash: route.hash,
-    })
-  }
-})
-
-watch(() => route.query.tab, (value) => {
-  if (route.meta.settingsPage !== 'account')
-    return
-  const nextTab = normalizeSettingsTab(String(value || ''))
-  if (nextTab && nextTab !== activeTab.value)
-    activeTab.value = nextTab
-})
+const activeTab = usePathTab<SettingsTab>('account')
 
 const tabs = [
   { key: 'account', label: '账号管理', icon: 'i-carbon-user-profile' },
@@ -1506,6 +1463,7 @@ async function confirmDefaultPlanOperation() {
                 <span class="i-carbon-trash-can" />
                 <span class="account-action-label">清理</span>
               </BaseButton>
+              <span class="layout-flex-spacer" aria-hidden="true" />
               <span class="account-selection-links">
                 <button
                   type="button"
@@ -1522,10 +1480,10 @@ async function confirmDefaultPlanOperation() {
               </span>
             </template>
 
+            <span v-if="!selectionMode" class="layout-flex-spacer" aria-hidden="true" />
             <NButton
               class="account-selection-toggle panel-multiselect-toggle"
               size="medium"
-              :class="{ 'account-selection-toggle--inline': selectionMode }"
               :type="selectionMode ? 'default' : 'primary'"
               :secondary="!selectionMode"
               :aria-label="selectionMode ? '取消' : '多选'"
@@ -1538,14 +1496,14 @@ async function confirmDefaultPlanOperation() {
           </template>
 
           <template #body>
-            <div v-if="accountsLoading && accounts.length === 0" class="mx-3 mt-3 text-center text-gray-500">
-              <span class="i-svg-spinners-90-ring-with-bg mb-2 inline-block text-2xl" />
+            <div v-if="accountsLoading && accounts.length === 0" class="account-placeholder gap-2 text-gray-500">
+              <span class="ui-loading-ring" />
               <div>加载中...</div>
             </div>
 
-            <div v-else-if="accounts.length === 0" class="mx-3 mt-3 text-center">
-              <span class="i-carbon-user-avatar mb-3 inline-block text-4xl text-gray-400" />
-              <p class="mb-3 text-gray-500">
+            <div v-else-if="accounts.length === 0" class="account-placeholder gap-3">
+              <span class="i-carbon-user-avatar inline-block ui-text-large-36 text-gray-400" />
+              <p class="text-gray-500">
                 暂无账号
               </p>
               <BaseButton
@@ -1557,7 +1515,7 @@ async function confirmDefaultPlanOperation() {
               </BaseButton>
             </div>
 
-            <div v-else class="account-grid mx-3 mt-3">
+            <div v-else class="account-grid">
               <!-- 序号 0 固定是一张与账号卡同尺寸的“添加账号”占位卡，多选态也保留在同一个位置 -->
               <button
                 type="button"
@@ -1566,7 +1524,7 @@ async function confirmDefaultPlanOperation() {
                 title="添加账号"
                 @click="openAddModal"
               >
-                <span class="i-carbon-add text-3xl" />
+                <span class="i-carbon-add ui-text-large-30" />
               </button>
               <div
                 v-for="acc in accounts"
@@ -1590,8 +1548,8 @@ async function confirmDefaultPlanOperation() {
                   <span v-if="isAccountSelected(acc)" class="i-carbon-checkmark" />
                 </span>
 
-                <div class="flow-root">
-                  <div class="min-w-0 mx-3 mt-3 flex items-center gap-3">
+                <div class="account-card__layout">
+                  <div class="min-w-0 flex items-center gap-3">
                     <div class="relative h-11 w-11 flex shrink-0 items-center justify-center rounded-lg bg-gray-100 dark:bg-gray-700">
                       <img
                         v-if="canShowAccountAvatar(acc)"
@@ -1600,7 +1558,7 @@ async function confirmDefaultPlanOperation() {
                         alt=""
                         @error="handleAccountAvatarError(acc)"
                       >
-                      <span v-else class="i-carbon-user text-xl text-gray-400" />
+                      <span v-else class="i-carbon-user ui-text-large-20 text-gray-400" />
                       <span
                         class="account-card__status"
                         :class="cardRuntime(acc).color"
@@ -1611,21 +1569,21 @@ async function confirmDefaultPlanOperation() {
                         <span v-if="cardRuntime(acc).busy" class="i-carbon-circle-dash animate-spin" aria-hidden="true" />
                       </span>
                     </div>
-                    <div class="min-w-0 flex-1">
-                      <h4 class="truncate text-base font-normal" :class="{ 'mr-4': selectionMode }">
+                    <div class="min-w-0 flex flex-1 flex-col gap-1">
+                      <h4 class="account-card__name truncate font-normal" :class="{ 'pr-4': selectionMode }">
                         {{ acc.name || acc.nick || acc.id }}
                       </h4>
-                      <div class="mt-1 min-w-0 flex items-center gap-1.5">
+                      <div class="min-w-0 flex items-center gap-1.5">
                         <span
                           v-if="acc.platform"
-                          class="shrink-0 rounded px-1.5 py-0.5 text-xs leading-tight font-medium"
+                          class="shrink-0 rounded px-1.5 py-0.5 ui-text-tiny-12 leading-tight font-medium"
                           :class="getPlatformClass(acc.platform)"
                         >
                           {{ getPlatformLabel(acc.platform) }}
                         </span>
                         <span
                           v-if="codeStatusText(acc)"
-                          class="min-w-0 truncate text-xs text-gray-500 dark:text-gray-400"
+                          class="min-w-0 truncate ui-text-tiny-12 text-gray-500 dark:text-gray-400"
                           :title="codeStatusText(acc)"
                         >
                           {{ codeStatusText(acc) }}
@@ -1634,12 +1592,12 @@ async function confirmDefaultPlanOperation() {
                     </div>
                   </div>
 
-                  <hr class="divider-top mx-0 my-3 border-0 border-t border-[var(--ui-border)]">
+                  <hr class="account-card__divider divider-top">
 
                   <!-- 三个动作等分整行宽度、内容居中；高亮态与“当前账号”只改描边颜色，
                      边框宽度恒为 1px，避免切换多选时卡片忽高忽低 -->
                   <div
-                    class="account-card__actions mx-3 mb-3 flex items-stretch gap-3"
+                    class="account-card__actions flex items-stretch gap-3"
                     :class="{ 'is-inert': selectionMode }"
                     :aria-hidden="selectionMode ? 'true' : undefined"
                   >
@@ -1650,7 +1608,7 @@ async function confirmDefaultPlanOperation() {
                       :title="isAccountActive(acc) ? '停止' : '启动'"
                       @click="toggleAccount(acc)"
                     >
-                      <span class="mr-1" :class="isAccountActive(acc) ? 'i-carbon-stop-filled' : 'i-carbon-play-filled'" />
+                      <span :class="isAccountActive(acc) ? 'i-carbon-stop-filled' : 'i-carbon-play-filled'" />
                       <span>{{ isAccountActive(acc) ? '停止' : '启动' }}</span>
                     </BaseButton>
                     <BaseButton
@@ -1659,7 +1617,7 @@ async function confirmDefaultPlanOperation() {
                       title="凭据管理"
                       @click="openEditModal(acc)"
                     >
-                      <span class="i-carbon-password mr-1" />
+                      <span class="i-carbon-password" />
                       <span>凭据</span>
                     </BaseButton>
                     <BaseButton
@@ -1668,7 +1626,7 @@ async function confirmDefaultPlanOperation() {
                       title="清理该账号"
                       @click="handleDelete(acc)"
                     >
-                      <span class="i-carbon-trash-can mr-1" />
+                      <span class="i-carbon-trash-can" />
                       <span>清理</span>
                     </BaseButton>
                   </div>
@@ -1710,7 +1668,7 @@ async function confirmDefaultPlanOperation() {
         </SettingsPanel>
 
         <!-- 常规设置 -->
-        <div v-else-if="activeTab === 'account-config'" class="space-y-3 panel-fill">
+        <div v-else-if="activeTab === 'account-config'" class="gap-y-3 panel-fill">
           <SettingsPanel class="settings-panel--solid">
             <BaseButton
               class="settings-panel__action"
@@ -1744,13 +1702,13 @@ async function confirmDefaultPlanOperation() {
             </BaseButton>
 
             <template #body>
-              <div v-if="settingsLoading && loadedAccountId !== currentAccountId" class="m-3 text-center text-gray-500">
-                <span class="i-carbon-circle-dash mx-auto mb-2 inline-block animate-spin text-2xl" />
+              <div v-if="settingsLoading && loadedAccountId !== currentAccountId" class="account-placeholder gap-2 text-gray-500">
+                <span class="ui-loading-ring" />
                 <p>加载中...</p>
               </div>
 
-              <div v-else-if="!currentAccountId" class="m-3 text-center text-gray-500">
-                <div class="i-carbon-settings mx-auto mb-2 text-3xl text-gray-400" />
+              <div v-else-if="!currentAccountId" class="account-placeholder gap-2">
+                <div class="i-carbon-settings ui-text-large-30 text-gray-400" />
                 <p>请先选择账号</p>
               </div>
               <OfflineState v-else-if="loadedAccountId !== currentAccountId" :retry="() => loadStrategyData()" />
@@ -1775,7 +1733,7 @@ async function confirmDefaultPlanOperation() {
                 @reload-animals="loadRanchAnimalOptions()"
               >
                 <template #planting-strategy="{ saveBagPreferences: commitBagPreferences }">
-                  <div class="space-y-2">
+                  <div class="gap-y-2 flex flex-col">
                     <div class="flex items-center justify-between gap-2">
                       <div class="settings-group__title">
                         种植方案
@@ -1793,7 +1751,7 @@ async function confirmDefaultPlanOperation() {
                       {{ seedOptionsError }}
                       <RefreshButton label="重新读取" @click="fetchSeedOptions(currentAccountId)" />
                     </div>
-                    <div class="grid grid-cols-2 gap-2" :class="{ '!mt-0': isOffline }">
+                    <div class="grid grid-cols-2 gap-2">
                       <BaseSelect
                         v-model="localStrategySettings.plantingStrategy"
                         label="第一优先策略"
@@ -1826,12 +1784,12 @@ async function confirmDefaultPlanOperation() {
                           title="根据当前策略自动匹配，仅供预览"
                         >
                           <span class="truncate">{{ strategyPreviewLabel ?? '加载中...' }}</span>
-                          <div class="i-carbon-information shrink-0 text-base" />
+                          <div class="i-carbon-information shrink-0 ui-text-large-15 leading-6" />
                         </div>
                       </div>
                     </div>
 
-                    <div class="space-y-2">
+                    <div class="gap-y-2 flex flex-col">
 
                       <!-- 第二优先策略（版式同第一优先策略行） -->
                       <div class="grid grid-cols-2 gap-2">
@@ -1866,7 +1824,7 @@ async function confirmDefaultPlanOperation() {
                             title="根据当前策略自动匹配，仅供预览"
                           >
                             <span class="truncate">{{ secondStrategyPreviewLabel ?? '加载中...' }}</span>
-                            <div class="i-carbon-information shrink-0 text-base" />
+                            <div class="i-carbon-information shrink-0 ui-text-large-15 leading-6" />
                           </div>
                         </div>
                       </div>
@@ -1901,7 +1859,7 @@ async function confirmDefaultPlanOperation() {
         </div>
 
         <!-- 推送通知 -->
-        <div v-else-if="activeTab === 'notification'" class="space-y-3 panel-fill">
+        <div v-else-if="activeTab === 'notification'" class="gap-y-3 panel-fill">
           <PushNotificationSettings />
         </div>
 
@@ -1939,23 +1897,17 @@ async function confirmDefaultPlanOperation() {
   white-space: nowrap;
 }
 
-/* 多选态由“全选/反选”接手 auto margin，取消按钮紧跟其后。 */
-.account-selection-toggle--inline {
-  margin-left: 0;
-}
-
 /* 全选/反选是文本入口，不占按钮尺寸，与“多选”一起靠右。 */
 .account-selection-links {
   display: inline-flex;
   flex: none;
-  margin-left: auto;
   align-items: center;
   gap: 14px;
 }
 
 .account-selection-links button {
   color: var(--ui-primary);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -1993,7 +1945,7 @@ async function confirmDefaultPlanOperation() {
   background: rgba(255, 255, 255, 0.94);
   box-shadow: 0 2px 7px rgba(40, 62, 53, 0.14);
   color: #257458;
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   transition:
     background 160ms ease,
     border-color 160ms ease,
@@ -2022,6 +1974,30 @@ async function confirmDefaultPlanOperation() {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 12px;
+  padding: 12px 12px 0;
+}
+.account-placeholder {
+  display: grid;
+  justify-items: center;
+  padding: 12px 12px 0;
+  text-align: center;
+}
+.account-card__layout {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  row-gap: 12px;
+  padding-block: 12px;
+}
+.account-card__layout > * {
+  grid-column: 2;
+}
+.account-card__layout > .account-card__divider {
+  grid-column: 1 / -1;
+}
+
+.account-card__name {
+  font-size: var(--ui-font-size-large-15);
+  line-height: 1.5rem;
 }
 
 .account-card__status {
@@ -2049,6 +2025,7 @@ async function confirmDefaultPlanOperation() {
 }
 
 .account-card-btn :deep(.n-button__content) {
+  gap: 4px;
   white-space: nowrap;
 }
 

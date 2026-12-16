@@ -110,7 +110,8 @@ export interface AutomationConfig {
   travel_auto_claim_letter?: boolean
   travel_auto_claim_settle?: boolean
   travel_auto_claim_pass?: boolean
-  travel_auto_start_trip?: boolean
+  travel_auto_claim_initial?: boolean
+  /** @deprecated 已合并进 travel_auto_enabled，旧配置保留字段但界面不再展示 */
   travel_auto_coop?: boolean
   travel_auto_panda_collection?: boolean
   travel_auto_dog_choice?: string
@@ -119,10 +120,15 @@ export interface AutomationConfig {
   travel_auto_toy_choice?: string
   travel_auto_food_count?: number
   travel_auto_buy_food?: boolean
-  travel_auto_buy_allow_gold?: boolean
-  travel_auto_buy_allow_coupon?: boolean
-  travel_auto_buy_allow_diamond?: boolean
+  travel_auto_use_advanced_food?: boolean
   travel_auto_guard_swap?: boolean
+  /** 自动收取好友赠来的明信片（重复卡折成的碎片一并收下） */
+  travel_auto_claim_card?: boolean
+  travel_auto_claim_book_progress?: boolean
+  /** 自动邀请同游：出发后 60 分钟窗口内有效 */
+  travel_auto_invite?: boolean
+  /** 自动接受同游邀请：空闲时接受好友邀请 */
+  travel_auto_accept_invite?: boolean
 }
 
 export interface IntervalsConfig {

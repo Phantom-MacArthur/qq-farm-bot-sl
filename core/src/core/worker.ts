@@ -294,8 +294,6 @@ function farmRewardsNextAt(): number {
 
 async function runFarmRewardChecks(canContinue: () => boolean): Promise<void> {
     if (!canContinue() || Date.now() < farmRewardsNextAt()) return;
-    const automation = getAutomation();
-    if (!FARM_REWARD_CHECKS.some(([key]) => automation[key] === true)) return;
     lastFarmRewardCheckAt = Date.now();
     recordRewardCheck('farm', lastFarmRewardCheckAt);
     for (const [key, check] of FARM_REWARD_CHECKS) {
@@ -308,13 +306,26 @@ async function runFarmRewardChecks(canContinue: () => boolean): Promise<void> {
             logWarn('系统', `奖励检查失败：${error.message}`, { module: 'system', event: key, result: 'error' });
         }
     }
+    const markReadChecks = [
+        () => require('../services/illustrated').clearIllustratedNew(1, canContinue),
+        () => require('../services/illustrated').clearIllustratedNew(2, canContinue),
+        () => require('../services/ranch/transport').isUnlocked()
+            && require('../services/ranch/book').clearGiantBookNew(canContinue),
+    ];
+    for (const markRead of markReadChecks) {
+        if (!canContinue()) return;
+        try {
+            await markRead();
+        } catch (error: any) {
+            logWarn('图鉴', `自动已读失败：${error.message}`, { event: 'illustrated_mark_read', result: 'error' });
+        }
+    }
 }
 
 function scheduleFarmRewardChecks(): void {
     const task = 'farm_reward_checks';
     workerScheduler.clear(task);
-    const automation = getAutomation();
-    if (!loginReady || !unifiedSchedulerRunning || !FARM_REWARD_CHECKS.some(([key]) => automation[key] === true)) return;
+    if (!loginReady || !unifiedSchedulerRunning) return;
     const generation = runtimeGeneration;
     const canContinue = () => loginReady && generation === runtimeGeneration;
     workerScheduler.setTimeoutTask(task, Math.max(0, farmRewardsNextAt() - Date.now()), async () => {
@@ -880,7 +891,8 @@ onMasterMessage(async (msg: any) => {
             applyRuntimeConfig(msg.config || {}, true);
         } else if (msg.type === 'yishu_shop_accounts') {
             require('../services/activity-center').setYishuOnlineShopAccounts(msg.accounts);
-            require('../services/travel-auto').setTravelOnlinePeers(msg.accounts);
+        } else if (msg.type === 'travel_online_peers') {
+            require('../services/travel-auto').setTravelOnlinePeers(msg.gids);
         } else if (msg.type === 'reload_config') {
             if (typeof loadConfigs === 'function') loadConfigs();
             // 藏品表由 collections 模块单独缓存，不跟着 loadConfigs 走（热同步会更新它们）。
@@ -1210,6 +1222,8 @@ const concurrentPanelReads: ReadonlySet<string> = new Set([
     'getDiamondBalance',
     'getDogSkillGiftStatus',
     'getPetProtectLogs',
+    'getDecorState',
+    'getPetDecor',
     'getDailyGiftOverview',
     'getActivityCenterSnapshot',
     'getCurrentSeasonEvent',
@@ -1219,10 +1233,15 @@ const concurrentPanelReads: ReadonlySet<string> = new Set([
     'getCurrentYishuHuanfuActivity',
     'getPetDiaryRecords',
     'getPetDiaryFriend',
+    'getTravelActivity',
+    'getTravelTrip',
+    'getTravelMemory',
+    'getTravelInvites',
     'getTravelMap',
     'getTravelDiaries',
     'getTravelPass',
     'getTravelCardHolders',
+    'getTravelCardInbox',
     'getWeatherFriends',
     'getAutumnActivity',
     'getMugeActivity',
@@ -1288,20 +1307,11 @@ async function handleApiCall(msg: any): Promise<void> {
                     // 打包版的 fork 使用 JSON IPC，会把缺省的好友 GID 编码成 null。
                     result = await require('../services/ranch').getRanchState(args[0], args[1], args[2] ?? undefined);
                     break;
-                case 'clearRanchIllustratedNew':
-                    result = await require('../services/ranch/book').clearGiantBookNew();
-                    break;
-                case 'clearRanchIllustratedNew':
-                    result = await require('../services/ranch/book').clearGiantBookNew();
-                    break;
                 case 'prepareRanchAction':
                     result = await require('../services/ranch').prepareRanchAction(args[0], args[1]);
                     break;
                 case 'operateRanch':
                     result = await require('../services/ranch').operateRanch(args[0], args[1]);
-                    break;
-                case 'clearIllustratedNew':
-                    result = await require('../services/illustrated').clearIllustratedNew(args[0]);
                     break;
                 case 'useSelfFarmPlacementItem':
                     result = await require('../services/friend-interaction-items').useSelfFarmPlacementItem(args[0], args[1] === true, args[2] || {});
@@ -1352,6 +1362,15 @@ async function handleApiCall(msg: any): Promise<void> {
                 case 'getTravelActivity':
                     result = await require('../services/activity-center').getTravelActivity();
                     break;
+                case 'getTravelTrip':
+                    result = await require('../services/activity-center').getTravelTrip();
+                    break;
+                case 'getTravelMemory':
+                    result = await require('../services/activity-center').getTravelMemory();
+                    break;
+                case 'getTravelInvites':
+                    result = await require('../services/activity-center').getTravelInvites();
+                    break;
                 case 'getTravelMap':
                     result = await require('../services/activity-center').getTravelMap();
                     break;
@@ -1366,7 +1385,7 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'placeTravelItem':
                     result = await require('../services/activity-center').placeTravelItem(undefined, args[0]);
-                    if (getAutomation()?.travel_auto_start_trip === true)
+                    if (getAutomation()?.travel_auto_enabled === true)
                         scheduleTravelRecheck(workerScheduler, isActivityAutomationReady, result?.remainingSec);
                     break;
                 case 'sendTravelInvite':
@@ -1374,9 +1393,6 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'acceptTravelInvite':
                     result = await require('../services/activity-center').acceptTravelInvite(undefined, args[0]);
-                    break;
-                case 'refuseTravelInvite':
-                    result = await require('../services/activity-center').refuseTravelInvite(undefined, args[0]);
                     break;
                 case 'claimTravelInitialItem':
                     result = await require('../services/activity-center').claimTravelInitialItem();
@@ -1403,6 +1419,31 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'getTravelCardHolders':
                     result = await require('../services/activity-center').getTravelCardHolders(args[0]);
+                    break;
+                case 'getTravelCardInbox':
+                    result = await require('../services/activity-center').getTravelCardInbox();
+                    break;
+                // 明信片社交：赠卡 / 求卡 / 收取赠卡 / 同意 / 谢绝 / 标已读（CardBookService）
+                case 'giftTravelCard':
+                    result = await require('../services/activity-center').giftTravelCard(undefined, args[0], args[1]);
+                    break;
+                case 'requestTravelCard':
+                    result = await require('../services/activity-center').requestTravelCard(undefined, args[0], args[1]);
+                    break;
+                case 'claimTravelCardGift':
+                    result = await require('../services/activity-center').claimTravelCardGift(undefined, args[0]);
+                    break;
+                case 'agreeTravelCardRequest':
+                    result = await require('../services/activity-center').agreeTravelCardRequest(undefined, args[0]);
+                    break;
+                case 'declineTravelCardRequest':
+                    result = await require('../services/activity-center').declineTravelCardRequest(undefined, args[0]);
+                    break;
+                case 'claimBookProgressReward':
+                    result = await require('../services/activity-center').claimBookProgressReward(undefined, args[0]);
+                    break;
+                case 'markTravelCardsRead':
+                    result = await require('../services/activity-center').markTravelCardsRead(undefined, args[0]);
                     break;
                 case 'redeemGiftCode':
                     result = await require('../services/giftcode').redeemGiftCode(args[0]);
@@ -1442,7 +1483,7 @@ async function handleApiCall(msg: any): Promise<void> {
                     result = await require('../services/close-friend').setCloseFriendRemark(args[0], args[1]);
                     break;
                 case 'claimCloseFriendReward':
-                    result = await require('../services/close-friend').claimCloseFriendReward(args[0], args[1]);
+                    result = await require('../services/close-friend').claimCloseFriendReward(args[0], args[1], args[2]);
                     break;
                 case 'markCloseFriendInteractionsViewed':
                     result = await require('../services/close-friend').markInteractionsViewed(args[0]);
@@ -1453,6 +1494,31 @@ async function handleApiCall(msg: any): Promise<void> {
                 case 'getSchedulers':
                     result = getSchedulerRegistrySnapshot();
                     break;
+                case 'getDecorState':
+                    result = await require('../services/skin-shop').getDecorState();
+                    break;
+                case 'getPetDecor':
+                    result = await require('../services/skin-shop').getPetDecor();
+                    break;
+                case 'equipSkin': {
+                    const skinId = Number(args && args[0]) || 0;
+                    const slotType = Number(args && args[1]) || 0;
+                    result = await require('../services/skin-shop').equipSkin(skinId, slotType);
+                    break;
+                }
+                case 'rawProto':
+                    result = await require('../services/debug-proto').sendRawProto({
+                        service: args[0], method: args[1], payloadHex: args[2], timeoutMs: args[3],
+                    });
+                    break;
+                case 'buyShopGoods': {
+                    const shopId = Number(args && args[0]) || 0;
+                    const goodsId = Number(args && args[1]) || 0;
+                    const price = args?.[2] == null ? NaN : Number(args[2]);
+                    const buyNum = Number(args && args[3]) || 0;
+                    result = await require('../services/skin-shop').buyShopGoods(shopId, goodsId, price, buyNum);
+                    break;
+                }
             case 'getLands':
                 result = await getLandsDetail(args[0] === true, args[1] !== false);
                 break;

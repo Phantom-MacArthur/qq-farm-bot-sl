@@ -248,7 +248,7 @@ export const useCloseFriendStore = defineStore('close-friend', () => {
   }
 
   /** 写操作统一走这里：成功后强制刷新概览，失败抛给调用方弹 toast。 */
-  async function mutate(url: string, body: Record<string, any>): Promise<void> {
+  async function mutate<T = void>(url: string, body: Record<string, any>): Promise<T> {
     const acc = String(accountId.value || '').trim()
     if (!acc)
       throw new Error('当前没有选中的账号')
@@ -260,6 +260,7 @@ export const useCloseFriendStore = defineStore('close-friend', () => {
     if (!response.data?.ok)
       throw new Error(getApiErrorMessage(response.data, '密友操作失败'))
     await fetchOverview(acc, true)
+    return response.data.data as T
   }
 
   function apply(gid: string, relationType: number) {
@@ -288,7 +289,7 @@ export const useCloseFriendStore = defineStore('close-friend', () => {
    * 固定发 1 级在 2 级以后一定失败（2026-12-11 抓包确认）。
    */
   function claimReward(gid: string, level = 1, claimedLevel?: number) {
-    return mutate('/api/close-friend/claim-reward', { gid, level, claimedLevel })
+    return mutate<{ rewards: Array<{ id: string, count: number }> }>('/api/close-friend/claim-reward', { gid, level, claimedLevel })
   }
 
   /** 把互动记录标记已读（服务端按页标记，抓包 f1=1）。 */

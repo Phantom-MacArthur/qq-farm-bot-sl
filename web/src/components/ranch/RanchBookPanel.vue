@@ -3,7 +3,6 @@ import { NButton } from 'naive-ui/es/button'
 import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, ref, watch } from 'vue'
-import api, { getApiErrorMessage } from '@/api'
 import BookOverview from '@/components/illustrated/BookOverview.vue'
 import BookTile from '@/components/illustrated/BookTile.vue'
 import BookToolbar from '@/components/illustrated/BookToolbar.vue'
@@ -13,18 +12,14 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
-import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
-import { useToastStore } from '@/stores/toast'
 
 const props = defineProps<{ kind: 'normal' | 'giant' }>()
-const { currentAccountId } = storeToRefs(useAccountStore())
 const { state, loading } = storeToRefs(useRanchStore())
 const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline' || presence.value === 'none')
 const { refresh } = useRanchLoader('illustrated')
 const { disabled, request } = useRanchActions()
-const toast = useToastStore()
 
 const isGiant = computed(() => props.kind === 'giant')
 const bookTitle = computed(() => isGiant.value ? '巨大图鉴' : '动物图鉴')
@@ -34,14 +29,12 @@ const animals = computed<any[]>(() => {
   const entries = book.value?.animals || []
   return isGiant.value ? entries.flatMap((entry: any) => entry.giantItem ? [{ ...entry, ...entry.giantItem }] : []) : entries
 })
-const hasUnreadGiant = computed(() => book.value?.animals.some((entry: any) => entry.giantItem && entry.giant?.isNew))
 const owned = (entry: any) => isGiant.value ? !!entry.giant?.unlocked : !!entry.unlocked
 const ownedCount = computed(() => animals.value.filter(owned).length)
 
 const filter = ref('all')
 const query = ref('')
 const detailsOpen = ref(false)
-const clearing = ref(false)
 const rewardList = ref<HTMLElement | null>(null)
 watch(() => props.kind, () => {
   filter.value = 'all'
@@ -105,41 +98,6 @@ function tileMeta(entry: any) {
     return entry.giant?.harvestCount && entry.giant.harvestCount !== '0' ? `已收获 ${entry.giant.harvestCount} 次` : '未收集'
   return `${entry.giant.tierName ? `${entry.giant.tierName} · ` : ''}${entry.giant.weightKg} kg`
 }
-async function clearGiantNew() {
-  const accountId = String(currentAccountId.value || '')
-  const currentBook = book.value
-  if (clearing.value || disabled.value || !accountId || !hasUnreadGiant.value)
-    return
-  const isCurrent = () => accountId === String(currentAccountId.value || '') && book.value === currentBook
-  clearing.value = true
-  try {
-    const response = await api.post('/api/ranch/illustrated/clear-new', {}, {
-      headers: { 'x-account-id': accountId },
-      skipErrorToast: true,
-      timeout: 45000,
-    } as any)
-    if (!isCurrent())
-      return
-    if (!response.data?.ok)
-      throw new Error(getApiErrorMessage(response.data, '巨大图鉴已读操作失败'))
-    const { cleared, notice, refreshRequired } = response.data.data
-    const confirmed = new Set<number>(cleared)
-    for (const entry of currentBook.animals) {
-      if (confirmed.has(Number(entry.id)) && entry.giant)
-        entry.giant.isNew = false
-    }
-    toast.info(notice)
-    if (!confirmed.size || refreshRequired)
-      await refresh()
-  }
-  catch (cause) {
-    if (isCurrent())
-      toast.error(getApiErrorMessage(cause, '巨大图鉴已读操作失败'))
-  }
-  finally {
-    clearing.value = false
-  }
-}
 async function scrollToNext() {
   await nextTick()
   const target = rewardList.value?.querySelector<HTMLElement>('[data-next="true"]')
@@ -194,8 +152,7 @@ async function scrollToNext() {
             >
               <template #actions>
                 <NButton v-if="isGiant" secondary @click="detailsOpen = true">奖励详情</NButton>
-                <NButton v-if="claimable" type="primary" :disabled="disabled || clearing" @click="request('claimIllustrated', { kind })">领取奖励</NButton>
-                <NButton v-if="isGiant && hasUnreadGiant" secondary :loading="clearing" :disabled="disabled" @click="clearGiantNew">全部已读</NButton>
+                <NButton v-if="claimable" type="primary" :disabled="disabled" @click="request('claimIllustrated', { kind })">领取奖励</NButton>
               </template>
               <template v-if="isGiant && book.mutations?.length">
                 <span class="book-chip-label">出现规则</span>
@@ -208,7 +165,7 @@ async function scrollToNext() {
             </BookOverview>
           </template>
           <template #actions>
-            <RefreshButton :loading="loading" :disabled="clearing" @click="refresh" />
+            <RefreshButton :loading="loading" @click="refresh" />
           </template>
           <template #body>
             <div v-if="visible.length" class="book-grid" :style="isGiant ? { '--tile-accent': 'var(--ui-warning)' } : undefined">
@@ -357,7 +314,7 @@ async function scrollToNext() {
 
 .reward-row__level small {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .reward-row__items {
@@ -372,7 +329,7 @@ async function scrollToNext() {
   align-items: center;
   gap: 3px;
   color: var(--ui-muted);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   font-variant-numeric: tabular-nums;
 }
@@ -385,7 +342,7 @@ async function scrollToNext() {
 
 .reward-row__state {
   color: var(--ui-subtle);
-  font-size: var(--ui-content-item-font-height-tiny-12);
+  font-size: var(--ui-font-size-tiny-12);
   text-align: right;
   white-space: nowrap;
 }

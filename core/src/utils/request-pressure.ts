@@ -9,6 +9,7 @@ export {};
  */
 
 const REQUEST_PRESSURE_LOG_INTERVAL_MS = 5000;
+const MIN_BLOCKING_FOR_PRESSURE = 2;
 
 interface QueuedPriorityLike {
     requestClass?: string;
@@ -29,7 +30,7 @@ function shouldLogRequestPressure(
     lastLoggedAt: number,
     intervalMs: number = REQUEST_PRESSURE_LOG_INTERVAL_MS,
 ): boolean {
-    if (countBlockingQueuedRequests(queue) === 0) return false;
+    if (countBlockingQueuedRequests(queue) < MIN_BLOCKING_FOR_PRESSURE) return false;
     return Number(now) - Number(lastLoggedAt) >= intervalMs;
 }
 

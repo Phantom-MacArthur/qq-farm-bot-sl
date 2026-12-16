@@ -19,7 +19,7 @@ const currentTheme = computed(() => themes[app.themeMode] ?? themes.system)
     @click="app.setThemeMode(currentTheme.next)"
   >
     <span class="sidebar-footer__icon" aria-hidden="true">
-      <span class="i-carbon-color-palette text-xl" />
+      <span class="i-carbon-color-palette ui-text-large-20" />
     </span>
     <span v-show="!app.sidebarCollapsed">{{ currentTheme.label }}</span>
   </button>

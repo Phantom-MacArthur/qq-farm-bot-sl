@@ -2,7 +2,8 @@
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, defineAsyncComponent } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
+import { usePathTab } from '@/router/usePathTab'
 import PageTabs from '@/components/PageTabs.vue'
 import RanchAnimalsPanel from '@/components/ranch/RanchAnimalsPanel.vue'
 import { provideRanchActions, useRanchRequestCleanup } from '@/components/ranch/ranch-shared'
@@ -45,7 +46,6 @@ const SECTIONS: Record<Section, Tab[]> = {
 }
 
 const route = useRoute()
-const router = useRouter()
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { pending } = provideRanchActions()
 const { busy } = storeToRefs(useRanchStore())
@@ -55,12 +55,13 @@ useRanchRequestCleanup()
 
 const section = computed<Section>(() => (route.meta.ranchSection as Section) || 'ranch')
 const tabs = computed(() => SECTIONS[section.value] || SECTIONS.ranch)
-const current = computed(() => tabs.value.find(tab => tab.key === route.query.tab) || tabs.value[0]!)
+const activeTab = usePathTab(() => tabs.value[0]!.key)
+const current = computed(() => tabs.value.find(tab => tab.key === activeTab.value) || tabs.value[0]!)
 
 function selectTab(key: string) {
   if (key === current.value.key || locked.value)
     return
-  router.replace({ query: { ...route.query, tab: key === tabs.value[0]!.key ? undefined : key } })
+  activeTab.value = key
 }
 </script>
 

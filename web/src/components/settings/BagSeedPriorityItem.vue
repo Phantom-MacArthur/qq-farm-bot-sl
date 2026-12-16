@@ -98,14 +98,14 @@ function handleLandTypesChange(value: (string | number)[]) {
           draggable="false"
           @error="imageFailed = true"
         >
-        <span v-else class="i-carbon-sprout text-2xl text-gray-400" />
+        <span v-else class="i-carbon-sprout h-7 w-7 text-gray-400" />
       </div>
-      <div class="w-full truncate text-center text-[13px] leading-4 font-medium" :title="seed.name">
+      <div class="w-full truncate text-center ui-text-small-13 leading-4 font-medium" :title="seed.name">
         {{ seed.name }}
       </div>
       <div class="seed-priority-card__meta w-full flex items-center justify-center gap-1 leading-4">
         <span class="min-w-0 truncate" :title="`库存 ${seed.count}`">×{{ seed.count }}</span>
-        <span class="shrink-0 rounded bg-emerald-100 px-1 text-[10px] text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{{ seed.plantSize }}×{{ seed.plantSize }}</span>
+        <span class="shrink-0 rounded bg-emerald-100 px-1 ui-text-tiny-10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">{{ seed.plantSize }}×{{ seed.plantSize }}</span>
       </div>
     </div>
 
@@ -140,11 +140,11 @@ function handleLandTypesChange(value: (string | number)[]) {
                 :value="option.value"
                 size="small"
               >
-                <span class="text-xs">{{ option.label }}</span>
+                <span class="ui-text-tiny-12">{{ option.label }}</span>
               </NCheckbox>
             </div>
           </NCheckboxGroup>
-          <p class="mt-2 text-[11px] text-[var(--ui-muted)]">
+          <p class="pt-2 ui-text-tiny-11 text-[var(--ui-muted)]">
             不勾或勾满即为不限制。
           </p>
         </div>
@@ -168,7 +168,7 @@ function handleLandTypesChange(value: (string | number)[]) {
 
 .seed-priority-card__meta {
   color: var(--ui-muted);
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   font-variant-numeric: tabular-nums;
 }
 
@@ -180,8 +180,8 @@ function handleLandTypesChange(value: (string | number)[]) {
   padding: 0;
 }
 
-.seed-priority-card__restriction {
-  margin-top: auto;
+.seed-priority-card > :nth-last-child(2) {
+  flex-grow: 1;
 }
 
 .seed-priority-card__land-button {
@@ -194,7 +194,7 @@ function handleLandTypesChange(value: (string | number)[]) {
   border-radius: 4px;
   background: var(--ui-primary-soft);
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   line-height: 16px;
   text-align: start;
 }

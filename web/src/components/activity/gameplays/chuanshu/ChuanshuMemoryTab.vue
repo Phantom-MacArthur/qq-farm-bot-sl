@@ -1,8 +1,13 @@
 <script setup lang="ts">
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import TravelItemIcon from './TravelItemIcon.vue'
 import type { TravelActivityDto, TravelCardDto, TravelCardHolderDto, TravelCollectionDto, TravelDiaryDto } from '@/stores/travel'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { travelAsset } from './assets'
+
+const LOCK_ICON = travelAsset('img_petTravelMap_locking1')
 
 const props = defineProps<{
   activity: TravelActivityDto | null
@@ -15,18 +20,43 @@ const props = defineProps<{
 const emit = defineEmits<{
   'unlock-card': [string]
   'load-holders': [string]
+  'gift-card': [string, string]
+  'request-card': [string, string]
+  'claim-gift': [string]
+  'claim-progress': [number]
+  'open-rewards': []
+  'agree-request': [string]
+  'decline-request': [string]
 }>()
 
 /** 旅行纪念两个分册：明信片册 / 文创藏品（游戏里就是这两个 tab） */
 const tab = ref<'cards' | 'collections'>('cards')
 const rewardsDialog = ref<HTMLDialogElement | null>(null)
 const fragmentsDialog = ref<HTMLDialogElement | null>(null)
+
+function showRewards() {
+  rewardsDialog.value?.showModal()
+  emit('open-rewards')
+}
 const rewards = computed(() => props.activity?.collection.rewards ?? [])
 /** 点开的明信片：只存 id，详情从最新 activity 里取，解锁成功后能立刻变成「已收录」 */
 const pickedCardId = ref('')
 /** 点开的藏品：详情弹层（描述 + 效果 + 获取途径） */
 const pickedCollection = ref<TravelCollectionDto | null>(null)
+const socialMode = ref<'gift' | 'request' | null>(null)
+const socialUid = ref('')
+const detailOverlay = ref<HTMLElement | null>(null)
+
+function openSocial(mode: 'gift' | 'request') {
+  socialUid.value = ''
+  socialMode.value = mode
+  const card = pickedCard.value
+  if (card && !props.cardHolders?.[card.id] && !holdersLoading.value)
+    emit('load-holders', card.id)
+}
+
 function openCard(card: TravelCardDto) {
+  socialMode.value = null
   pickedCardId.value = card.id
   pickedCollection.value = null
   // 每张卡只查一次好友持卡，缓存由 store 持有
@@ -51,6 +81,7 @@ function stepDiary(step: number) {
     diaryIndex.value = next
 }
 function closeDetail() {
+  socialMode.value = null
   pickedCardId.value = ''
   pickedCollection.value = null
   diaryIndex.value = -1
@@ -61,30 +92,30 @@ function onKeydown(event: KeyboardEvent) {
 }
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onKeydown))
-/** 加载失败的卡面回落到首字水印，避免出现裂图 */
+/** 列表与详情共用卡面图片的加载失败状态。 */
 const failedCards = ref(new Set<string>())
 function markFailed(id: string) {
   failedCards.value = new Set(failedCards.value).add(id)
 }
-/** 日记顶部的官方场景插画：extraRes 的 petTravelRecord/topBg（小狗、行李箱、车站） */
-const DIARY_ART = travelAsset('img_petTravelRecord_topBg')
-/**
- * 奖励图标是服务端 itemDto 给的完整 URL（/game-config/seed_images_named/...），
- * 不是 travelAsset 的图名；个别道具没有图标文件，加载失败就回落成首字文字牌。
- */
-const failedLoot = ref(new Set<string>())
-function lootKey(item: { id: string }, index: number) {
-  return `${item.id}-${index}`
-}
-function markLootFailed(item: { id: string }, index: number) {
-  failedLoot.value = new Set(failedLoot.value).add(lootKey(item, index))
-}
-
 const cards = computed<TravelCardDto[]>(() => props.activity?.collection.cards ?? [])
 const pickedCard = computed<TravelCardDto | null>(() => (
   pickedCardId.value ? cards.value.find(card => card.id === pickedCardId.value) ?? null : null
 ))
 const pickedDiary = computed<TravelDiaryDto | null>(() => diaries.value[diaryIndex.value] ?? null)
+const diaryRewards = computed(() => {
+  const cardsById = new Map(cards.value.map(card => [card.id, card]))
+  return (pickedDiary.value?.rewards ?? []).map((item, index) => {
+    const card = cardsById.get(item.id)
+    const name = item.id === '1103' || item.name === '探险经验' ? '经验' : card?.name || item.name || item.id
+    return {
+      key: `${item.id}-${index}`,
+      name,
+      count: item.count,
+      image: card?.image ? travelAsset(card.image) : item.image,
+      postcard: !!card,
+    }
+  })
+})
 /** 日记时间：服务端给 Unix 秒，按浏览器本地时区显示成 2026.12.11 18:20 */
 function diaryTime(ts: number) {
   if (!ts)
@@ -112,15 +143,32 @@ const holders = computed<TravelCardHolderDto[]>(() => {
     return []
   return props.cardHolders?.[card.id] ?? []
 })
-const holdersLoading = computed(() => !!props.pending?.cardHolders)
-const unlocking = computed(() => !!props.pending?.unlockCard)
+const holdersLoading = computed(() => !!pickedCard.value && !!props.pending?.[`cardHolders:${pickedCard.value.id}`])
+const socialRows = computed(() => socialMode.value === 'request' ? holders.value.filter(row => (row.count ?? 0) > 0) : holders.value)
+const socialOptions = computed(() => socialRows.value.map(row => ({
+  label: `${row.name || holderName(row.uid)} · ${row.count == null ? '持有数量未知' : `持有 ${row.count} 张`}`,
+  value: row.uid,
+})))
+const socialPlaceholder = computed(() => {
+  const loaded = !!pickedCard.value && !!props.cardHolders?.[pickedCard.value.id]
+  if (loaded && !holdersLoading.value && !socialOptions.value.length)
+    return socialMode.value === 'request' ? '暂时没有好友持有这张明信片' : '暂无可赠送的好友'
+  return socialMode.value === 'gift' ? '搜索赠送好友' : '搜索持卡好友'
+})
+const socialPending = computed(() => !!(props.pending?.giftCard || props.pending?.requestCard))
+const inbox = computed(() => props.activity?.cardInbox ?? [])
 
-/** 好友头像占位色：按 uid 取一个稳定色，列表里不至于全一个样 */
-const HOLDER_TONES = ['#8a7cb8', '#5f9a86', '#cf8b3f', '#c1605a', '#6a8fb8']
-function holderTone(uid: string) {
-  const sum = String(uid).split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0)
-  return HOLDER_TONES[sum % HOLDER_TONES.length]
+function submitSocial(uid: string) {
+  const card = pickedCard.value
+  if (!card || socialPending.value || !socialRows.value.some(row => row.uid === uid))
+    return
+  if (socialMode.value === 'gift')
+    emit('gift-card', uid, card.id)
+  else if (socialMode.value === 'request')
+    emit('request-card', uid, card.id)
+  socialMode.value = null
 }
+const unlocking = computed(() => !!props.pending?.unlockCard)
 
 /** 好友昵称：从同游邀请列表里按 uid 找，找不到就显示 uid 尾号 */
 function holderName(uid: string) {
@@ -134,20 +182,12 @@ function canUnlock(card: TravelCardDto) {
   return !card.owned && card.cost > 0 && fragmentCount.value >= card.cost
 }
 function fragPercent(card: TravelCardDto) {
+  if (card.owned)
+    return 100
   if (!card.cost)
     return 0
   return Math.min(100, Math.round((fragmentCount.value / card.cost) * 100))
 }
-function unlockLabel(card: TravelCardDto) {
-  if (card.owned)
-    return '已收录'
-  if (!card.cost)
-    return '不可解锁'
-  if (fragmentCount.value < card.cost)
-    return `还差 ${card.cost - fragmentCount.value} 个碎片`
-  return `解锁（${card.cost} 碎片）`
-}
-
 const RARITY_TONE: Record<number, string> = {
   1: 'sand',
   2: 'jade',
@@ -161,10 +201,8 @@ function tone(card: TravelCardDto) {
 }
 
 function artStyle(card: TravelCardDto) {
-  const initial = card.name.slice(0, 1)
   return {
     '--card-tone': `var(--chuanshu-${tone(card)})`,
-    '--card-initial': `"${initial}"`,
   }
 }
 
@@ -174,17 +212,11 @@ function stars(count: number) {
 </script>
 
 <template>
-  <div class="memory">
+  <div class="memory" :class="{ 'memory--fixed-toolbar': section === 'memory' || section === 'diary' }">
     <!-- 游历日记拆成独立 tab 后的专属视图；详情弹层在底部共用 -->
-    <div v-if="section === 'diary'" class="memory__diary">
+    <div v-if="section === 'diary'" class="memory__diary memory__scroll panel-scroll-body pet-travel__body--outer-scrollbar" tabindex="0" aria-label="日记列表">
       <aside class="memory__side">
         <section class="panel">
-          <header class="panel__head panel__head--tight">
-            <div class="panel__title">
-              <h3>游历日记</h3>
-            </div>
-            <span class="panel__count">{{ diaries.length }} 条</span>
-          </header>
           <div v-if="diaries.length" class="diary-list">
             <button
               v-for="(diary, index) in diaries"
@@ -238,7 +270,7 @@ function stars(count: number) {
       <div class="memory__actions">
         <button
           type="button" class="memory__toolbar-button" aria-haspopup="dialog"
-          @click="rewardsDialog?.showModal()"
+          @click="showRewards"
         >
           <span class="i-carbon-gift" aria-hidden="true" />
           收集奖励
@@ -253,6 +285,20 @@ function stars(count: number) {
       </div>
     </div>
 
+    <div class="memory__scroll panel-scroll-body pet-travel__body--outer-scrollbar" tabindex="0" aria-label="纪念册内容">
+    <details v-if="tab === 'cards' && inbox.length" class="holders">
+      <summary>明信片收件箱（{{ inbox.length }}）</summary>
+      <ul class="holders__list">
+        <li v-for="row in inbox" :key="row.message" class="holders__row">
+          <span class="holders__name">{{ row.nickname || row.uid }}{{ row.kind === 1 ? '赠送了' : '索要' }}「{{ cards.find(card => card.id === row.cardId)?.name || row.cardId }}」</span>
+          <BaseButton v-if="row.kind === 1" size="sm" variant="outline" :disabled="!!pending?.claimCardGift" @click="emit('claim-gift', row.message)">领取</BaseButton>
+          <template v-else-if="row.kind === 2">
+            <BaseButton size="sm" variant="outline" :disabled="!!pending?.agreeCard || (activity?.cardQuota?.giveLeft ?? 0) <= 0" @click="emit('agree-request', row.message)">赠送</BaseButton>
+            <BaseButton size="sm" variant="outline" :disabled="!!pending?.declineCard" @click="emit('decline-request', row.message)">谢绝</BaseButton>
+          </template>
+        </li>
+      </ul>
+    </details>
     <section v-if="tab === 'cards'" class="panel">
         <div class="cards">
           <article
@@ -275,7 +321,7 @@ function stars(count: number) {
                 loading="lazy"
                 @error="markFailed(card.id)"
               >
-              <span v-else class="card__watermark" />
+              <span v-else class="postcard-lock"><img :src="LOCK_ICON" alt=""></span>
               <span class="card__stars">{{ stars(card.star) }}</span>
             </div>
             <div class="card__meta">
@@ -299,7 +345,7 @@ function stars(count: number) {
             v-for="item in collections"
             :key="item.id"
             class="collect"
-            :class="{ 'collect--owned': item.owned }"
+            :class="{ 'collect--owned': item.activated }"
             :style="item.rarityColor ? { '--collect-tone': `#${item.rarityColor}` } : null"
             role="button"
             tabindex="0"
@@ -309,16 +355,17 @@ function stars(count: number) {
           >
             <div class="collect__art">
               <img v-if="item.image" :src="travelAsset(item.image)" alt="" loading="lazy">
-              <span v-else class="collect__mark">藏</span>
             </div>
             <b class="collect__name">{{ item.name }}</b>
-            <small class="collect__state">{{ item.owned ? (item.count > 1 ? `已收录 ×${item.count}` : '已收录') : '未收集' }}</small>
+            <small class="collect__state">{{ item.activated ? (item.count > 1 ? `已收录 ×${item.count}` : '已收录') : item.owned ? '待激活' : '未收集' }}</small>
           </article>
         </div>
         <div v-else class="empty">
           还没有藏品数据
         </div>
     </section>
+
+    </div>
 
     <dialog
       ref="rewardsDialog"
@@ -340,7 +387,20 @@ function stars(count: number) {
             </div>
             <div class="rewards__need">
               <b>{{ row.target }} 种</b>
-              <small>{{ row.state === 'claimable' ? '可领取' : '未达成' }}</small>
+            </div>
+            <div class="rewards__action">
+              <BaseButton
+                v-if="row.state === 'claimable'"
+                size="sm"
+                variant="outline"
+                :disabled="!!pending?.claimBookProgress"
+                @click="emit('claim-progress', row.target)"
+              >
+                {{ pending?.claimBookProgress ? '领取中' : '领取' }}
+              </BaseButton>
+              <BaseButton v-else size="sm" variant="outline" disabled>
+                {{ row.state === 'claimed' ? '已领取' : '未达成' }}
+              </BaseButton>
             </div>
           </li>
         </ul>
@@ -373,7 +433,7 @@ function stars(count: number) {
 
     <!-- 明信片详情：文案 / 碎片解锁 / 好友持卡 -->
     <Teleport to="body">
-      <div v-if="pickedCard || pickedCollection" class="sview" @click.self="closeDetail">
+      <div v-if="pickedCard || pickedCollection" ref="detailOverlay" class="sview" @click.self="closeDetail">
         <div
           v-if="pickedCard"
           class="sview__card sview__card--card"
@@ -388,97 +448,74 @@ function stars(count: number) {
               alt=""
               @error="markFailed(pickedCard.id)"
             >
-            <span v-else class="collect__mark">片</span>
+            <span v-else class="postcard-lock"><img :src="LOCK_ICON" alt=""></span>
             <span class="sview__star">{{ stars(pickedCard.star) }}</span>
           </div>
           <div class="sview__body">
-            <div class="sview__tags">
-              <span class="sview__tag">{{ pickedCard.city || '四川' }}</span>
-              <span class="sview__tag sview__tag--soft">{{ pickedCard.owned ? '已收录' : '未收录' }}</span>
-            </div>
             <h3>{{ pickedCard.name }}</h3>
             <p class="sview__desc">
               {{ pickedCard.desc || '这张明信片还没有配文案。' }}
             </p>
 
-            <!-- 碎片进度：碎片是「卡牌碎片·川蜀」这一种通用道具，任意卡共用；
-                 所以每张卡看到的是同一个持有数，左边写清「解锁这张卡要多少」。
-                 已收录的卡不再显示这一块——否则「持有 1 / 解锁需 20」会被读成这张卡还差多少。 -->
-            <div v-if="!pickedCard.owned" class="frag">
-              <div class="frag__head">
+            <div class="frag">
+              <div v-if="pickedCard.owned" class="frag__remaining">
+                <span>剩余碎片</span>
+                <img v-if="cardChip?.image" :src="travelAsset(cardChip.image)" alt="">
+                <span>{{ fragmentCount }}</span>
+              </div>
+              <div v-else class="frag__head">
                 <span title="通用碎片，所有明信片共用">卡牌碎片 · 川蜀</span>
-                <span><b>持有 {{ fragmentCount }}</b> / 解锁需 {{ pickedCard.cost || '—' }}</span>
+                <span>{{ fragmentCount }}/{{ pickedCard.cost }}</span>
               </div>
               <div class="frag__bar">
-                <i :style="{ width: `${fragPercent(pickedCard)}%` }" :class="{ 'frag__fill--ok': canUnlock(pickedCard) }" />
+                <i :style="{ width: `${fragPercent(pickedCard)}%` }" :class="{ 'frag__fill--ok': pickedCard.owned || canUnlock(pickedCard) }" />
               </div>
             </div>
 
-            <div class="acts">
-              <button
-                type="button"
-                class="act act--main"
-                :disabled="!canUnlock(pickedCard) || unlocking"
-                @click="emit('unlock-card', pickedCard.id)"
-              >
-                {{ unlocking ? '解锁中…' : unlockLabel(pickedCard) }}
-              </button>
-              <!-- 索要要选好友后由游戏内发出，抓包还没拿到提交方法，先置灰避免误发 -->
-              <button
-                type="button"
-                class="act act--ghost"
-                disabled
-                aria-describedby="travel-card-ask-note"
-              >
-                索要{{ quota ? `（余 ${quota.askLeft}）` : '' }}
-              </button>
-              <small id="travel-card-ask-note">索要功能暂未开放</small>
-            </div>
-
-            <!-- 好友持卡：谁有这张卡，索要前先看这里。
-                 2026-12-12 实测：40 张卡都返回同一批 23 人、每人 count 恒为 1，
-                 服务端明显没按卡区分「持有几张」，所以这里不再展示 ×N（会误导成「每人只有 1 张」）。 -->
-            <div class="holders">
-              <div class="holders__head">
-                <span>好友持卡</span>
-                <b v-if="!holdersLoading">{{ holders.length }} 人</b>
-                <b v-else>查询中…</b>
+            <div class="postcard-actions">
+              <div class="acts" :class="{ 'postcard-actions__hidden': socialMode }" :inert="!!socialMode">
+                <BaseButton size="sm" variant="outline" :disabled="pickedCard.count <= 1 || !quota?.giveLeft || socialPending" @click="openSocial('gift')">
+                  赠送{{ quota ? `(余${quota.giveLeft})` : '' }}
+                </BaseButton>
+                <BaseButton size="sm" variant="outline" :disabled="!quota?.askLeft || socialPending" @click="openSocial('request')">
+                  索要{{ quota ? `(余${quota.askLeft})` : '' }}
+                </BaseButton>
+                <BaseButton
+                  v-if="!pickedCard.owned" size="sm" variant="primary"
+                  :loading="unlocking" :disabled="unlocking || !canUnlock(pickedCard)"
+                  @click="emit('unlock-card', pickedCard.id)"
+                >
+                  碎片合成
+                </BaseButton>
               </div>
-              <ul v-if="holders.length" class="holders__list">
-                <li v-for="row in holders" :key="row.uid" class="holders__row">
-                  <span class="holders__avatar" :style="{ background: holderTone(row.uid) }">{{ holderName(row.uid).slice(0, 1) }}</span>
-                  <span class="holders__name">{{ holderName(row.uid) }}</span>
-                  <span class="holders__count">持卡</span>
-                </li>
-              </ul>
-              <p v-else-if="!holdersLoading" class="holders__empty">
-                暂时没有好友持有这张明信片
-              </p>
+              <div class="postcard-social" :class="{ 'postcard-actions__hidden': !socialMode }" :inert="!socialMode">
+                <BaseSelect
+                  v-model="socialUid"
+                  :to="detailOverlay || 'body'"
+                  :options="socialOptions"
+                  :loading="holdersLoading"
+                  :placeholder="socialPlaceholder"
+                  filterable
+                  :aria-label="socialMode === 'gift' ? '选择赠送好友' : '选择索要好友'"
+                />
+                <div class="postcard-social__actions">
+                  <BaseButton size="sm" :disabled="!socialUid || socialPending" @click="submitSocial(socialUid)">确定</BaseButton>
+                  <BaseButton size="sm" variant="outline" @click="socialMode = null">取消</BaseButton>
+              </div>
+              </div>
             </div>
-
-            <p class="sview__quota">
-              今日还可赠送 {{ quota?.giveLeft ?? '—' }} · 索要 {{ quota?.askLeft ?? '—' }}
-            </p>
           </div>
         </div>
 
-        <div v-else-if="pickedCollection" class="sview__card" role="dialog" aria-modal="true" :aria-label="pickedCollection.name">
-          <button type="button" class="sview__close" aria-label="关闭" @click="closeDetail">
-            ×
-          </button>
+        <div v-else-if="pickedCollection" class="sview__card sview__card--card" role="dialog" aria-modal="true" :aria-label="pickedCollection.name">
           <div
             class="sview__art"
             :style="pickedCollection.rarityColor ? { '--collect-tone': `#${pickedCollection.rarityColor}` } : null"
           >
             <img v-if="pickedCollection.image" :src="travelAsset(pickedCollection.image)" alt="">
-            <span v-else class="collect__mark">藏</span>
             <span class="sview__star">{{ stars(pickedCollection.rarity) }}</span>
           </div>
           <div class="sview__body">
-            <div class="sview__tags">
-              <span class="sview__tag">{{ pickedCollection.series || '蜀不胜数' }}</span>
-              <span class="sview__tag sview__tag--soft">{{ pickedCollection.owned ? '已收录' : '未收集' }}</span>
-            </div>
             <h3>{{ pickedCollection.name }}</h3>
             <p v-if="pickedCollection.effectDesc" class="sview__effect">
               {{ pickedCollection.effectDesc }}
@@ -486,20 +523,9 @@ function stars(count: number) {
             <p class="sview__desc">
               {{ pickedCollection.desc || '暂无藏品描述。' }}
             </p>
-            <dl class="sview__rows">
-              <div>
-                <dt>获取途径</dt>
-                <dd>{{ pickedCollection.wayDesc || '川蜀旅途中随机获得' }}</dd>
-              </div>
-              <div>
-                <dt>陈列位置</dt>
-                <dd>珍藏室 · {{ pickedCollection.series || '蜀不胜数' }}系列</dd>
-              </div>
-              <div v-if="pickedCollection.owned">
-                <dt>持有数量</dt>
-                <dd>{{ pickedCollection.count }} 件</dd>
-              </div>
-            </dl>
+            <p class="sview__desc">
+              {{ pickedCollection.wayDesc || '川蜀旅途中随机获得' }}
+            </p>
           </div>
         </div>
       </div>
@@ -510,16 +536,10 @@ function stars(count: number) {
     <Teleport to="body">
       <div v-if="pickedDiary" class="dview" @click.self="closeDetail">
         <div class="dview__card" role="dialog" aria-modal="true" aria-label="游历日记">
-          <div class="dview__art">
-            <img :src="DIARY_ART" alt="宠物们带着行囊在车站等候出发">
-          </div>
-          <button type="button" class="dview__close" aria-label="关闭" @click="closeDetail">
-            ×
-          </button>
           <header class="dview__head">
             <h3>游历日记</h3>
           </header>
-          <div class="dview__meta">
+          <div class="dview__meta divider-top">
             <span>{{ pickedDiary.city || '川蜀' }}</span>
             <span>{{ pickedDiary.dateText || diaryTime(pickedDiary.createdAt) }}</span>
             <span v-if="pickedDiary.weather">{{ pickedDiary.weather }}</span>
@@ -532,19 +552,19 @@ function stars(count: number) {
               <span v-else :style="seg.color ? { color: seg.color } : undefined">{{ seg.text }}</span>
             </template>
           </p>
-          <div class="dview__loot">
+          <div class="dview__loot divider-top">
             <h4>本次收获</h4>
-            <ul v-if="pickedDiary.rewards.length">
-              <li v-for="(item, i) in pickedDiary.rewards" :key="lootKey(item, i)" :title="`${item.name || item.id} ×${item.count}`">
-                <img
-                  v-if="item.image && !failedLoot.has(lootKey(item, i))"
+            <ul v-if="diaryRewards.length">
+              <li v-for="item in diaryRewards" :key="item.key" :title="`${item.name} ×${item.count}`" :aria-label="`${item.name} ×${item.count}`">
+                <CommerceItemImage
+                  class="dview__loot-icon"
+                  :class="{ 'dview__loot-icon--postcard': item.postcard }"
                   :src="item.image"
                   alt=""
-                  loading="lazy"
-                  @error="markLootFailed(item, i)"
-                >
-                <span v-else class="dview__loot-mark">{{ (item.name || item.id).slice(0, 1) }}</span>
-                <b>{{ item.name || item.id }}</b>
+                  size="sm"
+                  :fit-visible-pixels="!item.postcard"
+                  :visible-area-ratio="item.postcard ? undefined : 0.45"
+                />
                 <small>×{{ item.count }}</small>
               </li>
             </ul>
@@ -552,14 +572,14 @@ function stars(count: number) {
               这一封没有记录奖励
             </p>
           </div>
-          <footer class="dview__foot">
-            <button type="button" :disabled="diaryIndex <= 0" @click="stepDiary(-1)">
+          <footer class="dview__foot divider-top">
+            <BaseButton size="sm" variant="outline" :disabled="diaryIndex <= 0" @click="stepDiary(-1)">
               上一封
-            </button>
+            </BaseButton>
             <span>{{ diaryIndex + 1 }} / {{ diaries.length }}</span>
-            <button type="button" :disabled="diaryIndex >= diaries.length - 1" @click="stepDiary(1)">
+            <BaseButton size="sm" variant="outline" :disabled="diaryIndex >= diaries.length - 1" @click="stepDiary(1)">
               下一封
-            </button>
+            </BaseButton>
           </footer>
         </div>
       </div>
@@ -568,6 +588,11 @@ function stars(count: number) {
 </template>
 
 <style scoped>
+.postcard-actions { display: grid; }
+.postcard-actions > * { grid-area: 1 / 1; align-self: start; }
+.postcard-actions__hidden { visibility: hidden; }
+.postcard-social { display: grid; min-width: 0; gap: 6px; }
+.postcard-social__actions { display: flex; justify-content: flex-end; gap: 6px; }
 .memory {
   --chuanshu-sand: #c9a36a;
   --chuanshu-jade: #5f9a86;
@@ -584,6 +609,22 @@ function stars(count: number) {
   align-items: center;
   gap: 12px;
 }
+.memory--fixed-toolbar {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.memory--fixed-toolbar .memory__toolbar {
+  flex: none;
+}
+.memory__scroll {
+  --floating-scrollbar-bottom-inset: 0px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.memory__scroll > * {
+  flex: none;
+}
 .memory__tabs {
   display: inline-flex;
   gap: 4px;
@@ -596,7 +637,7 @@ function stars(count: number) {
   padding: 5px 16px;
   border: none;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: 400;
   color: var(--ui-muted);
   background: transparent;
@@ -625,7 +666,7 @@ function stars(count: number) {
   border-radius: 999px;
   background: var(--ui-surface-solid);
   color: var(--ui-muted);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.25;
   white-space: nowrap;
   cursor: pointer;
@@ -636,7 +677,7 @@ function stars(count: number) {
 }
 .memory__toolbar-button > span {
   flex: none;
-  font-size: 16px;
+  font-size: var(--ui-font-size-large-15);
 }
 .memory__side {
   display: flex;
@@ -651,44 +692,9 @@ function stars(count: number) {
   background: var(--ui-surface-solid);
   box-shadow: var(--ui-shadow-sm);
 }
-.panel__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-.panel__head--tight {
-  margin-bottom: 12px;
-}
 .memory__diary .panel,
 .panel--collections {
   padding: 12px;
-}
-.panel__title h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 400;
-  color: var(--ui-ink);
-}
-.panel__stat {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--ui-muted);
-}
-.panel__stat b {
-  font-size: 19px;
-  font-weight: 400;
-  color: var(--ui-ink);
-}
-.panel__stat i {
-  font-style: normal;
-  font-size: 12px;
-}
-.panel__stat span,
-.panel__count {
-  font-size: 12px;
-  color: var(--ui-muted);
 }
 .cards {
   display: grid;
@@ -721,28 +727,13 @@ function stars(count: number) {
   height: 100%;
   object-fit: cover;
 }
-.card__watermark {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-size: 44px;
-  font-weight: 400;
-  color: color-mix(in srgb, var(--card-tone) 42%, transparent);
-  content: '';
-}
-.card__watermark::after {
-  content: var(--card-initial);
-  letter-spacing: 2px;
-  text-shadow: 0 2px 8px color-mix(in srgb, var(--card-tone) 26%, transparent);
-}
 .card__stars {
   position: absolute;
   top: 8px;
   right: 9px;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: var(--ui-font-size-tiny-10);
   letter-spacing: 1px;
   color: #fff;
   background: color-mix(in srgb, var(--card-tone) 82%, #000 6%);
@@ -756,7 +747,7 @@ function stars(count: number) {
 .card__meta {
   display: flex;
   flex-wrap: nowrap;
-  align-items: flex-end;
+  align-items: baseline;
   gap: 6px;
   padding: 9px 11px 11px;
   min-width: 0;
@@ -764,30 +755,29 @@ function stars(count: number) {
   overflow-wrap: anywhere;
 }
 .card__meta b {
+  line-height: 16px;
   flex: none;
   white-space: nowrap;
-  font-size: 13px;
+  font-size: var(--ui-font-size-small-13);
   color: var(--ui-ink);
 }
 .card__city {
   display: inline-flex;
   align-items: flex-end;
   min-height: 16px;
-  flex: none;
-  font-size: 11px;
+  flex: 1 1 auto;
+  font-size: var(--ui-font-size-tiny-11);
   line-height: 16px;
   color: var(--ui-muted);
 }
 .card__state {
   display: inline-flex;
-  align-items: flex-end;
+  align-items: center;
   min-height: 16px;
   flex: none;
   gap: 4px;
-  flex: none;
   color: var(--ui-subtle);
-  margin-inline-start: auto;
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   line-height: 16px;
 }
 .card__state img {
@@ -802,7 +792,7 @@ function stars(count: number) {
 .rewards-dialog {
   position: fixed;
   inset: 0;
-  width: min(200px, calc(100% - 24px));
+  width: min(286px, calc(100% - 24px));
   max-height: calc(100dvh - 32px);
   margin: 0;
   top: 50%;
@@ -814,7 +804,7 @@ function stars(count: number) {
   color: var(--ui-ink);
   background: var(--ui-surface-solid);
   box-shadow: 0 24px 64px rgb(0 0 0 / 26%);
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
 }
 .rewards-dialog__body {
   padding: 12px;
@@ -833,7 +823,7 @@ function stars(count: number) {
 .rewards__row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding: 0;
 }
 .rewards__text {
@@ -861,8 +851,16 @@ function stars(count: number) {
   gap: 1px;
   flex: none;
 }
-.rewards__need small {
-  font-size: inherit;
+.rewards__action {
+  display: flex;
+  flex: 0 0 72px;
+  align-items: center;
+  justify-content: center;
+}
+.rewards__action button {
+  width: 100%;
+}
+.rewards__action button:disabled {
   color: var(--ui-subtle);
 }
 .diary-empty {
@@ -876,17 +874,17 @@ function stars(count: number) {
   text-align: center;
 }
 .diary-empty b {
-  font-size: 12.5px;
+  font-size: var(--ui-font-size-small-13);
   color: var(--ui-ink);
 }
 .diary-empty p {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   color: var(--ui-subtle);
 }
 .empty {
   padding: 28px 12px;
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--ui-subtle);
   text-align: center;
 }
@@ -974,18 +972,13 @@ function stars(count: number) {
   height: 88%;
   object-fit: contain;
 }
-.collect__mark {
-  font-size: 22px;
-  font-weight: 400;
-  color: color-mix(in srgb, var(--collect-tone) 60%, var(--ui-subtle));
-}
 .collect__name {
-  font-size: 12.5px;
+  font-size: var(--ui-font-size-small-13);
   font-weight: 400;
   color: var(--ui-ink);
 }
 .collect__state {
-  font-size: 10.5px;
+  font-size: var(--ui-font-size-tiny-11);
   color: var(--ui-subtle);
 }
 .collect--owned {
@@ -1030,27 +1023,6 @@ function stars(count: number) {
   box-shadow: 0 24px 64px rgb(0 0 0 / 26%);
   animation: sview-pop 0.18s ease-out;
 }
-.sview__close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--ui-border);
-  border-radius: 50%;
-  font-size: 17px;
-  line-height: 1;
-  color: var(--ui-muted);
-  background: color-mix(in srgb, var(--ui-surface-solid) 82%, transparent);
-  cursor: pointer;
-}
-.sview__close:hover {
-  color: var(--ui-ink);
-  border-color: var(--ui-border-strong);
-}
 .sview__art {
   position: relative;
   display: grid;
@@ -1074,7 +1046,7 @@ function stars(count: number) {
   transform: translateX(-50%);
   padding: 2px 10px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--ui-font-size-tiny-11);
   letter-spacing: 2px;
   color: #fff;
   background: color-mix(in srgb, var(--collect-tone) 78%, #000 8%);
@@ -1088,65 +1060,20 @@ function stars(count: number) {
   padding: 22px 22px 20px;
   overflow-y: auto;
 }
-.sview__tags {
-  display: flex;
-  gap: 6px;
-}
-.sview__tag {
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  color: color-mix(in srgb, var(--collect-tone) 86%, #000 10%);
-  background: color-mix(in srgb, var(--collect-tone) 14%, transparent);
-}
-.sview__tag--soft {
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
-}
 .sview__body h3 {
-  margin: 2px 0 0;
-  font-size: 19px;
   font-weight: 400;
   color: var(--ui-ink);
   letter-spacing: 0.5px;
 }
 .sview__effect {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: 400;
   color: color-mix(in srgb, var(--collect-tone) 78%, var(--ui-ink));
 }
 .sview__desc {
-  margin: 2px 0 4px;
-  font-size: 12.5px;
   line-height: 1.7;
   color: var(--ui-muted);
-}
-.sview__rows {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: 11px;
-  background: var(--ui-surface-soft);
-}
-.sview__rows > div {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-.sview__rows dt {
-  flex: none;
-  width: 60px;
-  font-size: 11px;
-  color: var(--ui-subtle);
-}
-.sview__rows dd {
-  margin: 0;
-  font-size: 12px;
-  color: var(--ui-ink);
 }
 @keyframes sview-fade {
   from { opacity: 0; }
@@ -1171,18 +1098,25 @@ function stars(count: number) {
   outline: 2px solid var(--card-tone);
   outline-offset: 2px;
 }
+.sview__card--card {
+  width: min(380px, calc(100vw - 32px));
+}
+.sview__card--card :deep(.n-button) {
+  font-size: var(--ui-font-size-tiny-12);
+  font-weight: 400;
+}
 .sview__card--card .sview__art {
-  width: 232px;
-  min-height: min(309px, calc(100dvh - 40px));
+  width: 128px;
+  min-height: min(176px, calc(100dvh - 40px));
 }
 .sview__card--card .sview__body {
-  gap: 12px;
+  gap: 8px;
   padding: 12px;
-  font-size: 11.5px;
+  font-size: var(--ui-font-size-tiny-12);
 }
 .sview__card--card .sview__body h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--ui-font-size-medium-14);
 }
 .sview__card--card .sview__desc {
   margin: 0;
@@ -1193,19 +1127,44 @@ function stars(count: number) {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   filter: none;
 }
 .sview__art--card.is-locked img {
   filter: grayscale(1) saturate(0.32) opacity(0.46);
 }
+.postcard-lock {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.postcard-lock img,
+.sview__art--card.is-locked .postcard-lock img {
+  position: static;
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  filter: none;
+}
 .frag {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  gap: 6px;
   flex: none;
-  height: 25px;
-  font-size: 10.5px;
+  font-size: var(--ui-font-size-tiny-11);
+}
+.frag__remaining {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: var(--ui-muted);
+}
+.frag__remaining img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
 }
 .frag__head {
   display: flex;
@@ -1213,11 +1172,6 @@ function stars(count: number) {
   justify-content: space-between;
   gap: 4px;
   color: var(--ui-muted);
-}
-.frag__head b {
-  font-size: inherit;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-primary);
 }
 .frag__bar {
   flex: none;
@@ -1239,45 +1193,8 @@ function stars(count: number) {
 .acts {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.acts small {
-  font-size: 10.5px;
-  color: var(--ui-muted);
-}
-.act {
-  flex: 1;
-  padding: 9px 10px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 400;
-  cursor: pointer;
-  transition: filter 0.15s ease;
-}
-.act--main {
-  color: #fff;
-  background: linear-gradient(135deg, #4e9b5f, #3c7d4b);
-}
-.act--main:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-.act--main:disabled {
-  color: var(--ui-subtle);
-  background: var(--ui-surface-soft);
-  border-color: var(--ui-border);
-  cursor: not-allowed;
-}
-.act--ghost {
-  color: var(--ui-muted);
-  background: var(--ui-surface-soft);
-  border-color: var(--ui-border);
-}
-.act--ghost:disabled {
-  opacity: 0.62;
-  cursor: not-allowed;
+  flex-wrap: nowrap;
+  gap: 6px;
 }
 .holders {
   padding: 9px 11px;
@@ -1285,23 +1202,11 @@ function stars(count: number) {
   border-radius: 11px;
   background: var(--ui-surface-soft);
 }
-.holders__head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--ui-subtle);
-}
-.holders__head b {
-  font-size: inherit;
-  color: var(--ui-ink);
-}
 .holders__list {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  margin: 7px 0 0;
-  padding: 0;
+  padding-block-start: 7px;
   list-style: none;
 }
 .holders__row {
@@ -1309,44 +1214,19 @@ function stars(count: number) {
   align-items: center;
   gap: 7px;
 }
-.holders__avatar {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  flex: none;
-  border-radius: 50%;
-  font-size: 10px;
-  font-weight: 400;
-  color: #fff;
-}
 .holders__name {
   flex: 1;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--ui-ink);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.holders__count {
-  font-size: 11px;
-  color: var(--ui-muted);
-}
-.holders__empty {
-  margin: 7px 0 0;
-  font-size: 11px;
-  color: var(--ui-subtle);
-}
-.sview__quota {
-  margin: 0;
-  font-size: 10.5px;
-  color: var(--ui-subtle);
-}
 @media (max-width: 640px) {
   .sview__card--card .sview__art {
     width: 100%;
-    height: min(190px, 32dvh);
+    height: min(152px, 28dvh);
     min-height: 0;
   }
 }
@@ -1390,7 +1270,7 @@ function stars(count: number) {
   flex: 1;
 }
 .diary__title {
-  font-size: 12.5px;
+  font-size: var(--ui-font-size-small-13);
   font-weight: 400;
   color: var(--ui-ink);
   overflow: hidden;
@@ -1401,13 +1281,13 @@ function stars(count: number) {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 10.5px;
+  font-size: var(--ui-font-size-tiny-11);
   color: var(--ui-muted);
 }
 .diary__tag {
   padding: 1px 6px;
   border-radius: 999px;
-  font-size: 9.5px;
+  font-size: var(--ui-font-size-tiny-10);
   font-style: normal;
   color: #6f57ad;
   background: color-mix(in srgb, #8b74c9 16%, transparent);
@@ -1417,13 +1297,13 @@ function stars(count: number) {
   padding: 3px 7px;
   border: 1px solid color-mix(in srgb, #c08a52 46%, transparent);
   border-radius: 50%;
-  font-size: 8.5px;
+  font-size: var(--ui-font-size-tiny-9);
   line-height: 1.1;
   color: color-mix(in srgb, #b07b42 82%, transparent);
   transform: rotate(-9deg);
 }
 
-/* ── 游历日记详情（Teleport 到 body，用固定色） ───────────── */
+/* 游历日记详情 */
 .dview {
   position: fixed;
   inset: 0;
@@ -1435,182 +1315,108 @@ function stars(count: number) {
   backdrop-filter: blur(3px);
 }
 .dview__card {
-  position: relative;
   display: grid;
-  gap: 12px;
+  gap: 8px;
   width: min(430px, 100%);
-  max-height: 88vh;
+  max-height: min(88dvh, calc(100dvh - 24px));
   overflow-y: auto;
-  padding: 12px;
-  border: 1px solid #e6d5b6;
-  border-radius: 18px;
-  background:
-    radial-gradient(circle at 100% 0%, rgb(255 244 214 / 90%), transparent 46%),
-    linear-gradient(180deg, #fffdf6, #fbf2df);
+  padding-block: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface-solid);
   box-shadow: 0 22px 60px rgb(40 26 10 / 34%);
 }
-/* 官方场景插画：铺满卡片顶部，底部用纸色渐变收口 */
-.dview__art {
-  position: relative;
-  height: 126px;
-  margin: -12px -12px 0;
-  overflow: hidden;
-  background: #f3dfba;
-}
-.dview__art img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 58%;
-}
-.dview__art::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 28px;
-  background: linear-gradient(180deg, transparent, #fffdf6);
-}
-.dview__close {
-  position: absolute;
-  z-index: 2;
-  top: 12px;
-  right: 12px;
-  width: 26px;
-  height: 26px;
-  border: none;
-  border-radius: 50%;
-  font-size: 16px;
-  line-height: 1;
-  color: #fff;
-  background: #c0653f;
-  cursor: pointer;
+.dview__card > * {
+  padding-inline: 12px;
 }
 .dview__head {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding-bottom: 12px;
-  border-bottom: 1px dashed #e3cfae;
 }
 .dview__head h3 {
-  margin: 0;
-  font-size: 15px;
+  font-size: var(--ui-font-size-large-15);
   font-weight: 400;
   letter-spacing: 1px;
-  color: #7a5230;
+  color: var(--ui-ink);
 }
 .dview__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  font-size: 10.5px;
-  color: #9b8464;
+  gap: 4px 12px;
+  padding-block-start: 8px;
+  font-size: var(--ui-font-size-tiny-11);
+  color: var(--ui-muted);
 }
 .dview__tag {
   padding: 1px 7px;
   border-radius: 999px;
   font-style: normal;
-  color: #6f57ad;
+  color: var(--ui-ink);
   background: color-mix(in srgb, #8b74c9 16%, transparent);
 }
 .dview__text {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.9;
-  color: #5b4a33;
+  font-size: var(--ui-font-size-small-13);
+  line-height: 1.55;
+  color: var(--ui-text);
   white-space: pre-wrap;
 }
 .dview__loot {
-  padding-top: 12px;
-  border-top: 1px dashed #e3cfae;
+  display: grid;
+  gap: 6px;
+  padding-block-start: 8px;
 }
 .dview__loot h4 {
-  margin: 0 0 12px;
-  font-size: 11.5px;
+  font-size: var(--ui-font-size-tiny-12);
   font-weight: 400;
-  color: #7a5230;
+  color: var(--ui-ink);
 }
 .dview__loot ul {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
-  margin: 0;
-  padding: 0;
   list-style: none;
 }
 .dview__loot li {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 5px 7px;
+  gap: 6px;
+  min-block-size: 36px;
+  padding: 3px 6px;
+  border: 1px solid var(--ui-border);
   border-radius: 9px;
-  background: #fff8e9;
-  border: 1px solid #eddfc4;
 }
-.dview__loot img,
-.dview__loot-mark {
-  width: 24px;
-  height: 24px;
-  flex: none;
-  border-radius: 6px;
+.dview__loot .dview__loot-icon {
+  inline-size: 30px;
+  block-size: 30px;
+  border: 0;
+  background: transparent;
+}
+.dview__loot-icon--postcard :deep(img) {
+  inline-size: 100%;
+  block-size: 100%;
   object-fit: contain;
-  background: #f2e6cf;
-}
-/* 没有图标文件的道具用首字文字牌兜底，不出现裂图 */
-.dview__loot-mark {
-  display: grid;
-  place-items: center;
-  font-size: 11px;
-  font-weight: 400;
-  color: #8a6a43;
-}
-.dview__loot b {
-  flex: 1;
-  min-width: 0;
-  font-size: 10.5px;
-  font-weight: 400;
-  color: #5b4a33;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .dview__loot small {
   flex: none;
-  font-size: 10px;
-  color: #a08a6b;
+  font-size: var(--ui-font-size-tiny-12);
+  color: var(--ui-muted);
 }
 .dview__loot-empty {
-  margin: 0;
-  font-size: 11px;
-  color: #b39a76;
+  font-size: var(--ui-font-size-tiny-11);
+  color: var(--ui-muted);
 }
 .dview__foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-top: 12px;
-  border-top: 1px dashed #e3cfae;
+  padding-block-start: 8px;
 }
-.dview__foot button {
-  padding: 6px 16px;
-  border: 1px solid #dcc6a2;
-  border-radius: 999px;
-  font-size: 11.5px;
-  color: #7a5230;
-  background: linear-gradient(180deg, #fffaf0, #f4e7cd);
-  cursor: pointer;
-}
-.dview__foot button:disabled {
-  color: #c3b39a;
-  background: #f6efe1;
-  cursor: not-allowed;
-}
-.dview__foot span {
-  font-size: 10.5px;
-  color: #a08a6b;
+.dview__foot > span {
+  font-size: var(--ui-font-size-tiny-11);
+  color: var(--ui-muted);
 }
 b, strong, h2, h3, h4, h5, dt, button { font-weight: 400; }
 </style>

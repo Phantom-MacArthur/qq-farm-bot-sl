@@ -50,8 +50,8 @@ const hint = computed(() => props.title || props.label)
          文案被收起后那 6px 变成纯死空间，图标左侧紧、右侧空。图标与文案同在一个内容区，
          间距由全局模板的 gap 控制，文案一收起就自动变回左右对称。 -->
     <span
-      class="panel-refresh__icon i-carbon-renew"
-      :class="{ 'animate-spin': loading }"
+      class="panel-refresh__icon"
+      :class="loading ? 'ui-loading-ring' : 'i-carbon-renew'"
       aria-hidden="true"
     />
     <span

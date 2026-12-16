@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatMallLimit } from '@/utils/mall-purchase'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import type { YishuHuanfuActivityDto, YishuHuanfuCatalogEntryDto, YishuHuanfuFriendShopDto } from '@/stores/activity-center'
 import type { YishuHuanfuTabKey } from './center/yishu-huanfu-details'
@@ -217,7 +218,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
               <span v-else class="i-carbon-gift" aria-hidden="true" />
             </span>
             <span class="catalog-name">{{ goodsTitle(entry) }}</span>
-            <span v-if="Number(entry.limit) > 0" class="catalog-limit">剩余 {{ entry.remaining ?? entry.limit }} / {{ entry.limit }}</span>
+            <span v-if="Number(entry.limit) > 0" class="catalog-limit commerce-limit">{{ formatMallLimit('限购', Number(entry.limit) - Number(entry.remaining ?? entry.limit), Number(entry.limit)) }}</span>
             <span class="catalog-price">{{ formatPrice(entry.price) }} 福气币 / 次</span>
             <button
               type="button"
@@ -270,10 +271,12 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
           </p>
         </div>
 
-        <div class="exchange-summary">
-          <span>合计</span>
-          <span class="exchange-total">{{ formatNumber(exchangeCost) }} 福气币</span>
-          <span class="exchange-balance">兑换后余额 {{ formatNumber(exchangeBalance) }}</span>
+        <div class="exchange-summary-spacing">
+          <div class="exchange-summary">
+            <span>合计</span>
+            <span class="exchange-total">{{ formatNumber(exchangeCost) }} 福气币</span>
+            <span class="exchange-balance">兑换后余额 {{ formatNumber(exchangeBalance) }}</span>
+          </div>
         </div>
 
         <footer class="exchange-actions">
@@ -365,7 +368,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
   max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
-  margin-inline-start: auto;
+  flex-grow: 1;
   gap: 6px;
 }
 
@@ -456,7 +459,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 }
 
 .yshf-empty {
-  margin: 12px 12px;
+  padding: 12px;
 }
 
 .panel-list > .compare-row {
@@ -599,7 +602,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 }
 
 .exchange-qty {
-  margin-top: 12px;
+  padding-block-start: 12px;
 }
 
 .exchange-qty > label {
@@ -610,7 +613,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 8px;
+  padding-block-start: 8px;
 }
 
 .exchange-stepper button {
@@ -640,7 +643,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 }
 
 .exchange-hint {
-  margin: 8px 0 0;
+  padding-block-start: 8px;
   color: var(--ui-muted);
 }
 
@@ -648,11 +651,14 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin-top: 14px;
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--ui-surface-soft);
   border: 1px solid var(--ui-border);
+}
+
+.exchange-summary-spacing {
+  padding: 14px 0 0;
 }
 
 .exchange-summary > :first-child,
@@ -665,13 +671,14 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 }
 
 .exchange-balance {
-  margin-left: auto;
+  flex-grow: 1;
+  text-align: end;
 }
 
 .exchange-actions {
   display: flex;
   gap: 10px;
-  margin-top: 12px;
+  padding-block-start: 12px;
 }
 
 .exchange-actions button {

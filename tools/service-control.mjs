@@ -4,6 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +54,7 @@ if (UPDATE_JOB_FILE) writeUpdateJobPatch({ pid: process.pid });
 let workspaceInstall;
 let coreBuild;
 let pnpmInvocation;
+let bootstrapArtifacts;
 let contractEntry = path.join(REPO_ROOT, 'packages/session-contract/dist/index.js');
 if (!fs.existsSync(contractEntry)) {
     // The controller can still use the installed host's contract after workspace outputs are cleaned.
@@ -66,7 +68,13 @@ if (!fs.existsSync(contractEntry)) {
 }
 if (['start', 'update', 'rollback'].includes(process.argv[2]) && !fs.existsSync(contractEntry)) {
     try {
-        await buildComponents(['contract'], '准备基础组件');
+        const { flags } = parseFlags(process.argv.slice(3));
+        if (['start', 'update'].includes(process.argv[2]) && (flags.prebuilt || flags.archive)) {
+            bootstrapArtifacts = await preparePrebuiltUpdate(flags);
+            contractEntry = path.join(bootstrapArtifacts.root, 'packages/session-contract/dist/index.js');
+        } else {
+            await buildComponents(['contract'], '准备基础组件');
+        }
     } catch (err) {
         exitWithError(err);
     }
@@ -908,6 +916,58 @@ function activateReleases(cfg, { backend, web, previousBackend, keepBackups = tr
     if (discardedWeb && backendRemoved) removeRelease(web.previousDir);
 }
 
+async function prepareDeploymentArtifacts(cfg, flags) {
+    if (!flags.prebuilt && !flags.archive) return flags;
+    const artifacts = bootstrapArtifacts || await preparePrebuiltUpdate(flags);
+    cfg.env.QQ_FARM_PREBUILT = '1';
+    return {
+        ...flags, artifacts, 'skip-build': true,
+        'stage-web-from': path.join(artifacts.root, 'web/dist'),
+    };
+}
+
+async function preparePrebuiltUpdate(flags) {
+    if (!flags.prebuilt || (flags.archive !== undefined && (typeof flags.archive !== 'string' || !flags.archive))) {
+        throw new Error('用法：bash update.sh --prebuilt [--archive <构建压缩包.tar.gz>]');
+    }
+    if (flags['stage-web-from'] || flags['stage-backend-from'] || flags['stage-host-from']) {
+        throw new Error('--prebuilt 和 --stage-*-from 不能同时指定');
+    }
+    const { unpackArchive, unpackDist, validateArtifacts } = require('./prebuilt-artifacts.cjs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-prebuilt-'));
+    process.once('exit', () => {
+        try { fs.rmSync(root, { recursive: true, force: true }); } catch {}
+    });
+    await withProgress(flags.archive ? '解包预构建产物' : '同步 dist 分支产物', () => {
+        if (flags.archive) unpackArchive(REPO_ROOT, flags.archive, root);
+        else unpackDist(REPO_ROOT, root);
+    });
+    await ensureBuildDependencies();
+    const fingerprints = await targetFingerprints(REPO_ROOT);
+    validateArtifacts(root, fingerprints);
+    return { root, fingerprints };
+}
+
+function installPrebuiltBackend(candidateDir, source) {
+    const { CONTRACT_PACKAGE } = require('./prebuilt-artifacts.cjs');
+    const candidate = fs.realpathSync(candidateDir);
+    const contractDir = fs.realpathSync(path.join(candidate, CONTRACT_PACKAGE));
+    const relative = path.relative(candidate, contractDir);
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new Error('会话协议包指向发布目录之外');
+    }
+    for (const [origin, destination] of [
+        ['core/dist', path.join(candidate, 'dist')],
+        ['packages/session-contract/dist', path.join(contractDir, 'dist')],
+    ]) {
+        fs.rmSync(destination, { recursive: true, force: true });
+        fs.cpSync(path.join(source, origin), destination, { recursive: true });
+    }
+    const client = path.join(candidate, 'client.js');
+    fs.rmSync(client, { force: true });
+    fs.copyFileSync(path.join(source, 'core/client.js'), client);
+}
+
 async function stageBackendRelease(cfg, options = {}) {
     const releaseId = options.releaseId || createReleaseId('backend');
     return stageRelease(cfg.backendReleasesDir, releaseId, async candidateDir => {
@@ -917,7 +977,10 @@ async function stageBackendRelease(cfg, options = {}) {
             await withProgress('复制服务端文件', () => fs.promises.cp(src, candidateDir, { recursive: true, dereference: true }));
         } else {
             if (!options.skipBuild) await buildCore();
-            await withProgress('打包服务端', progress => deployPnpmPackage('qq-farm-bot', candidateDir, progress.updateDetail, options.workspaceDir));
+            await withProgress('打包服务端', async progress => {
+                await deployPnpmPackage('qq-farm-bot', candidateDir, progress.updateDetail, options.workspaceDir);
+                if (options.prebuilt) installPrebuiltBackend(candidateDir, options.prebuilt);
+            });
             assertPathIsolatedFromWorkspace(candidateDir, ['client.js', 'dist/core/worker.js'], ['@qq-farm-bot/session-contract']);
         }
         const entryJs = path.join(candidateDir, 'client.js');
@@ -984,10 +1047,10 @@ function panelFingerprint(kind, dir) {
 
 async function prepareCurrentPanel(cfg, pair, flags, staged) {
     await ensureBuildDependencies();
-    const fingerprints = await targetFingerprints(REPO_ROOT);
+    const fingerprints = flags.artifacts?.fingerprints || await targetFingerprints(REPO_ROOT);
     const sources = {
         web: path.resolve(flags['stage-web-from'] || path.join(REPO_ROOT, 'web', 'dist')),
-        backend: path.resolve(flags['stage-backend-from'] || path.join(REPO_ROOT, 'core')),
+        backend: path.resolve(flags['stage-backend-from'] || path.join(flags.artifacts?.root || REPO_ROOT, 'core')),
     };
     const needed = ['web', 'backend'].filter(kind => panelFingerprint(kind, pair[kind]?.dir) !== fingerprints[kind]);
     const needsBuild = () => needed.filter(kind => panelFingerprint(kind, sources[kind]) !== fingerprints[kind]);
@@ -1006,7 +1069,9 @@ async function prepareCurrentPanel(cfg, pair, flags, staged) {
     }
     const targetWeb = staged.web || pair.web;
     if (needed.includes('backend')) {
-        staged.backend = await stageBackendRelease(cfg, { skipBuild: true, stageFrom: flags['stage-backend-from'] });
+        staged.backend = await stageBackendRelease(cfg, {
+            skipBuild: true, stageFrom: flags['stage-backend-from'], prebuilt: flags.artifacts?.root,
+        });
         writeBackendReleaseMeta(staged.backend, targetWeb.releaseId);
     }
     const backend = staged.backend || pair.backend;
@@ -1276,7 +1341,7 @@ function parseFlags(args) {
         }
         const key = arg.slice(2);
         const next = args[i + 1];
-        if (['release', 'web-release', 'commit', 'stage-host-from', 'stage-backend-from', 'stage-web-from'].includes(key) && next && !next.startsWith('-')) {
+        if (['release', 'web-release', 'commit', 'archive', 'stage-host-from', 'stage-backend-from', 'stage-web-from'].includes(key) && next && !next.startsWith('-')) {
             flags[key] = next;
             i += 1;
         } else {
@@ -1459,7 +1524,7 @@ async function cmdStart(cfg, flags) {
         console.error('已移除 start --rebuild/--force-build。请运行 bash ./start.sh 自动准备当前版本。');
         return 1;
     }
-    const exitCode = await withDeployLock(cfg, () => deployCurrentPanel(cfg, flags));
+    const exitCode = await withDeployLock(cfg, async () => deployCurrentPanel(cfg, await prepareDeploymentArtifacts(cfg, flags)));
     if (flags.follow) await followLogs(cfg);
     return exitCode;
 }
@@ -1582,6 +1647,7 @@ async function cmdUpdate(cfg, positional, flags) {
     }
 
     return withDeployLock(cfg, async () => {
+        flags = await prepareDeploymentArtifacts(cfg, flags);
         if (target === 'all' || readActiveReleases(cfg).rollback) {
             return deployCurrentPanel(cfg, flags, { explicitUpdate: true });
         }
@@ -1616,13 +1682,15 @@ async function cmdUpdate(cfg, positional, flags) {
                 target === 'web' ? '编译网页端' : '编译服务端',
             );
         }
-        if (host) assertBackendIpc(path.resolve(flags['stage-backend-from'] || path.join(REPO_ROOT, 'core')), host);
+        if (host && !flags.artifacts) assertBackendIpc(path.resolve(flags['stage-backend-from'] || path.join(REPO_ROOT, 'core')), host);
         let web;
         let backend;
         try {
             if (selected.includes('web')) web = await stageWebRelease(cfg, { skipBuild: true, stageFrom: flags['stage-web-from'] });
             if (host) {
-                backend = await stageBackendRelease(cfg, { skipBuild: true, stageFrom: flags['stage-backend-from'] });
+                backend = await stageBackendRelease(cfg, {
+                    skipBuild: true, stageFrom: flags['stage-backend-from'], prebuilt: flags.artifacts?.root,
+                });
                 const matchingWebId = fromSource.includes('backend') && running.web.hash === fingerprints.web ? running.web.id : '';
                 writeBackendReleaseMeta(backend, web?.releaseId || matchingWebId);
                 const beforeSwap = await probeHost(cfg);

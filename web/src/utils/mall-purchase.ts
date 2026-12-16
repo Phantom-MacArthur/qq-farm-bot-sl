@@ -1,7 +1,44 @@
-import type { MallCatalogDto, MallGoodsDto } from '@/stores/commerce'
+import type { DecorOfferDto, MallCatalogDto, MallGoodsDto } from '@/stores/commerce'
 
 export function getMallLimitLabel(type?: number) {
   return ({ 1: '每日限购', 2: '每周限购', 3: '每月限购', 4: '永久限购' } as Record<number, string>)[Number(type)] || '限购'
+}
+
+export function formatMallLimit(label: string, used: number, total: number) {
+  return `${label} ${Math.min(total, Math.max(0, used)).toLocaleString()}/${total.toLocaleString()}`
+}
+
+export function decorPurchaseBlock(goods: DecorOfferDto): string {
+  if (goods.owned)
+    return '已拥有'
+  if (goods.expired)
+    return '已下架'
+  if (goods.limitCount > 0 && goods.bought >= goods.limitCount)
+    return '限购已满'
+  if (!goods.unlocked)
+    return '未解锁'
+  if (!Number.isSafeInteger(goods.price) || goods.price < 0 || (goods.price > 0 && !goods.priceId))
+    return '价格未确认'
+  return ''
+}
+
+export function decorPurchaseGoods(goods: DecorOfferDto, balance = goods.balance) {
+  return {
+    id: goods.goodsId,
+    name: goods.name,
+    rewards: [{ id: goods.itemId, name: goods.name, image: goods.image, count: goods.itemCount || 1 }],
+    price: {
+      id: goods.priceId,
+      name: goods.currency?.name || '金币',
+      image: goods.currency?.image || '',
+      count: goods.price,
+      balance,
+    },
+    originalPrice: goods.originalPrice || null,
+    isFree: goods.price === 0,
+    purchasable: !decorPurchaseBlock(goods),
+    limit: goods.limitCount ? { remaining: Math.max(0, goods.limitCount - goods.bought) } : null,
+  }
 }
 
 export function getMallPurchaseAction(goods: MallGoodsDto, membership?: MallCatalogDto['membership']) {
