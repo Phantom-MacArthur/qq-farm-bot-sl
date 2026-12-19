@@ -37,7 +37,6 @@ const emit = defineEmits<{
   /** 行囊食物库存为 0 时，点卡片打开购买弹层，确认后带 goods_id + 份数购买 */
   'buy-food': [{ goodsId: string, count: number }]
   'invite': [uid: string]
-  'accept': [uid: string]
   'join': [{ uid: string, inviteCode: string, nickname: string }]
   'unjoin': []
 }>()
@@ -974,7 +973,7 @@ function cancelRecall() {
           自动填入
         </BaseButton>
         <BaseButton variant="primary" size="sm" :loading="busy.place" @click="submitPlace()">
-          出发旅行
+          {{ companion ? '同游出发' : '出发旅行' }}
         </BaseButton>
       </div>
     </section>
@@ -1045,8 +1044,8 @@ function cancelRecall() {
               </div>
               <div class="person__actions">
                 <BaseButton
-                  size="sm" variant="primary" :disabled="busy.accept || running"
-                  @click="emit('join', { uid: String(row.uid), inviteCode: row.inviteCode, nickname: row.nickname || String(row.uid) }); emit('accept', String(row.uid))"
+                  size="sm" variant="primary" :disabled="running || !row.inviteCode"
+                  @click="emit('join', { uid: String(row.uid), inviteCode: row.inviteCode, nickname: row.nickname || String(row.uid) })"
                 >
                   去准备
                 </BaseButton>

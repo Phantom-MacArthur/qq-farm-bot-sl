@@ -9,6 +9,7 @@ const { getServerTimeSec, getSystemDateKey } = require('../../utils/utils');
 const { types } = require('../../utils/proto');
 const { getUserState, getWs } = require('../../utils/network');
 const { getCareerInfoOrNull } = require('../career');
+const { getLabInfo, LAB_REQUIRED_LEVEL } = require('./lab');
 
 const DASHBOARD_CACHE_TTL_MS = 15_000;
 let dashboardSnapshot: { socket: unknown; loadedAt: number; dateKey: string; state: any } | null = null;
@@ -105,7 +106,7 @@ function isPendingLab(facility: any): boolean {
 }
 
 function canActivateFacility(facility: any, level: number): boolean {
-    return canActivateShed(facility, level) || isPendingLab(facility);
+    return canActivateShed(facility, level) || (level >= LAB_REQUIRED_LEVEL && isPendingLab(facility));
 }
 
 function facilityDto(facility: any, level: number): any {
@@ -373,7 +374,7 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
             state.dailyBenefit = await require('./daily-benefit').read();
         }
         if (view === 'illustrated') state.book = await require('./book').getBook();
-        if (view === 'lab') state.lab = await require('./lab').getLabInfo(raw);
+        if (view === 'lab') state.lab = await getLabInfo(raw, state.level);
         if (view === 'decor') state.decor = await require('./decor').getRanchDecorPanel(raw);
         if (view === 'activities') {
             state.dailyShare = require('./daily-share').getState();

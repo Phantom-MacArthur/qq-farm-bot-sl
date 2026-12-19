@@ -192,9 +192,6 @@ function unjoinPartner() {
 function invite(uid: string) {
   travelStore.sendInvite(accountId(), uid)
 }
-function accept(uid: string) {
-  travelStore.replyInvite(accountId(), uid)
-}
 </script>
 
 <template>
@@ -258,7 +255,6 @@ function accept(uid: string) {
         @place="place"
         @recall-place="recallAndPlace"
         @invite="invite"
-        @accept="accept"
         @join="joinPartner"
         @unjoin="unjoinPartner"
         @withdraw-dog="withdrawDog"

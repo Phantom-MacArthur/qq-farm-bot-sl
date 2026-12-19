@@ -16,6 +16,17 @@ const labFacility = computed<any>(() => (state.value?.facilities || [])
   .find((facility: any) => Number(facility.moduleType) === 10))
 const lab = computed<any>(() => state.value?.lab || null)
 const animals = computed<any[]>(() => lab.value?.animals || [])
+const remaining = computed(() => Number(lab.value?.remaining) || 0)
+const total = computed(() => Number(lab.value?.freeTotal || 0) + Number(lab.value?.paidTotal || 0))
+const requiredLevel = computed(() => lab.value?.requiredLevel ?? 26)
+const expired = computed(() => {
+  const reset = Number(lab.value?.resetTimeMs)
+  return reset > 0 && reset <= Number(state.value?.serverTime || Date.now())
+})
+const refreshText = computed(() => {
+  const days = (lab.value?.refreshWeekdays || []).map((day: number) => '日一二三四五六'[day]).filter(Boolean)
+  return days.length ? `每周${days.join('、周')}刷新` : ''
+})
 const resetText = computed(() => {
   const time = Number(lab.value?.resetTimeMs) || 0
   if (!time)
@@ -24,13 +35,32 @@ const resetText = computed(() => {
   return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 })
 
+const balances = computed(() => new Map<number, bigint>((state.value?.currencies || [])
+  .map((item: any) => [Number(item.id), BigInt(item.count ?? 0)])))
+
+function isShort(cost: any) {
+  return (balances.value.get(Number(cost.id)) ?? 0n) < BigInt(cost.count ?? 0)
+}
+
+function researchBlockReason(animal: any) {
+  if (animal.available === false)
+    return `${animal.requiredLevel} 级解锁`
+  if (expired.value)
+    return '待刷新'
+  if (remaining.value <= 0 || !animal.costItems?.length)
+    return '次数用完'
+  const missing = animal.costItems.find(isShort)
+  return missing ? `${missing.name}不足` : ''
+}
+
 function unlock() {
-  if (labFacility.value)
+  if (labFacility.value?.canActivate)
     void request('activateFacility', { facilityId: labFacility.value.id })
 }
 
 function research(animal: any) {
-  void request('research', { animalId: animal.id })
+  if (!researchBlockReason(animal))
+    void request('research', { animalId: animal.id })
 }
 </script>
 
@@ -42,6 +72,9 @@ function research(animal: any) {
           <span class="lab-bar__icon" aria-hidden="true"><span class="i-carbon-chemistry" /></span>
           <div>
             <strong>{{ labFacility?.name || '动物培育所' }}</strong>
+            <small v-if="lab?.active">
+              剩余 {{ remaining }}/{{ total }}<template v-if="refreshText"> · {{ refreshText }}</template>
+            </small>
           </div>
         </div>
         <RefreshButton title="刷新培育所" :loading="loading" @click="refresh" />
@@ -57,7 +90,9 @@ function research(animal: any) {
       <section v-else-if="labFacility && !labFacility.active" class="lab-card lab-unlock">
         <div class="lab-unlock__info">
           <h3>{{ labFacility.name }}</h3>
-          <span v-if="!labFacility.canActivate" class="lab-note">当前状态暂不可解锁，请先在游戏内确认</span>
+          <span v-if="!labFacility.canActivate" class="lab-note">
+            {{ state?.level < requiredLevel ? `牧场 ${requiredLevel} 级解锁（当前 ${state.level} 级）` : '当前状态暂不可解锁，请先在游戏内确认' }}
+          </span>
         </div>
         <NButton type="primary" :disabled="disabled || !labFacility.canActivate" @click="unlock">
           解锁{{ labFacility.name }}
@@ -67,15 +102,15 @@ function research(animal: any) {
       <template v-else>
         <div class="lab-stats">
           <div class="lab-stat">
-            <span>剩余培育次数</span>
-            <strong>{{ lab?.remaining ?? 0 }}</strong>
+            <span>松果次数</span>
+            <strong>{{ lab?.freeRemaining ?? 0 }}/{{ lab?.freeTotal ?? 0 }}</strong>
           </div>
           <div class="lab-stat">
-            <span>松果次数 / 点券次数</span>
-            <strong>{{ lab?.freeRemaining ?? 0 }}/{{ lab?.freeTotal ?? 0 }} · {{ lab?.paidRemaining ?? 0 }}/{{ lab?.paidTotal ?? 0 }}</strong>
+            <span>点券次数</span>
+            <strong>{{ lab?.paidRemaining ?? 0 }}/{{ lab?.paidTotal ?? 0 }}</strong>
           </div>
           <div class="lab-stat">
-            <span>培育次数重置时间</span>
+            <span>下次刷新</span>
             <strong>{{ resetText }}</strong>
           </div>
         </div>
@@ -93,18 +128,18 @@ function research(animal: any) {
                 <img :src="animal.image" :alt="animal.shineName">
                 <div class="min-w-0 flex-1">
                   <h3>{{ animal.name }} <small v-if="animal.layer">{{ animal.layer }}品</small></h3>
-                  <span>{{ animal.shineName }}</span>
+                  <span>获得 {{ animal.shineName }} ×1</span>
                 </div>
               </div>
               <div class="lab-animal__foot">
                 <div v-if="animal.costItems?.length" class="lab-animal__cost">
-                  <span v-for="cost in animal.costItems" :key="cost.id">
+                  <span v-for="cost in animal.costItems" :key="cost.id" :class="{ 'is-short': isShort(cost) }">
                     <img :src="cost.image" :alt="cost.name" loading="lazy">{{ cost.name }} ×{{ cost.count }}
                   </span>
                 </div>
                 <span v-else class="lab-note">本周次数已用完</span>
-                <NButton type="primary" size="small" :disabled="disabled || !(lab?.remaining > 0)" @click="research(animal)">
-                  培育
+                <NButton type="primary" size="small" :disabled="disabled || !!researchBlockReason(animal)" @click="research(animal)">
+                  {{ researchBlockReason(animal) || '培育' }}
                 </NButton>
               </div>
             </article>
@@ -315,6 +350,10 @@ function research(animal: any) {
   width: 20px;
   height: 20px;
   object-fit: contain;
+}
+
+.lab-animal__cost .is-short {
+  color: var(--ui-danger);
 }
 
 .lab-animal p {

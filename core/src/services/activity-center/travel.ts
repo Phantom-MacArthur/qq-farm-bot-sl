@@ -76,6 +76,7 @@ const INVITE_WINDOW_SEC = 3600;
  * 拉长到 4 次尝试（含 3200ms 末档），避开自动化一轮里连续 RPC 后的限流峰值。
  */
 const INVITES_RETRY_DELAYS = [0, 800, 1600, 3200];
+const INVITES_CACHE_TTL_MS = 6000;
 const INVITES_DEGRADED_LOG_GAP_MS = 5 * 60 * 1000;
 
 const cardById: Map<string, any> = new Map((catalog.cards || []).map((card: any) => [String(card.id), card]));
@@ -839,11 +840,23 @@ function createTravelService(deps: any) {
     }
 
     const pendingInviteLists = new Map<string, Promise<any>>();
+    const inviteListsCache = new Map<string, { expiresAt: number; reply: any }>();
+    const inviteCacheTtl = deps.invitesCacheTtlMs ?? INVITES_CACHE_TTL_MS;
+    let inviteListsRevision = 0;
     let inviteReadTail: Promise<unknown> = Promise.resolve();
 
+    function invalidateInviteLists() {
+        inviteListsRevision++;
+        inviteListsCache.clear();
+        pendingInviteLists.clear();
+    }
+
     function readInviteList(method: string, type: string): Promise<any> {
+        const cached = inviteListsCache.get(method);
+        if (cached && Date.now() < cached.expiresAt) return Promise.resolve(cached.reply);
         const pending = pendingInviteLists.get(method);
         if (pending) return pending;
+        const revision = inviteListsRevision;
         const request = inviteReadTail.then(async () => {
             const delays = deps.invitesRetryDelays || INVITES_RETRY_DELAYS;
             let lastError: unknown;
@@ -851,7 +864,11 @@ function createTravelService(deps: any) {
                 if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
                 try {
                     const requestType = method === 'ListSentInvites' ? 'TravelListSentInvitesRequest' : type;
-                    return await rpc(method, requestType, type, {}, false, true);
+                    const reply = await rpc(method, requestType, type, {}, false, true);
+                    if (reply != null && inviteCacheTtl > 0 && revision === inviteListsRevision) {
+                        inviteListsCache.set(method, { expiresAt: Date.now() + inviteCacheTtl, reply });
+                    }
+                    return reply;
                 } catch (error: any) {
                     lastError = error;
                     if (Number(error?.code) !== 1000032 && !/1000032|网络繁忙|busy|timeout|超时/i.test(String(error?.message || '')))
@@ -859,7 +876,9 @@ function createTravelService(deps: any) {
                 }
             }
             throw lastError;
-        }).finally(() => pendingInviteLists.delete(method));
+        }).finally(() => {
+            if (pendingInviteLists.get(method) === request) pendingInviteLists.delete(method);
+        });
         pendingInviteLists.set(method, request);
         inviteReadTail = request.catch(() => undefined);
         return request;
@@ -1258,62 +1277,52 @@ function createTravelService(deps: any) {
                 || (Array.isArray(trip.dog_states)
                     && trip.dog_states.some((slot: any) => num(slot?.state) === 2));
             if (!departed) fail('出发未被服务端接受，请刷新后重试', 'TRAVEL_REJECTED');
+            invalidateInviteLists();
             const dto = tripDto(data);
             // autoSettled：本次出发途中自动补领了上一趟结算，前端/自动化据此换一句提示。
-            return autoSettled ? { ...dto, autoSettled: true } : dto;
+            const companionConfirmed = companionUid
+                ? (data?.companions || []).some((row: any) => str(row?.uid) === companionUid)
+                : undefined;
+            return { ...dto, ...(autoSettled ? { autoSettled } : {}), ...(companionUid ? { companionConfirmed } : {}) };
         });
     }
 
     /** 回读已发邀请列表里某 uid 的行（SendInvite 异常回包时核实邀请是否实际已建立）。 */
-    async function findSentInvite(target: string): Promise<{ state: number, pending: boolean } | null> {
-        try {
-            const reply = await rpc('ListSentInvites', 'TravelListSentInvitesRequest', 'TravelListSentInvitesReply');
-            const row = (reply?.invites || []).find((item: any) => str(item?.friend?.uid) === target);
-            return row ? { state: num(row.state) || 0, pending: num(row.pending) === 1 } : null;
-        } catch {
-            return null;
-        }
+    async function findSentInvite(target: string): Promise<{ state: number; pending: boolean } | null | undefined> {
+        const reply = await readInviteList('ListSentInvites', 'TravelListSentInvitesReply').catch(() => null);
+        // undefined 表示名单读取失败，null 表示已读取但名单里没有该好友。
+        if (!reply) return undefined;
+        const row = (reply.invites || []).find((item: any) => str(item?.friend?.uid) === target);
+        return row ? { state: num(row.state) || 0, pending: num(row.pending) === 1 } : null;
     }
 
     async function sendInvite(uid: any, fromCurrentList = false) {
         const target = str(uid);
         if (!/^[1-9]\d{4,19}$/.test(target)) fail('好友 uid 无效', 'TRAVEL_INPUT_INVALID');
         return serializeMutation(async () => {
-            if (!fromCurrentList && !await findSentInvite(target)) {
-                fail('请从当前同游好友列表选择邀请对象', 'TRAVEL_INPUT_INVALID');
+            if (!fromCurrentList) {
+                const row = await findSentInvite(target);
+                if (row === undefined) fail('无法读取同游好友列表，请稍后重试');
+                if (!row) fail('请从当前同游好友列表选择邀请对象', 'TRAVEL_INPUT_INVALID');
             }
             const reply = await rpc('SendInvite', 'TravelSendInviteRequest', 'TravelSendInviteReply', {
                 uid: encodeUidVarint(target),
             });
-            const status = num(reply?.status);
-            // status=1 是唯一抓包确认的成功样本（{1:1, 2:30, 3:uuid}）。
-            // status=3/4 的语义没有实证，按 PlaceItem 的教训不能凭单一字段判死：
-            // 回读邀请列表，用「待响应标记 pending」或「已同行 state=6」核实邀请是否实际已建立。
-            if (status !== 1) {
-                const row = await findSentInvite(target);
-                if (row && row.pending) {
-                    return {
-                        status,
-                        expireMinutes: num(reply?.expire_minutes) || 0,
-                        inviteCode: String(reply?.invite_code || ''),
-                        note: '邀请已发出，等待好友响应',
-                    };
-                }
-                if (row && row.state === FRIEND_STATE.COMPANION) {
-                    return {
-                        status,
-                        expireMinutes: num(reply?.expire_minutes) || 0,
-                        inviteCode: String(reply?.invite_code || ''),
-                        note: '该好友已是你的结伴好友，本活动内无需重复邀请',
-                    };
-                }
-                fail(`邀请未被服务端接受（status=${status}${row ? `，好友当前状态 ${row.state}` : ''}）`, 'TRAVEL_REJECTED');
-            }
-            return {
-                status,
+            invalidateInviteLists();
+            const result = {
+                status: num(reply?.status),
                 expireMinutes: num(reply?.expire_minutes) || 0,
                 inviteCode: String(reply?.invite_code || ''),
             };
+            // status 是行程序号，受理凭据是邀请码或有效期。
+            if (result.inviteCode || result.expireMinutes > 0) return result;
+            const row = await findSentInvite(target);
+            if (row === undefined) fail('无法确认邀请是否发出：服务端未返回邀请凭据，且无法读取已发名单，请稍后重试');
+            if (row?.pending) return { ...result, note: '邀请已发出，等待好友响应' };
+            if (row?.state === FRIEND_STATE.COMPANION) {
+                return { ...result, note: '该好友已是你的结伴好友，本活动内无需重复邀请' };
+            }
+            fail(`邀请未被服务端接受（${row ? `好友当前状态 ${row.state}` : '已发名单中没有该好友的记录'}）`, 'TRAVEL_REJECTED');
         });
     }
 
@@ -1329,6 +1338,7 @@ function createTravelService(deps: any) {
             const typeName = 'TravelSendInviteRequest';
             const replyName = 'TravelSendInviteReply';
             const reply = await rpc(ACCEPT_INVITE_METHOD, typeName, replyName, { uid: encodeUidVarint(target) });
+            invalidateInviteLists();
             return { method: ACCEPT_INVITE_METHOD, status: num(reply?.status) || 0, inviteCode: String(reply?.invite_code || '') };
         });
     }

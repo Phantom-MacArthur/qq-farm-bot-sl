@@ -26,3 +26,20 @@ test('GetLabInfo 回包解析 2026-12-18 抓包：剩余次数 3+3，重置时�
     assert.match(source, /'ranchlabpb'/);
     assert.equal(root.lookupType('gamepb.ranchlabpb.GetLabInfoRequest').fieldsArray.length, 0);
 });
+
+test('培育所返回 26 级门槛、刷新星期和各动物的可用状态', async () => {
+    const { getLabInfo } = require('../dist/services/ranch/lab');
+    const raw = { cells: { facilities: [{ module_type: 10, facility_id: 8001001, instance_id: 123, state: 3 }] } };
+    const panel = await getLabInfo(raw, 10);
+    assert.equal(panel.requiredLevel, 26);
+    assert.equal(panel.active, false);
+    assert.deepEqual(panel.refreshWeekdays, [1, 5]);
+    const duck = panel.animals.find(animal => animal.id === 60002);
+    assert.equal(duck.requiredLevel, 3);
+    assert.equal(duck.available, true);
+    assert.equal(duck.shineName, '闪耀鸭幼崽');
+    const rabbit = panel.animals.find(animal => animal.id === 60004);
+    assert.equal(rabbit.requiredLevel, 11);
+    assert.equal(rabbit.available, false);
+    assert.deepEqual(rabbit.costItems, []);
+});

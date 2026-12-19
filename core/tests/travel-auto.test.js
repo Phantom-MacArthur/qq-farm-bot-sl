@@ -504,6 +504,8 @@ test('自动接受排除本人和已处理邀请，并携带好友邀请码出�
         assert.equal(which, 'received');
         return h.deps.getTravelActivity().then(state => ({ receivedRead: true, received: state.invites.received }));
     };
+    const placeTravelItem = h.deps.placeTravelItem;
+    h.deps.placeTravelItem = async input => ({ ...await placeTravelItem(input), companionConfirmed: true });
     const result = await runTravelAutomation({
         ...DEFAULT_FLAGS, travel_auto_accept_invite: true,
     }, h.deps);
@@ -512,6 +514,21 @@ test('自动接受排除本人和已处理邀请，并携带好友邀请码出�
     assert.equal(departures.length, 1);
     assert.equal(departures[0].value.companionUid, '10003');
     assert.equal(departures[0].value.inviteCode, 'friend-code');
+});
+
+test('开启自动接受同游时，名单读失败则暂缓出发；成功读到空名单才可单人出发', async () => {
+    const h = harness(baseState());
+    let readable = false;
+    h.deps.getTravelInvites = async () => ({ receivedRead: readable, received: [] });
+    const flags = { ...DEFAULT_FLAGS, travel_auto_accept_invite: true };
+    const deferred = await runTravelAutomation(flags, h.deps);
+    assert.ok(deferred.nextCheckSec > 0);
+    assert.equal(h.calls.some(call => call.name === 'place-item'), false);
+
+    readable = true;
+    const result = await runTravelAutomation(flags, h.deps);
+    assert.equal(result.trip, 1);
+    assert.equal(h.calls.find(call => call.name === 'place-item').value.companionUid, undefined);
 });
 
 test('补领结算后重新查邀请，有邀请就同行，等满后可单人出发', async () => {
@@ -527,7 +544,7 @@ test('补领结算后重新查邀请，有邀请就同行，等满后可单人�
         h.deps.placeTravelItem = async (input, deferAfterSettlement) => {
             assert.equal(deferAfterSettlement, true);
             departures.push(input);
-            return departures.length === 1 ? { departureDeferred: true } : { remainingSec: 3600 };
+            return departures.length === 1 ? { departureDeferred: true } : { remainingSec: 3600, companionConfirmed: !!input.companionUid };
         };
         const tick = () => runTravelAutomation({ ...DEFAULT_FLAGS, travel_auto_accept_invite: true }, h.deps);
         assert.equal((await tick()).trip, 0);
@@ -612,6 +629,36 @@ test('发送同游邀请前核对行程，排除自己和已发邀请的好友',
     h.deps.getTravelInvites = async () => ({ sentRead: false, sent: [{ uid: '10005', state: 1 }] });
     await runTravelAutomation(flags, h.deps);
     assert.deepEqual(sent, ['10004', '10002']);
+});
+
+test('优先邀请的好友失败后复核行程和窗口，再决定是否邀请下一位', async () => {
+    const state = baseState({
+        trip: { status: 1, dogId: '90031', beginTime: 1796980000, remainingSec: 3000 },
+        invites: { inviteOpen: true },
+    });
+    for (const change of ['none', 'window', 'trip']) {
+        const h = harness(state);
+        const attempted = [];
+        h.deps.getOnlinePeerIds = () => new Set(['10004']);
+        h.deps.getTravelInvites = async () => ({ sentRead: true, sent: [
+            { uid: '10002', state: 1 },
+            { uid: '10004', state: 1 },
+        ] });
+        h.deps.getCurrentTravelTrip = async () => {
+            if (attempted.length && change === 'window') return { ...state, invites: { inviteOpen: false } };
+            if (attempted.length && change === 'trip') return { ...state, trip: { ...state.trip, beginTime: 1796980001 } };
+            return state;
+        };
+        h.deps.sendTravelInvite = async (uid) => {
+            attempted.push(uid);
+            if (uid === '10004') throw new Error('好友正在旅行');
+            return { status: 57 };
+        };
+        const result = await runTravelAutomation({ ...DEFAULT_FLAGS, travel_auto_invite: true }, h.deps, { inviteOnly: true });
+        assert.deepEqual(attempted, change === 'none' ? ['10004', '10002'] : ['10004']);
+        assert.equal(result.invited, change === 'none' ? 1 : 0);
+        assert.equal(result.errors, 1);
+    }
 });
 
 test('候选名单只挑已拥有且空闲的宠物，未勾选的高加成宠物不会抢占', async () => {
