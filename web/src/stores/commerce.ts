@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { createRequestGuard } from '@/utils/request-guard'
 import api, { getApiErrorMessage } from '@/api'
+import { useToastStore } from '@/stores/toast'
 
 export interface CommerceItemDto {
   id: number
@@ -237,6 +238,7 @@ export interface EquipResultDto {
 }
 
 export const useCommerceStore = defineStore('commerce', () => {
+  const toast = useToastStore()
   const mall = ref<MallCatalogDto | null>(null)
   const mystery = ref<MysteryShopDto | null>(null)
   const mysteryHistoryLoaded = ref(false)
@@ -416,7 +418,7 @@ export const useCommerceStore = defineStore('commerce', () => {
       const rewards = (response.data.data.purchase?.rewards || [])
         .map((item: CommerceItemDto) => `${item.name} x${item.count}`)
         .join('、')
-      notice.value = (rewards ? `购买成功：${rewards}` : '购买成功') + (!catalog ? '；请刷新商城确认最新状态' : '')
+      toast.success((rewards ? `购买成功：${rewards}` : `购买成功：${goods.name} ×${count}`) + (!catalog ? '；请刷新商城确认最新状态' : ''))
       return true
     }
     catch (cause: any) {
@@ -511,11 +513,11 @@ export const useCommerceStore = defineStore('commerce', () => {
       const reward = purchase?.reward
       const price = purchase?.price
       if (reward && price)
-        notice.value = `购买成功：获得 ${reward.name} x${reward.count}，花费 ${price.count.toLocaleString()} ${price.name}`
+        toast.success(`购买成功：获得 ${reward.name} x${reward.count}，花费 ${price.count.toLocaleString()} ${price.name}`)
       else if (reward)
-        notice.value = `购买成功：获得 ${reward.name} x${reward.count}`
+        toast.success(`购买成功：获得 ${reward.name} x${reward.count}`)
       else
-        notice.value = '购买成功'
+        toast.success('购买成功')
       return true
     }
     catch (cause: any) {
@@ -670,7 +672,7 @@ export const useCommerceStore = defineStore('commerce', () => {
       if (!response.data?.ok) throw new Error(getApiErrorMessage(response.data, '购买失败'))
       const result = response.data.data as BuyResultDto
       const gained = result.getItems?.map(item => `${item.name} x${item.count}`).join('、') || goods.name
-      notice.value = `购买成功：${gained}`
+      toast.success(`购买成功：${gained}`)
       if (shopId === 3)
         await fetchPetDecor(id)
       else
@@ -783,9 +785,9 @@ export const useCommerceStore = defineStore('commerce', () => {
       else
         await fetchRare(id)
       const reward = data.purchase?.reward as CommerceItemDto | undefined
-      notice.value = reward
+      toast.success(reward
         ? `购买成功：${reward.name} x${reward.count}`
-        : '购买成功'
+        : '购买成功')
       return true
     }
     catch (cause: any) {

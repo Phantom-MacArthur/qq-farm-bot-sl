@@ -7,6 +7,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import LandCard from '@/components/farm/FarmLandCard.vue'
 import LandDetailModal from '@/components/farm/LandDetailModal.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
@@ -1104,12 +1105,25 @@ onUnmounted(() => {
 
     <ConfirmModal
       :show="interactionConfirmVisible"
-      title="确认使用互动道具"
+      :title="selectedInteractionItem?.name ? `使用“${selectedInteractionItem.name}”` : '使用互动道具'"
       :message="interactionConfirmMessage"
       :loading="interactionUsePending"
+      compact
+      show-compact-title
+      :card-width="320"
+      confirm-text="确认"
       @confirm="executeUseInteractionItem"
       @cancel="interactionConfirmVisible = false"
-    />
+    >
+      <template v-if="selectedInteractionItem" #preview>
+        <CommerceItemImage
+          :src="selectedInteractionItem.image"
+          :alt="selectedInteractionItem.name"
+          size="sm"
+          fit-visible-pixels
+        />
+      </template>
+    </ConfirmModal>
 
     <ConfirmModal
       :show="placementConfirmVisible"

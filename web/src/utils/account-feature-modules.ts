@@ -168,7 +168,7 @@ const MODULE_AUTOMATION_KEYS: Record<FeatureModuleKey, string[]> = {
   ],
   activity: [
     'task', 'farm_illustrated', 'farm_email_rewards', 'farm_free_gifts', 'farm_daily_share', 'farm_vip_gift', 'farm_month_card_gift',
-    'mystery_shop_auto_buy', 'mall_coupon_gift_buy',
+    'mystery_shop_auto_buy', 'mall_coupon_gift_buy', 'pet_auto_feed',
     ...MYSTERY_SHOP_CURRENCIES.map(currency => currency.key),
     'rare_shop_auto_refresh', 'rare_shop_allow_gold', 'rare_shop_allow_diamond', 'rare_shop_purchase_notify',
     'rare_shop_execute_time', 'rare_shop_stagger_minutes', 'rare_shop_only_missing_illustrated',

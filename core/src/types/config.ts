@@ -10,10 +10,11 @@ export type PlantingStrategy =
   | 'max_profit'
   | 'max_fert_profit'
   | 'bag_priority'
+  | 'growth_task'
   | 'illustrated';
 
-export type BagSeedFallbackStrategy = PlantingStrategy;
-export type RankedSeedFallbackStrategy = PlantingStrategy | '';
+export type BagSeedFallbackStrategy = Exclude<PlantingStrategy, 'growth_task'>;
+export type RankedSeedFallbackStrategy = BagSeedFallbackStrategy | '';
 
 export type FertilizerMode = 'both' | 'normal' | 'organic' | 'smart' | 'none' | 'normal_ripen' | 'organic_ripen';
 
@@ -54,6 +55,7 @@ export interface AutomationConfig extends RanchAutomationConfig, Record<keyof ty
   /** 只买图鉴未解锁的种子。 */
   rare_shop_only_missing_illustrated: boolean;
   sell: boolean;
+  pet_auto_feed: boolean;
   fertilizer: FertilizerMode;
   fertilizer_multi_season: boolean;
   fertilizer_land_types: FertilizerLandType[];

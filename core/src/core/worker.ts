@@ -10,7 +10,7 @@ const { parentPort, workerData } = require('node:worker_threads');
 
 const { CONFIG, updateRuntimeConfig } = require('../config/config');
 const { getLevelExpProgress, loadConfigs } = require('../config/gameConfig');
-const { getAutomation, getPreferredSeed, getConfigSnapshot, applyConfigSnapshot } = require('../models/store');
+const { getAutomation, getPreferredSeed, getPlantingStrategy, getConfigSnapshot, applyConfigSnapshot } = require('../models/store');
 const { checkAndClaimEmails, configureEmailClaim, getEmailDailyState } = require('../services/email');
 const { checkFarm, startFarmCheckLoop, stopFarmCheckLoop, refreshFarmCheckLoop, getLandsDetail, getAvailableSeeds, purchaseSeed, runFarmOperation, runFertilizerByConfig, fertilizeOwnLand, getAllLands } = require('../services/farm');
 const { checkFriends, startFriendCheckLoop, stopFriendCheckLoop, refreshFriendCheckLoop, getFriendsList, getFriendsListCacheOnly, isFriendsListPartial, getFriendLandsDetail, doFriendOperation, deleteFriend } = require('../services/friend');
@@ -23,7 +23,7 @@ const { performDailyVipGift, getVipDailyState } = require('../services/qqvip');
 const { runExclusiveAutomationTask } = require('../services/automation-lock');
 const { isMysteryShopWatchEnabled, mysteryShopConfigChanged, checkMysteryShopTick, resetMysteryShopPending } = require('../services/mystery-shop-auto');
 const ranchAutomation = require('../services/ranch/automation');
-const { MUGE_REWARD_KEYS } = require('../config/automation-modules');
+import { runPetCareAutomation } from '../services/pet-care-auto';
 const { isRanchMarketEnabled, RANCH_MARKET_SWITCH_BY_CURRENCY } = require('../config/ranch-automation');
 const { createScheduler, getSchedulerRegistrySnapshot } = require('../services/scheduler');
 const { checkDailyShareStatus, getShareDailyState } = require('../services/share');
@@ -61,7 +61,7 @@ const workerConfig = CONFIG as WorkerRuntimeConfig;
 
 // 节令日历与其他活动错峰，避免在同一秒触发大量请求。
 const SOLAR_CALENDAR_CHECK_PHASE_MS = 19 * 60 * 1000;
-// 稀有商店 30 分钟一轮，相位取 7 分钟，避开节令(19)/神秘商人(37)。
+// 稀有商店按小时检查，与节令检查错峰。
 const RARE_SHOP_CHECK_PHASE_MS = 7 * 60 * 1000;
 
 if (parentPort && workerData && workerData.accountId && !process.env.FARM_ACCOUNT_ID) {
@@ -145,7 +145,7 @@ let nextFriendRunAt: number = 0;
 let nextMysteryShopRunAt: number | null = null;
 let mysteryShopTaskRunning = false;
 let mysteryShopConfigGeneration = 0;
-const MYSTERY_SHOP_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+const MYSTERY_SHOP_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 // 网关卡住时各定时任务的退避时长（毫秒），0 表示按正常间隔跑
 const businessBackoffMs: Record<string, number> = { farm: 0, friend: 0, ranch: 0 };
 let lastStatusHash: string = '';
@@ -159,7 +159,6 @@ let shutdownStarted: boolean = false;
 let shutdownOfflineCode: 'ACCOUNT_OFFLINE' | 'GAME_OFFLINE' = 'ACCOUNT_OFFLINE';
 let runtimeGeneration: number = 0;
 let lastFarmRewardCheckAt = 0;
-let lastFarmAutoSellCheckAt = 0;
 let ranchRoutineQueued = false;
 let initialFarmCheckDone = false;
 let initialFriendCheckDone = false;
@@ -221,32 +220,52 @@ function runRanchRoutine(detached = false): Promise<void> {
     });
 }
 const workerScheduler = createScheduler('worker');
-const FARM_AUTO_SELL_INTERVAL_MS = 8 * 60 * 60_000;
+const farmMaintenance = [
+    { key: 'farm_auto_sell', intervalMs: 60 * 60_000, enabled: () => getAutomation().sell === true, run: () => sellAllFruits() },
+    { key: 'farm_growth_seed_buy', intervalMs: 60 * 60_000, enabled: () => getPlantingStrategy() === 'growth_task',
+        run: (enabled: () => boolean) => checkAndClaimGrowthTasks(enabled, { buySeed: true }) },
+    { key: 'pet_auto_feed', intervalMs: 8 * 60 * 60_000, enabled: () => getAutomation().pet_auto_feed === true, run: runPetCareAutomation },
+] as const;
+const maintenanceChecks = new Map<string, number>();
 
-function scheduleFarmAutoSell(): void {
-    const task = 'farm_auto_sell';
+function scheduleFarmMaintenance(): void {
+    const task = 'farm_maintenance';
     workerScheduler.clear(task);
     const generation = runtimeGeneration;
     const canContinue = () => loginReady && unifiedSchedulerRunning && !shutdownStarted
-        && generation === runtimeGeneration && getAutomation().sell === true;
+        && generation === runtimeGeneration;
     if (!canContinue()) return;
 
-    lastFarmAutoSellCheckAt = Math.max(lastFarmAutoSellCheckAt, getLastPeriodicCheckAt(task));
-    if (!lastFarmAutoSellCheckAt) {
-        lastFarmAutoSellCheckAt = Date.now();
-        recordPeriodicCheck(task, lastFarmAutoSellCheckAt);
-    }
-    workerScheduler.setTimeoutTask(task, Math.max(0, lastFarmAutoSellCheckAt + FARM_AUTO_SELL_INTERVAL_MS - Date.now()), async () => {
+    const enabledJobs = farmMaintenance.filter(job => job.enabled());
+    if (!enabledJobs.length) return;
+    const nextAt = Math.min(...enabledJobs.map(({ key, intervalMs }) => {
+        const lastAt = Math.max(maintenanceChecks.get(key) ?? 0, getLastPeriodicCheckAt(key));
+        if (lastAt || key !== 'farm_auto_sell') return lastAt + intervalMs;
+        const now = Date.now();
+        maintenanceChecks.set(key, now);
+        recordPeriodicCheck(key, now);
+        return now + intervalMs;
+    }));
+    workerScheduler.setTimeoutTask(task, Math.max(0, nextAt - Date.now()), async () => {
         try {
             await runWithRequestClass('farm', () => runExclusiveAutomationTask(task, async () => {
-                const now = Date.now();
-                if (!canContinue() || now < lastFarmAutoSellCheckAt + FARM_AUTO_SELL_INTERVAL_MS) return;
-                lastFarmAutoSellCheckAt = now;
-                recordPeriodicCheck(task, now);
-                await sellAllFruits();
+                for (const job of enabledJobs) {
+                    const enabled = () => canContinue() && job.enabled();
+                    const now = Date.now();
+                    const lastAt = Math.max(maintenanceChecks.get(job.key) ?? 0, getLastPeriodicCheckAt(job.key));
+                    if (!enabled() || now < lastAt + job.intervalMs) continue;
+                    maintenanceChecks.set(job.key, now);
+                    recordPeriodicCheck(job.key, now);
+                    try {
+                        await job.run(enabled);
+                    } catch (error: any) {
+                        const label = { pet_auto_feed: '自动喂养', farm_auto_sell: '自动出售', farm_growth_seed_buy: '成长任务购买种子' }[job.key];
+                        logWarn('系统', `${label}失败：${error.message}`);
+                    }
+                }
             }, { detached: true }));
         } finally {
-            if (canContinue()) scheduleFarmAutoSell();
+            if (canContinue()) scheduleFarmMaintenance();
         }
     });
 }
@@ -653,17 +672,43 @@ function startBusinessLoops(): void {
     startFriendCheckLoop({ externalScheduler: true });
     startUnifiedScheduler();
     scheduleFarmRewardChecks();
-    scheduleFarmAutoSell();
+    scheduleFarmMaintenance();
     for (const key of COUPON_GIFT_SWITCHES) startCouponGiftTimer(key);
-    startMugeRewardTimer();
     startRareShopTimer();
     startSolarCalendarTimer();
+    startQingMeiTimer();
     startCloseFriendTimer(workerScheduler, isActivityAutomationReady);
     startTravelTimer(workerScheduler, isActivityAutomationReady);
 }
 
 function isActivityAutomationReady(): boolean {
     return loginReady && !shutdownStarted;
+}
+
+let qingMeiAutomation: any;
+
+function startQingMeiTimer(): void {
+    const { createQingMeiAutomation, QINGMEI_CHECK_INTERVAL_MS } = require('../services/qingmei-auto');
+    const activity = require('../services/activity-center');
+    const { getServerTimeSec } = require('../utils/utils');
+    const generation = runtimeGeneration;
+    const ready = () => isActivityAutomationReady() && generation === runtimeGeneration;
+    qingMeiAutomation ??= createQingMeiAutomation({
+        getActivity: activity.getCurrentQingMeiActivity,
+        claimSeed: activity.claimQingMeiDailySeed,
+        startBrew: activity.startQingMeiBrew,
+        continueBrew: activity.continueQingMeiBrew,
+        settleBrew: activity.settleQingMeiBrew,
+        getServerTimeSec,
+        log,
+    });
+    const tick = () => runExclusiveAutomationTask('qingmei', async () => {
+        if (ready()) await qingMeiAutomation.runQingMeiAutomation({ claimSeed: true, brewSell: true, buySeed: true }, ready);
+    }).catch(() => null);
+    workerScheduler.clear('qingmei_initial');
+    workerScheduler.clear('qingmei_interval');
+    workerScheduler.setTimeoutTask('qingmei_initial', 260_000, tick);
+    workerScheduler.setIntervalTask('qingmei_interval', QINGMEI_CHECK_INTERVAL_MS, tick, { phaseMs: 260_000 });
 }
 
 function refreshYishuQuotesOnRequest() {
@@ -718,34 +763,6 @@ function startSolarCalendarTimer(): void {
     workerScheduler.setIntervalTask('solar_calendar_interval', SOLAR_CALENDAR_CHECK_INTERVAL_MS, tick, { phaseMs: SOLAR_CALENDAR_CHECK_PHASE_MS });
 }
 
-let mugeRewardsRunning = false;
-
-function startMugeRewardTimer(): void {
-    workerScheduler.clear('muge_reward_initial');
-    workerScheduler.clear('muge_reward_interval');
-    if (!loginReady || !MUGE_REWARD_KEYS.some((key: string) => getAutomation()[key] === true)) return;
-    workerScheduler.setTimeoutTask('muge_reward_initial', 1500, runMugeRewardTick);
-    workerScheduler.setIntervalTask('muge_reward_interval', 5 * 60_000, runMugeRewardTick);
-}
-
-async function runMugeRewardTick(): Promise<void> {
-    const generation = runtimeGeneration;
-    const enabled = (key: string) => loginReady && generation === runtimeGeneration && getAutomation()[key] === true;
-    if (mugeRewardsRunning || !MUGE_REWARD_KEYS.some(enabled)) return;
-    mugeRewardsRunning = true;
-    try {
-        await runExclusiveAutomationTask('muge_rewards', () => runWithRequestClass('farm', () =>
-            require('../services/muge-activity').runMugeAutoRewards(enabled, (_key: string, rewards: any[]) => {
-                const summary = rewards.map(item => `${item.name} ×${item.count}`).join('、');
-                log('活动', `牧歌初启奖励已领取：${summary}`, { module: 'activity', event: '牧歌初启', result: 'ok' });
-            })), { detached: true });
-    } catch (error: any) {
-        logWarn('活动', `牧歌初启自动领取失败：${error.message}`, { module: 'activity', event: '牧歌初启', result: 'error' });
-    } finally {
-        mugeRewardsRunning = false;
-    }
-}
-
 function startCouponGiftTimer(key: CouponGiftSwitch): void {
     const initialTask = `${key}_initial`;
     const intervalTask = `${key}_interval`;
@@ -780,6 +797,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
     }
 
     const prevAuto = getAutomation();
+    const prevPlantingStrategy = getPlantingStrategy();
     const accountId = process.env.FARM_ACCOUNT_ID || '';
     const prevStealDelay = snapshot?.stealDelaySeconds !== undefined ? getConfigSnapshot(accountId).stealDelaySeconds : undefined;
     if (snapshot && snapshot.systemTimeZone !== undefined) {
@@ -823,6 +841,7 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
         refreshFarmCheckLoop(200);
         refreshFriendCheckLoop(200);
         resetUnifiedSchedule();
+        if (prevPlantingStrategy !== getPlantingStrategy()) scheduleFarmMaintenance();
 
         const hasAutomationPayload = !!(snapshot && snapshot.automation && typeof snapshot.automation === 'object');
         if (hasAutomationPayload) {
@@ -857,10 +876,9 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             for (const key of COUPON_GIFT_SWITCHES) {
                 if (nextAuto[key] !== prevAuto[key]) startCouponGiftTimer(key);
             }
-            if (MUGE_REWARD_KEYS.some((key: string) => nextAuto[key] !== prevAuto[key])) startMugeRewardTimer();
             if (SOLAR_CALENDAR_AUTOMATION_KEYS.some((key: string) => nextAuto[key] !== prevAuto[key])) startSolarCalendarTimer();
             if (FARM_REWARD_CHECKS.some(([key]) => prevAuto[key] !== nextAuto[key])) scheduleFarmRewardChecks();
-            if (prevAuto.sell !== nextAuto.sell) scheduleFarmAutoSell();
+            if (prevAuto.sell !== nextAuto.sell || prevAuto.pet_auto_feed !== nextAuto.pet_auto_feed) scheduleFarmMaintenance();
             startRareShopTimer();
             if (require('../services/rare-shop-auto').rareShopConfigChanged(prevAuto, nextAuto)) {
                 workerScheduler.setTimeoutTask('rare_shop_after_save', 800, () => {
@@ -918,7 +936,7 @@ onMasterMessage(async (msg: any) => {
 async function startBot(config: any): Promise<void> {
     if (isRunning) return;
     lastFarmRewardCheckAt = 0;
-    lastFarmAutoSellCheckAt = 0;
+    maintenanceChecks.clear();
     isRunning = true;
     shutdownStarted = false;
     runtimeGeneration += 1;

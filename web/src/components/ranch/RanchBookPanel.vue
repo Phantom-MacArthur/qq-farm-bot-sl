@@ -14,7 +14,7 @@ import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useRanchStore } from '@/stores/ranch'
 
-const props = defineProps<{ kind: 'normal' | 'giant' }>()
+const props = defineProps<{ kind: 'normal' | 'giant' | 'shiny' }>()
 const { state, loading } = storeToRefs(useRanchStore())
 const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline' || presence.value === 'none')
@@ -22,14 +22,19 @@ const { refresh } = useRanchLoader('illustrated')
 const { disabled, request } = useRanchActions()
 
 const isGiant = computed(() => props.kind === 'giant')
-const bookTitle = computed(() => isGiant.value ? '巨大图鉴' : '动物图鉴')
-const bookIcon = computed(() => isGiant.value ? 'i-carbon-gem' : 'i-carbon-pet-image-o')
+const isShiny = computed(() => props.kind === 'shiny')
+const bookTitle = computed(() => isShiny.value ? '闪耀图鉴' : isGiant.value ? '巨大图鉴' : '动物图鉴')
+const bookIcon = computed(() => isShiny.value ? 'i-carbon-star' : isGiant.value ? 'i-carbon-gem' : 'i-carbon-pet-image-o')
 const book = computed(() => state.value?.book || null)
+const shinyBook = computed(() => book.value?.shiny)
+const selectedShiny = ref<any>(null)
 const animals = computed<any[]>(() => {
+  if (isShiny.value)
+    return shinyBook.value?.animals || []
   const entries = book.value?.animals || []
   return isGiant.value ? entries.flatMap((entry: any) => entry.giantItem ? [{ ...entry, ...entry.giantItem }] : []) : entries
 })
-const owned = (entry: any) => isGiant.value ? !!entry.giant?.unlocked : !!entry.unlocked
+const owned = (entry: any) => isShiny.value ? !!entry.hasShine : isGiant.value ? !!entry.giant?.unlocked : !!entry.unlocked
 const ownedCount = computed(() => animals.value.filter(owned).length)
 
 const filter = ref('all')
@@ -39,6 +44,7 @@ const rewardList = ref<HTMLElement | null>(null)
 watch(() => props.kind, () => {
   filter.value = 'all'
   query.value = ''
+  selectedShiny.value = null
 })
 watch(isOffline, (offline) => {
   if (offline)
@@ -64,10 +70,24 @@ const visible = computed(() => animals.value.filter((entry) => {
 /** 普通图鉴：按收集进度升级；巨大图鉴：按体重总分逐档领奖。 */
 const levels = computed<any[]>(() => book.value?.giant?.levels || [])
 const nextLevel = computed(() => levels.value.find(level => !level.claimed && !level.canClaim) || null)
-const claimable = computed(() => isGiant.value ? levels.value.some(level => level.canClaim) : !!book.value?.normal?.canClaim)
+const claimable = computed(() => isShiny.value ? !!shinyBook.value?.canClaim : isGiant.value ? levels.value.some(level => level.canClaim) : !!book.value?.normal?.canClaim)
 const overview = computed(() => {
   if (!book.value)
     return null
+  if (isShiny.value) {
+    const shiny = shinyBook.value
+    if (!shiny)
+      return null
+    const score = Number(shiny.totalProgress) || 0
+    const next = Number(shiny.nextProgress) || 0
+    return {
+      badge: formatCount(score),
+      badgeLabel: '总分',
+      progressText: next ? `${formatCount(score)} / ${formatCount(next)}` : formatCount(score),
+      percent: next ? Math.min(100, score / next * 100) : 100,
+      hint: claimable.value ? '有可领取的图鉴奖励' : next > score ? `距下一档还差 ${next - score} 分` : '已达到最高等级',
+    }
+  }
   if (isGiant.value) {
     const score = Number(book.value.giant.score) || 0
     const target = Number(nextLevel.value?.score) || 0
@@ -92,6 +112,8 @@ const overview = computed(() => {
 })
 
 function tileMeta(entry: any) {
+  if (isShiny.value)
+    return entry.hasShine ? `已点亮 ${entry.collectedColors}/5 色` : '未收集'
   if (!isGiant.value)
     return entry.unlocked ? '已收集' : '未收集'
   if (!entry.giant?.unlocked)
@@ -158,6 +180,10 @@ async function scrollToNext() {
                 <span class="book-chip-label">出现规则</span>
                 <span v-for="mutation in book.mutations" :key="mutation.type" class="book-chip">{{ mutation.name }} · {{ mutation.description }} · 基础概率 {{ mutation.baseProbabilityPercent }}%</span>
               </template>
+              <template v-else-if="isShiny && shinyBook">
+                <span v-for="buff in shinyBook.buffs" :key="buff.attrId" class="book-chip">{{ buff.name }} {{ buff.percent }}%</span>
+                <span v-if="shinyBook.nextBuff" class="book-chip">下一档 {{ shinyBook.nextBuff.name }} {{ shinyBook.nextBuff.percent }}%</span>
+              </template>
               <template v-else-if="!isGiant && book.normal.canClaim && book.normal.rewards?.length">
                 <span class="book-chip-label">可领取</span>
                 <span v-for="reward in book.normal.rewards" :key="reward.id" class="book-chip">{{ reward.name }} ×{{ formatCount(reward.count) }}</span>
@@ -177,7 +203,9 @@ async function scrollToNext() {
                 :state="owned(entry) ? 'owned' : 'missing'"
                 :meta="tileMeta(entry)"
                 :meta-tone="isGiant && owned(entry) ? 'warning' : 'muted'"
-                :fresh="isGiant && !!entry.giant?.isNew"
+                :fresh="isShiny ? !!entry.isNew : isGiant && !!entry.giant?.isNew"
+                :interactive="isShiny"
+                @select="selectedShiny = entry"
               />
             </div>
             <EmptyState
@@ -189,6 +217,25 @@ async function scrollToNext() {
             />
           </template>
         </BookToolbar>
+
+        <NModal :show="!!selectedShiny" @update:show="!$event && (selectedShiny = null)">
+          <div v-if="selectedShiny" class="book-rewards-modal" role="dialog" aria-modal="true" :aria-label="selectedShiny.name">
+            <div class="shiny-detail">
+              <div class="shiny-detail__head">
+                <img :src="selectedShiny.image" :alt="selectedShiny.name">
+                <strong>{{ selectedShiny.name }}</strong>
+              </div>
+              <div class="shiny-colors">
+                <div v-for="color in selectedShiny.colors" :key="color.colorId" class="shiny-color" :class="{ 'is-collected': color.collected }">
+                  <span class="shiny-color__dot" :class="`is-color-${color.colorId}`" />
+                  <b>{{ color.colorName }}</b>
+                  <span>{{ color.collected ? `${color.tierName} · 成色值 ${formatCount(color.score)}` : '未收集' }}</span>
+                </div>
+              </div>
+              <NButton secondary @click="selectedShiny = null">关闭</NButton>
+            </div>
+          </div>
+        </NModal>
 
         <NModal v-model:show="detailsOpen" @after-enter="scrollToNext">
           <div
@@ -350,6 +397,85 @@ async function scrollToNext() {
 .reward-row.is-claimable .reward-row__state {
   color: var(--ui-primary);
   font-weight: var(--fw-600);
+}
+
+
+.shiny-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.shiny-detail__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.shiny-detail__head img {
+  width: 64px;
+  height: 64px;
+  flex: none;
+  object-fit: contain;
+}
+
+.shiny-detail__head strong {
+  color: var(--ui-ink);
+  font-size: var(--ui-font-size-large-15);
+}
+
+.shiny-detail__head p {
+  margin: 4px 0 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-size-tiny-12);
+  line-height: 1.6;
+}
+
+.shiny-colors {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shiny-color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 10px;
+  color: var(--ui-subtle);
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+.shiny-color.is-collected {
+  color: var(--ui-ink);
+  background: var(--ui-surface-soft);
+}
+
+.shiny-color b {
+  min-width: 36px;
+  font-weight: var(--fw-600);
+}
+
+.shiny-color__dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--ui-subtle);
+}
+
+.shiny-color__dot.is-color-1 { background: #e6b422; }
+.shiny-color__dot.is-color-2 { background: #9b6ad6; }
+.shiny-color__dot.is-color-3 { background: #4d9fe8; }
+.shiny-color__dot.is-color-4 { background: #d9dde4; }
+.shiny-color__dot.is-color-5 { background: #3a3d45; }
+
+.shiny-detail__tip {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 @media (max-width: 520px) {

@@ -1,4 +1,4 @@
-export {};
+import { REWARD_CHECK_INTERVAL_MS } from './daily-completion';
 
 // 三个开关都落在上游 solar-calendar.ts 里已按官方编码器核对过的写操作：
 // 节令直达奖励 ClaimSolarTermsV2、季度奖励 ClaimSolarSeason、节令答题 AnswerSolarTerms。
@@ -15,7 +15,7 @@ const SOLAR_CALENDAR_AUTOMATION_KEYS = [
 ] as const;
 type SolarAutomationKey = typeof SOLAR_CALENDAR_AUTOMATION_KEYS[number];
 
-const SOLAR_CALENDAR_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const SOLAR_CALENDAR_CHECK_INTERVAL_MS = REWARD_CHECK_INTERVAL_MS;
 // 相邻步骤之间隔这么久：连着发会把活动页的读和写挤在同一根连接上。
 const SOLAR_CALENDAR_TASK_SPACER_MS = 800;
 // 同一步里连续两笔写入之间隔得短一些，但仍不占满连接。

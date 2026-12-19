@@ -5,7 +5,7 @@ const auto = require('../dist/services/close-friend-auto');
 
 function deps(overrides = {}) {
     return {
-        fetchInteractions: async () => ({ interactions: [] }),
+        fetchFriends: async () => ({ friends: [] }),
         fetchWeeklyIntimacy: async () => ({ remaining: 500 }),
         getFriendInteractionItems: async () => ({ items: [] }),
         claimReward: async () => ({ ok: true }),
@@ -69,25 +69,28 @@ test('开关关闭时不发任何写请求', async () => {
     assert.equal(wrote, 0);
 });
 
-test('领奖：按互动记录逐条领取，同一条不重复提交', async () => {
+test('领奖：按服务器已领等级跳过永久档位', async () => {
     const claimed = [];
-    const interactions = [
-        { gid: '111', eventType: 1, createdAt: 100, name: '甲' },
-        { gid: '222', eventType: 1, createdAt: 200, name: '乙' },
+    const friends = [
+        { gid: '111', relationLevel: 3, claimedLevel: 2, rewardClaimable: true, name: '甲' },
+        { gid: '222', relationLevel: 5, claimedLevel: 5, rewardClaimable: false, name: '乙' },
     ];
     const options = deps({
-        fetchInteractions: async () => ({ interactions }),
-        claimReward: async (gid, eventType) => { claimed.push([gid, eventType]); },
+        fetchFriends: async () => ({ friends }),
+        claimReward: async (gid, target, previous) => {
+            claimed.push([gid, target, previous]);
+            friends[0] = { ...friends[0], claimedLevel: target, rewardClaimable: false };
+        },
     });
     const config = enabled({ close_friend_auto_place_item: false });
     const first = await auto.runCloseFriendAutomation(config, options);
-    assert.equal(first.claimed, 2);
-    assert.deepEqual(claimed, [['111', 1], ['222', 1]]);
+    assert.equal(first.claimed, 1);
+    assert.deepEqual(claimed, [['111', 3, 2]]);
 
     const second = await auto.runCloseFriendAutomation(config, options);
     assert.equal(second.claimed, 0);
     assert.equal(second.skippedClaims, 2);
-    assert.equal(claimed.length, 2);
+    assert.equal(claimed.length, 1);
 });
 
 test('放道具：未选好友时只领奖，不发放置请求', async () => {

@@ -66,7 +66,7 @@ function harness() {
     return { clock, auto, quotes, ownQuotes, writes, errors, growthChecks, dailyChecks, routine: module.exports };
 }
 
-test('growth tasks run once per normal patrol without scheduling ranch visits', async () => {
+test('disabled task rewards do not run during normal patrols or book checks', async () => {
     const h = harness();
     h.auto.ranch_illustrated = false;
     assert.equal(h.routine.getRoutineState().nextCheckAt, Infinity);
@@ -81,7 +81,7 @@ test('growth tasks run once per normal patrol without scheduling ranch visits', 
     h.auto.ranch_clean = true;
     await h.routine.run();
     assert.equal(h.clock.sceneEntries, 2);
-    assert.deepEqual(h.growthChecks, [false]);
+    assert.deepEqual(h.growthChecks, []);
     h.clock.now += 60_000;
     assert.ok(h.routine.getRoutineState().nextCheckAt > h.clock.now);
     await h.routine.run();
@@ -89,47 +89,45 @@ test('growth tasks run once per normal patrol without scheduling ranch visits', 
     h.clock.now = h.routine.getRoutineState().nextCheckAt;
     await h.routine.run();
     assert.equal(h.clock.sceneEntries, 3);
-    assert.deepEqual(h.growthChecks, [false, false]);
+    assert.deepEqual(h.growthChecks, []);
 });
 
-test('daily tasks only run on normal ranch patrols and skip after all rewards are claimed', async () => {
+test('task rewards run hourly and skip daily claims after completion', async () => {
     const h = harness();
     h.auto.ranch_task = true;
     h.auto.ranch_illustrated = false;
-    assert.equal(h.routine.getRoutineState().nextCheckAt, Infinity);
-    await h.routine.run();
-    assert.equal(h.clock.sceneEntries, 0);
-
-    h.auto.ranch_illustrated = true;
+    assert.ok(h.routine.getRoutineState().nextCheckAt <= h.clock.now);
     await h.routine.run();
     assert.equal(h.clock.sceneEntries, 1);
-    assert.deepEqual(h.dailyChecks, []);
-
-    h.auto.ranch_clean = true;
-    await h.routine.run();
     assert.deepEqual(h.dailyChecks, [true]);
+    assert.deepEqual(h.growthChecks, [true]);
+    h.clock.now += HOUR_MS - 1;
+    assert.equal(h.routine.getRoutineState().nextCheckAt, h.clock.now + 1);
+    await h.routine.run();
+    assert.equal(h.clock.sceneEntries, 1);
     h.clock.dailyTasksDone = true;
-    h.clock.now = h.routine.getRoutineState().nextCheckAt;
+    h.clock.now += 1;
     await h.routine.run();
     assert.deepEqual(h.dailyChecks, [true]);
+    assert.deepEqual(h.growthChecks, [true, true]);
 });
 
-test('checks both ranch books on startup and hourly even after a claim', async () => {
+test('checks all ranch books on startup and hourly even after a claim', async () => {
     const h = harness();
     assert.equal(h.routine.getRoutineState().doneToday, false);
     await h.routine.run();
-    assert.deepEqual(h.writes, ['normal', 'giant']);
+    assert.deepEqual(h.writes, ['normal', 'giant', 'shiny']);
     assert.equal(h.errors.some(args => args[2]?.result === 'error'), false);
     h.clock.now += HOUR_MS - 1;
     h.routine.resetSchedule();
     assert.equal(h.routine.getRoutineState().doneToday, true);
     assert.equal(h.routine.getRoutineState().nextCheckAt, h.clock.now + 1);
     await h.routine.run();
-    assert.equal(h.writes.length, 2);
+    assert.equal(h.writes.length, 3);
     h.clock.now++;
     assert.equal(h.routine.getRoutineState().doneToday, false);
     await h.routine.run();
-    assert.deepEqual(h.writes, ['normal', 'giant', 'normal', 'giant']);
+    assert.deepEqual(h.writes, ['normal', 'giant', 'shiny', 'normal', 'giant', 'shiny']);
 });
 
 test('an hourly book check leaves the thirty-minute own patrol schedule intact', async () => {
@@ -141,11 +139,11 @@ test('an hourly book check leaves the thirty-minute own patrol schedule intact',
     assert.deepEqual(h.ownQuotes, ['clean']);
     h.clock.now = start + 30 * 60_000 + 1;
     await h.routine.run();
-    assert.deepEqual(h.quotes, ['normal', 'giant']);
+    assert.deepEqual(h.quotes, ['normal', 'giant', 'shiny']);
     assert.deepEqual(h.ownQuotes, ['clean', 'clean']);
     h.clock.now = start + HOUR_MS;
     await h.routine.run();
-    assert.deepEqual(h.quotes, ['normal', 'giant', 'normal', 'giant']);
+    assert.deepEqual(h.quotes, ['normal', 'giant', 'shiny', 'normal', 'giant', 'shiny']);
     assert.deepEqual(h.ownQuotes, ['clean', 'clean']);
 });
 
@@ -157,7 +155,7 @@ test('yielding after one book preserves the other book check', async () => {
     assert.deepEqual(h.quotes, ['normal']);
     h.clock.now += 20_000;
     await h.routine.run();
-    assert.deepEqual(h.quotes, ['normal', 'giant']);
+    assert.deepEqual(h.quotes, ['normal', 'giant', 'shiny']);
 });
 
 test('disabled ranch switch and disabled-during-quote guard prevent writes', async () => {
@@ -172,10 +170,10 @@ test('unknown result remains guarded on the next periodic check', async () => {
     await h.routine.run(); assert.deepEqual(h.writes, ['normal']);
     h.clock.now += 10 * 60_000;
     await h.routine.run(); assert.deepEqual(h.writes, ['normal']);
-    assert.deepEqual(h.quotes, ['normal', 'giant']);
+    assert.deepEqual(h.quotes, ['normal', 'giant', 'shiny']);
     h.clock.now += 50 * 60_000;
     await h.routine.run(); assert.deepEqual(h.writes, ['normal']);
-    assert.deepEqual(h.quotes, ['normal', 'giant', 'normal', 'giant']);
+    assert.deepEqual(h.quotes, ['normal', 'giant', 'shiny', 'normal', 'giant', 'shiny']);
     assert.equal(h.clock.pending, true);
 });
 

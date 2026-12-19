@@ -551,9 +551,11 @@ export interface QingMeiActivityDto {
   ingredients: QingMeiIngredientDto[]
   balance: string | null
   balanceKnown: boolean
+  rewardBalance: string | null
+  rewardItem: ActivityItemDto
+  rewardBalanceKnown: boolean
   baseGold: string
   basePrice: string
-  guaranteedPrice: string
   currentRound: number
   started: boolean
   maxRounds: number
@@ -1365,8 +1367,8 @@ function normalizeQingMei(value: unknown): QingMeiActivityDto | null {  if (!isR
   return {
     activityId: text(raw.activityId, raw.activity_id),
     dailyActivityId: text(raw.dailyActivityId, raw.daily_activity_id),
-    name: text(raw.name, '青酿换万金'),
-    title: text(raw.title, raw.name, '青酿换万金'),
+    name: text(raw.name, '琼酿换万金'),
+    title: text(raw.title, raw.name, '琼酿换万金'),
     startTime: toMilliseconds(first(raw.startTime, raw.start_time)),
     endTime: toMilliseconds(first(raw.endTime, raw.end_time)),
     rules: normalizeRules(raw.rules),
@@ -1389,9 +1391,11 @@ function normalizeQingMei(value: unknown): QingMeiActivityDto | null {  if (!isR
     }),
     balance: raw.balance === null || raw.balance === undefined ? null : text(raw.balance),
     balanceKnown: bool(raw.balanceKnown),
+    rewardBalance: raw.rewardBalance === null || raw.rewardBalance === undefined ? null : text(raw.rewardBalance),
+    rewardItem: normalizeItem(raw.rewardItem),
+    rewardBalanceKnown: bool(raw.rewardBalanceKnown),
     baseGold: text(raw.baseGold),
     basePrice: text(raw.basePrice),
-    guaranteedPrice: text(raw.guaranteedPrice),
     currentRound: finiteNumber(raw.currentRound) || 0,
     started: bool(raw.started),
     maxRounds: finiteNumber(raw.maxRounds) || 3,
@@ -2364,6 +2368,17 @@ export const useActivityCenterStore = defineStore('activity-center', () => {
       }
       else {
         await load(requestedAccountId, true)
+      }
+      if (key === 'claimQingMeiSeed' && snapshot.value.qingMei?.dailySeed) {
+        const qingMei = snapshot.value.qingMei
+        snapshot.value = {
+          ...snapshot.value,
+          qingMei: {
+            ...qingMei,
+            dailySeed: { ...snapshot.value.qingMei.dailySeed, claimed: true },
+            actions: { ...qingMei.actions, claimSeed: { ...qingMei.actions.claimSeed, enabled: false, available: false, availabilityKnown: true } },
+          },
+        }
       }
       if (key === 'claimCharityProgress') {
         const claimedTarget = text(resultRecord.target)

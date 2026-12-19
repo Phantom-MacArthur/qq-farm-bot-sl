@@ -46,6 +46,11 @@ const page = defineModel<number>('page', { default: 1 })
   background: var(--ui-surface-solid) !important;
 }
 
+/* 分页区已通过网格留出底部 12px，取消卡片内容层的重复外距。 */
+.catalog-panel:has(> .catalog-panel__content > .catalog-pagination) {
+  --inset-bottom: 0px;
+}
+
 .catalog-panel__content {
   margin: 0;
 }
@@ -64,8 +69,7 @@ const page = defineModel<number>('page', { default: 1 })
   background: var(--ui-surface-solid);
 }
 
-/* 与 .catalog-body 一样左右出血到卡片边缘：让顶部分割线与上方种子/道具表等宽；
-   翻页按钮本身仍由 padding 收在内容区内。卡片 overflow: clip 负责圆角裁切。 */
+/* 与表格等宽，翻页按钮上下留白由网格行提供。 */
 .catalog-pagination {
   display: grid;
   flex: none;

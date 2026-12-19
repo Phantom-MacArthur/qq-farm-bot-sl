@@ -31,13 +31,12 @@ useReconnectRefresh(refreshActivity)
   <ActivityShell theme="day">
     <div class="activity-center">
       <ActivityHeader
-        :title="qingMei?.title || '青梅换万金'"
+        :title="qingMei?.title || '琼酿换万金'"
         :remaining="remainingText"
-        :balance="qingMei?.balanceKnown ? (qingMei.balance || '0') : '--'"
-        :currency-image="qingMei?.ingredient.image"
-        :currency-name="qingMei?.ingredient.name || '青梅'"
         :loading="loading"
+        follow-theme
         show-refresh
+        show-refresh-label
         @back="emit('back')"
         @refresh="refreshActivity"
       />
@@ -45,7 +44,7 @@ useReconnectRefresh(refreshActivity)
         <strong>请先选择账号</strong><span>活动数据按当前账号加载</span>
       </div>
       <div v-else-if="loading && !qingMei" class="activity-state detail-state">
-        <div class="ui-loading-ring" /><strong>正在加载青梅活动</strong>
+        <div class="ui-loading-ring" /><strong>正在加载琼酿活动</strong>
       </div>
       <template v-else>
         <div v-if="error || actionError || notice" class="activity-message" :class="{ success: notice && !error && !actionError }" role="status">

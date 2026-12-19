@@ -320,6 +320,6 @@ test('答题写请求失败只记这一条错误，绝不自己重试', async ()
     assert.ok(h.errorLogs()[0].message.includes('节令答题（重阳·选「A.敬老节」）失败'));
 });
 
-test('检查间隔是半小时，和奶茶一致', () => {
-    assert.equal(SOLAR_CALENDAR_CHECK_INTERVAL_MS, 30 * 60 * 1000);
+test('节令奖励每小时检查一次', () => {
+    assert.equal(SOLAR_CALENDAR_CHECK_INTERVAL_MS, 60 * 60 * 1000);
 });

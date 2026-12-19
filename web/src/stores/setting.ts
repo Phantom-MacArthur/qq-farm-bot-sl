@@ -65,6 +65,7 @@ export interface AutomationConfig {
   muge_claim_handbook?: boolean
   muge_claim_personality?: boolean
   sell?: boolean
+  pet_auto_feed?: boolean
   fertilizer?: string
   fertilizer_multi_season?: boolean
   fertilizer_land_types?: string[]

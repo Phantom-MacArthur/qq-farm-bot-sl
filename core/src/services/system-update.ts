@@ -102,7 +102,7 @@ function createUpdateError(message: string, statusCode = 400, code = 'SYSTEM_UPD
     return Object.assign(new Error(message), { statusCode, code });
 }
 
-function defaultExecGit(cwd: string, args: string[]): Promise<string> {
+function execGitOnce(cwd: string, args: string[], timeout = 25000): Promise<string> {
     return new Promise((resolve, reject) => {
         execFile('git', args, {
             cwd,
@@ -111,7 +111,7 @@ function defaultExecGit(cwd: string, args: string[]): Promise<string> {
                 GIT_TERMINAL_PROMPT: '0',
                 LC_ALL: 'C',
             },
-            timeout: 25000,
+            timeout,
             maxBuffer: 2 * 1024 * 1024,
             windowsHide: true,
         }, (err: any, stdout: string, stderr: string) => {
@@ -123,6 +123,25 @@ function defaultExecGit(cwd: string, args: string[]): Promise<string> {
             reject(Object.assign(new Error(detail), { code: err.code || 'GIT_EXEC_FAILED' }));
         });
     });
+}
+
+async function defaultExecGit(cwd: string, args: string[]): Promise<string> {
+    if (!['fetch', 'pull', 'ls-remote'].includes(args[0])) return execGitOnce(cwd, args);
+    const remote = args.slice(1).find(arg => !arg.startsWith('-')) || 'origin';
+    const url = (await execGitOnce(cwd, ['remote', 'get-url', remote]).catch(() => '')).trim();
+    const helper = path.join(cwd, 'tools', 'github-proxy.cjs');
+    if (!fs.existsSync(helper)) return execGitOnce(cwd, args);
+    const { githubFetchAttempts } = require(helper);
+    const timeout = Number(process.env.QQ_FARM_GIT_EXEC_TIMEOUT_MS) || 120000;
+    let lastError: unknown;
+    for (const attempt of githubFetchAttempts(url)) {
+        try {
+            return await execGitOnce(cwd, [...attempt.args, ...args], timeout);
+        } catch (error) {
+            lastError = error;
+        }
+    }
+    throw lastError;
 }
 
 function resolveSourceRepoRoot(appRoot: string, explicitRoot?: string | null): string | null {

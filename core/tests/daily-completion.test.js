@@ -37,6 +37,7 @@ test('daily and activity marks persist per account, with independently completed
     const ledger = load();
     ledger.recordDailyMark(ledger.beginDailyCheck('farm_free_gifts'), 'completed', { item: '2001' });
     ledger.recordDailyMark(ledger.beginDailyCheck('yishu_claim_seed'), 'completed', { count: '32' });
+    ledger.recordDailyMark(ledger.beginDailyCheck('qingmei_daily_seed'), 'completed');
 
     const reloaded = load();
     assert.equal(reloaded.isDailyComplete('farm_free_gifts'), false);
@@ -44,7 +45,9 @@ test('daily and activity marks persist per account, with independently completed
     const snapshot = reloaded.getDailyCompletionSnapshot();
     assert.equal(snapshot.daily.farm_free_gifts.items['2001'].status, 'completed');
     assert.equal(snapshot.activity.yishu_claim_seed.count, '32');
+    assert.equal(reloaded.isDailyComplete('qingmei_daily_seed'), true);
     env.FARM_ACCOUNT_ID = 'account-B';
+    assert.equal(reloaded.isDailyComplete('qingmei_daily_seed'), false);
     assert.equal(reloaded.isDailyComplete('yishu_claim_seed'), false);
     env.FARM_ACCOUNT_ID = 'account-A';
     user.gid = '102';
@@ -67,6 +70,43 @@ test('pending is distinct from confirmed and an old request cannot mark the next
     ledger.recordDailyMark(ticket, 'completed');
     assert.equal(ledger.getDailyCompletionSnapshot().activity.yishu_share.dateKey, '2026-11-29');
     assert.equal(ledger.isDailyComplete('yishu_share'), false);
+});
+
+test('QingMei claim survives a service restart for this account and date', async (t) => {
+    const { load, clock, user } = setup(t);
+    const serviceFile = require.resolve('../dist/services/activity-center/qingmei');
+    const serviceSource = readFileSync(serviceFile, 'utf8');
+    let claims = 0;
+    function startService() {
+        const module = { exports: {} };
+        const ledger = load();
+        runInNewContext(serviceSource, {
+            module,
+            exports: module.exports,
+            Buffer,
+            require: name => name === '../daily-completion' ? ledger : createRequire(serviceFile)(name),
+        }, { filename: serviceFile });
+        return module.exports.createQingMeiActivityService({
+            types: {
+                ClaimQingMeiDailySeedRequest: { create: value => value, encode: () => ({ finish: () => new Uint8Array() }) },
+                ActivityOperateReply: { decode: () => ({ rewards: [] }) },
+            },
+            sendMsgAsync: async () => { claims++; return { body: Buffer.alloc(0) }; },
+            serializeMutation: operation => operation(),
+            getActivityCenterSnapshot: async () => ({ qingMei: { dailySeed: { claimed: false } } }),
+            getUserState: () => user,
+            getSystemDateKey: () => new Date(clock.nowMs + 8 * 3600_000).toISOString().slice(0, 10),
+            int64String: String,
+            itemDto: item => item,
+        });
+    }
+
+    assert.equal((await startService().claimQingMeiDailySeed()).snapshot.qingMei.dailySeed.claimed, true);
+    assert.equal((await startService().claimQingMeiDailySeed()).snapshot.qingMei.dailySeed.claimed, true);
+    assert.equal(claims, 1);
+    clock.ms = clock.nowMs = at('29T00:00:01');
+    await startService().claimQingMeiDailySeed();
+    assert.equal(claims, 2);
 });
 
 test('hourly checks survive reload and midnight without sharing time between accounts', (t) => {

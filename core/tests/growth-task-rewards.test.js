@@ -6,12 +6,13 @@ const root = new protobuf.Root().loadSync(path.join(__dirname, '../src/proto/tas
 const types = Object.fromEntries(['TaskInfoRequest', 'TaskInfoReply', 'ClaimTaskRewardRequest', 'ClaimTaskRewardReply']
     .map(name => [name, root.lookupType(`gamepb.taskpb.${name}`)]));
 
-function loadTaskService(taskInfo, { autoClaim = true, onClaim, logWarn = () => {} } = {}) {
+function loadTaskService(taskInfo, { autoClaim = true, onClaim, logWarn = () => {}, strategy = 'level', purchase } = {}) {
     const mock = (name, exports) => { const id = require.resolve(`../dist/${name}`); require.cache[id] = { id, filename: id, loaded: true, exports }; };
     const names = { 1001: '金币', 1101: '经验', 1002: '点券', 80001: '化肥' };
     mock('utils/proto', { types });
     mock('utils/utils', { toLong: v => v, toNum: v => Number(v) || 0, log() {}, logWarn, sleep: async () => {}, getSystemDateKey: () => '2026-11-19' });
-    mock('models/store', { isAutomationOn: () => autoClaim });
+    mock('models/store', { isAutomationOn: () => autoClaim, getPlantingStrategy: () => strategy });
+    if (purchase) mock('services/farm/planting', { purchaseGrowthTaskSeed: purchase });
     mock('services/farm-reward-history', { recordFarmReward() {} });
     mock('services/scheduler', { createScheduler: () => ({ setTimeoutTask() {}, clearAll() {} }) });
     mock('config/gameConfig', {
@@ -114,6 +115,60 @@ test('农场巡查自动领取已完成的成长任务并同步下一项', async
     await service.checkAndClaimGrowthTasks(() => true);
     assert.equal(claims, 1);
     assert.equal(service.getCachedGrowthTaskState().currentTask.id, 100009);
+});
+
+test('本轮连续补领已达标的下一档，服务端返回旧档时不会重复领取', async () => {
+    const first = { id: 100008, progress: 6, total_progress: 6, is_unlocked: true };
+    const second = { id: 100009, progress: 6, total_progress: 6, is_unlocked: true };
+    let claims = 0;
+    const service = loadTaskService({ growth_tasks: [first] }, {
+        onClaim: () => {
+            claims++;
+            if (claims > 2) throw new Error('重复领取');
+            return { growth_tasks: [claims === 1 ? second : { ...second, progress: 0 }] };
+        },
+    });
+    await service.checkAndClaimGrowthTasks(() => true);
+    assert.equal(claims, 2);
+    assert.equal(service.getCachedGrowthTaskState().currentTask.progress, 0);
+
+    let repeatedClaims = 0;
+    const staleService = loadTaskService({ growth_tasks: [first] }, {
+        onClaim: () => {
+            repeatedClaims++;
+            if (repeatedClaims > 1) throw new Error('重复领取');
+            return { growth_tasks: [first] };
+        },
+    });
+    await staleService.checkAndClaimGrowthTasks(() => true);
+    assert.equal(repeatedClaims, 1);
+});
+
+test('小时检查只补买指定种子的任务差额，刷新进度后连续领奖', async () => {
+    let progress = 4;
+    let claims = 0;
+    let purchases = 0;
+    const service = loadTaskService(() => ({
+        growth_tasks: [{ id: 100007, desc: '购买6个大白菜种子', progress, total_progress: 6, is_unlocked: true }],
+    }), {
+        strategy: 'growth_task',
+        purchase: async (name, remaining, stillNeeded) => {
+            purchases++;
+            assert.equal(name, '大白菜');
+            assert.equal(remaining, 2);
+            assert.equal(await stillNeeded(), true);
+            progress += remaining;
+            return true;
+        },
+        onClaim: () => ({
+            growth_tasks: claims++ === 0 ? [{ id: 100008, progress: 6, total_progress: 6, is_unlocked: true }] : [],
+        }),
+    });
+    await service.checkAndClaimGrowthTasks(() => true);
+    assert.equal(purchases, 0);
+    await service.checkAndClaimGrowthTasks(() => true, { buySeed: true });
+    assert.equal(purchases, 1);
+    assert.equal(claims, 2);
 });
 
 test('农场成长任务领奖失败会记录服务端原因和错误码', async () => {

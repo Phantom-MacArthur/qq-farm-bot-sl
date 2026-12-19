@@ -95,15 +95,19 @@ function normalizeCollections(reply: any): any {
     const claimedScore = detail.claimed_reward_score;
     const series = seriesConfig.filter((row: any) => Number(row.category) === CATEGORY)
         .sort((a: any, b: any) => a.display_order - b.display_order).map((row: any) => {
+            const starLevels = starConfig.filter((entry: any) => entry.series_id === row.series_id)
+                .sort((a: any, b: any) => a.star_level - b.star_level);
             const items = itemConfig.filter((item: any) => item.series_id === row.series_id)
                 .sort((a: any, b: any) => a.display_order - b.display_order).map((item: any) => {
                     const state: any = owned.get(String(item.item_id));
                     const starLevel = state?.star_level || 0;
                     const definition = getItemById(item.item_id);
-                    const nextStar = starConfig.find((entry: any) => entry.series_id === row.series_id && entry.star_level === starLevel + 1);
                     const scores = scoreConfig.find((entry: any) => entry.star_level === starLevel && Number(entry.category) === CATEGORY);
                     const unlocked = conditionsMet(row.unlock_condition_ids, owned) && conditionsMet(item.unlock_condition_ids, owned);
-                    const nextStarCosts = rewards(nextStar?.items_need || null, item.item_id);
+                    const starCosts = starLevels.map((entry: any) => ({
+                        starLevel: entry.star_level, costs: rewards(entry.items_need || null, item.item_id),
+                    }));
+                    const nextStarCosts = starCosts.find(entry => entry.starLevel === starLevel + 1)?.costs || [];
                     const copiesNeeded = nextStarCosts.find(cost => cost.itemId === item.item_id)?.count;
                     return {
                         id: item.item_id, name: definition?.name || `藏品${item.item_id}`, description: definition?.desc || '',
@@ -113,7 +117,7 @@ function normalizeCollections(reply: any): any {
                         displayed: quantity(display?.item_id) === String(item.item_id),
                         wished: (detail.wished || []).some((wish: any) => quantity(wish.collection_id) === String(item.item_id)),
                         requirements: [...conditionText(row.unlock_condition_ids), ...conditionText(item.unlock_condition_ids)],
-                        nextStarCosts, unlocked,
+                        nextStarCosts, starCosts, unlocked,
                         canUpgrade: unlocked && starLevel < 5 && !!copiesNeeded && BigInt(quantity(state?.own_count)) >= BigInt(copiesNeeded),
                     };
                 });

@@ -483,10 +483,11 @@ const plantingStrategyOptions = [
   { label: '最大普通肥净利润/时', value: 'max_fert_profit' },
   { label: '背包种子优先', value: 'bag_priority' },
   { label: '图鉴优先（普通图鉴）', value: 'illustrated' },
+  { label: '成长任务种子优先', value: 'growth_task' },
 ]
 
 const usesRankedSeedFallback = computed(() =>
-  !['preferred', 'bag_priority', 'illustrated'].includes(localStrategySettings.value.plantingStrategy),
+  !['preferred', 'bag_priority', 'illustrated', 'growth_task'].includes(localStrategySettings.value.plantingStrategy),
 )
 const secondPlantingStrategy = computed({
   get: () => {
@@ -504,7 +505,7 @@ const secondPlantingStrategy = computed({
 })
 const secondPlantingStrategyOptions = computed(() => {
   const first = localStrategySettings.value.plantingStrategy
-  const options = plantingStrategyOptions.filter(option => option.value !== first)
+  const options = plantingStrategyOptions.filter(option => option.value !== first && option.value !== 'growth_task')
   return usesRankedSeedFallback.value ? [{ label: '继续按第一策略选种', value: '' }, ...options] : options
 })
 
@@ -1772,6 +1773,10 @@ async function confirmDefaultPlanOperation() {
                         <BaseButton variant="secondary" @click="openBagSeedsDialog">背包种子</BaseButton>
                       </div>
                       <IllustratedPriorityPreview v-else-if="localStrategySettings.plantingStrategy === 'illustrated'" kind="farm" :account-id="currentAccountId" :connected="!isOffline" />
+                      <div v-else-if="localStrategySettings.plantingStrategy === 'growth_task'" class="base-field">
+                        <span class="base-field__label">策略说明</span>
+                        <div class="settings-preview">优先种植当前成长任务指定的作物</div>
+                      </div>
                       <div
                         v-else-if="!isOffline && !seedOptionsError && !['bag_priority', 'illustrated'].includes(localStrategySettings.plantingStrategy)"
                         class="base-field"
@@ -1831,7 +1836,7 @@ async function confirmDefaultPlanOperation() {
                       <div class="base-field">
                         <span class="base-field__label">自动种植兜底策略</span>
                         <div class="settings-preview">
-                          <span>任务种子 → 最高经验/时 → 最高净利润/时 → 白萝卜</span>
+                          <span>{{ localStrategySettings.plantingStrategy === 'growth_task' ? '最高经验/时 → 最高净利润/时 → 白萝卜' : '任务种子 → 最高经验/时 → 最高净利润/时 → 白萝卜' }}</span>
                         </div>
                       </div>
                       <p class="settings-note">前两项策略处理后仍有空地时，依次尝试以上种子。成长奖励由农场巡查定时领取，空地照常种植。</p>

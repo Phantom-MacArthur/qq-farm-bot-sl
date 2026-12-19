@@ -108,9 +108,9 @@ async function confirmRefresh() {
     return
   const ok = await commerceStore.refreshRare(String(currentAccountId.value || ''))
   if (ok)
-    toast.success('已看完广告，稀有种子已刷新')
+    toast.success('稀有种子已刷新')
   else
-    toast.error(error.value || '请在游戏内看广告换架，再重新读取货架')
+    toast.error(error.value || '未确认货架刷新，请重新读取货架')
 }
 
 async function confirmPurchase(quantity: number) {
@@ -168,16 +168,14 @@ onBeforeUnmount(() => {
           </template>
           <div class="rare-instructions">
             <p>每周一、周五 00:00 刷新，上架 4 件；已购买的保留，未购买的随刷新替换。</p>
-            <p>看广告刷新需要你在手机上自行看完广告，服务端只认广告平台回执，本工具无法代看。</p>
             <p>钻石刷新（30 钻石 1 次）目前没有抓包数据，暂无法实现。</p>
-            <p>自动流程每自然日只尝试一次广告刷新，失败即停，不会重复消耗。</p>
           </div>
         </NPopover>
       <NButton
         class="button-has-icon"
         type="primary"
         size="small"
-        :disabled="!currentAccountId || rareRefreshing || rarePurchasingIndex !== null"
+        :disabled="!currentAccountId || !rare || adRemaining <= 0 || rareRefreshing || rarePurchasingIndex !== null"
         :loading="rareRefreshing"
         @click="confirmRefresh"
       >

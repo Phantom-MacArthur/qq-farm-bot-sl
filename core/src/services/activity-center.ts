@@ -10,7 +10,7 @@ const LongModule = require('long');
 const { sendMsgAsync, GatewayError, getUserState } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { getItemById, getItemImageById, getEffectiveSellInfo, getMutantEffectsByIds } = require('../config/gameConfig');
-const { getServerTimeSec, getServerClockSample, getSystemDateKey } = require('../utils/utils');
+const { getServerTimeSec, getServerClockSample, getSystemDateKey, formatDateKeyInTimeZone } = require('../utils/utils');
 const { getBag, getBagItems } = require('./warehouse');
 const { getActivityWindows, getSellConditionContext } = require('./activity-windows');
 const { buildActivityGameplayBindings, resolveActivityGameplays } = require('./activity-gameplay-registry');
@@ -339,7 +339,7 @@ const {
     getBagItems,
     getMutantEffectsByIds,
     getActivityWindows,
-    getSystemDateKey,
+    getSystemDateKey: () => formatDateKeyInTimeZone(getServerTimeSec() * 1000, 'Asia/Shanghai'),
     reportActivityShare,
     int64String,
     int64Number,
@@ -351,6 +351,7 @@ const {
     activityWindowIsActive,
     serializeMutation,
     getActivityCenterSnapshot,
+    getUserState,
 });
 
 function readBagBalances(bagReply: any, currencyIds: string[]): Map<string, string> {
@@ -682,6 +683,7 @@ module.exports = {
     getCurrentTravelTrip: travelService.getCurrentTravelTrip,
     getOwnedTravelCardIds: travelService.getOwnedTravelCardIds,
     placeTravelItem: travelService.placeTravelItem,
+    placeTravelItemForAutomation: travelService.placeTravelItemForAutomation,
     sendTravelInvite: travelService.sendTravelInvite,
     sendTravelInviteFromCurrentList: travelService.sendTravelInviteFromCurrentList,
     acceptTravelInvite: travelService.acceptTravelInvite,

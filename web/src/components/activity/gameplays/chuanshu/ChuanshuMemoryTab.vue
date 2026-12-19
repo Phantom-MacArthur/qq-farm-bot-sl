@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
+import CollectionMaterialList from '@/components/illustrated/CollectionMaterialList.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import TravelItemIcon from './TravelItemIcon.vue'
@@ -41,8 +42,7 @@ function showRewards() {
 const rewards = computed(() => props.activity?.collection.rewards ?? [])
 /** 点开的明信片：只存 id，详情从最新 activity 里取，解锁成功后能立刻变成「已收录」 */
 const pickedCardId = ref('')
-/** 点开的藏品：详情弹层（描述 + 效果 + 获取途径） */
-const pickedCollection = ref<TravelCollectionDto | null>(null)
+const pickedCollectionId = ref('')
 const socialMode = ref<'gift' | 'request' | null>(null)
 const socialUid = ref('')
 const detailOverlay = ref<HTMLElement | null>(null)
@@ -58,13 +58,13 @@ function openSocial(mode: 'gift' | 'request') {
 function openCard(card: TravelCardDto) {
   socialMode.value = null
   pickedCardId.value = card.id
-  pickedCollection.value = null
+  pickedCollectionId.value = ''
   // 每张卡只查一次好友持卡，缓存由 store 持有
   if (!props.cardHolders?.[card.id])
     emit('load-holders', card.id)
 }
 function openCollection(item: TravelCollectionDto) {
-  pickedCollection.value = item
+  pickedCollectionId.value = item.id
   pickedCardId.value = ''
 }
 /** 点开的游历日记：存下标，配合 diaries 做上一封/下一封 */
@@ -73,7 +73,7 @@ const diaries = computed<TravelDiaryDto[]>(() => props.activity?.diaries ?? [])
 function openDiary(index: number) {
   diaryIndex.value = index
   pickedCardId.value = ''
-  pickedCollection.value = null
+  pickedCollectionId.value = ''
 }
 function stepDiary(step: number) {
   const next = diaryIndex.value + step
@@ -83,7 +83,7 @@ function stepDiary(step: number) {
 function closeDetail() {
   socialMode.value = null
   pickedCardId.value = ''
-  pickedCollection.value = null
+  pickedCollectionId.value = ''
   diaryIndex.value = -1
 }
 function onKeydown(event: KeyboardEvent) {
@@ -125,6 +125,14 @@ function diaryTime(ts: number) {
   return `${date.getFullYear()}.${pad(date.getMonth() + 1)}.${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 const collections = computed(() => props.activity?.collections ?? [])
+const pickedCollection = computed(() => collections.value.find(item => item.id === pickedCollectionId.value))
+const collectionQualities: Record<number, { label: string, accent: string }> = {
+  1: { label: '普通', accent: 'var(--ui-primary)' },
+  2: { label: '稀有', accent: 'var(--ui-blue)' },
+  3: { label: '珍品', accent: 'var(--ui-violet)' },
+  4: { label: '天工', accent: 'var(--ui-warning)' },
+}
+const pickedCollectionQuality = computed(() => collectionQualities[pickedCollection.value?.rarity ?? 0])
 const cardChip = computed(() => props.activity?.cardChip ?? null)
 /** 每日赠送 / 索要剩余次数（GetDailyQuota：{giveLeft:3, askLeft:1}） */
 const quota = computed(() => props.activity?.cardQuota ?? null)
@@ -513,19 +521,29 @@ function stars(count: number) {
             :style="pickedCollection.rarityColor ? { '--collect-tone': `#${pickedCollection.rarityColor}` } : null"
           >
             <img v-if="pickedCollection.image" :src="travelAsset(pickedCollection.image)" alt="">
-            <span class="sview__star">{{ stars(pickedCollection.rarity) }}</span>
           </div>
           <div class="sview__body">
-            <h3>{{ pickedCollection.name }}</h3>
+            <h3 class="sview__collection-name">
+              {{ pickedCollection.name }}
+              <b
+                v-if="pickedCollectionQuality"
+                class="sview__collection-quality"
+                :style="{ '--quality-accent': pickedCollectionQuality.accent }"
+              >{{ pickedCollectionQuality.label }}</b>
+            </h3>
             <p v-if="pickedCollection.effectDesc" class="sview__effect">
               {{ pickedCollection.effectDesc }}
             </p>
             <p class="sview__desc">
               {{ pickedCollection.desc || '暂无藏品描述。' }}
             </p>
-            <p class="sview__desc">
+            <p v-if="pickedCollection.city !== '熊猫基地'" class="sview__desc">
               {{ pickedCollection.wayDesc || '川蜀旅途中随机获得' }}
             </p>
+            <div v-if="pickedCollection.nextStarCosts?.length" class="sview__collection-materials">
+              <strong>{{ pickedCollection.activated ? '升至下一星需要' : '激活需要' }}</strong>
+              <CollectionMaterialList :costs="pickedCollection.nextStarCosts" />
+            </div>
           </div>
         </div>
       </div>
@@ -1121,6 +1139,32 @@ function stars(count: number) {
 .sview__card--card .sview__desc {
   margin: 0;
   font-size: inherit;
+}
+.sview__collection-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.sview__collection-quality {
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--quality-accent);
+  background: color-mix(in srgb, var(--quality-accent) 13%, transparent);
+  font-size: var(--ui-font-size-tiny-12);
+  font-weight: var(--fw-600);
+  line-height: 18px;
+  letter-spacing: normal;
+}
+.sview__collection-materials {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sview__collection-materials > strong {
+  color: var(--ui-ink);
+  font-size: var(--ui-font-size-small-13);
+  font-weight: var(--fw-600);
 }
 .sview__art--card img {
   position: absolute;

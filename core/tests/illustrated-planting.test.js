@@ -9,7 +9,7 @@ function harness({
     strategy = 'illustrated', stock = strategy === 'illustrated' ? [1] : [], rankedFallback = '',
     preferredSeed = strategy === 'preferred' ? 1 : 0, gold = 1000, confirmedGold = gold, purchaseError,
     shopSeeds = [1, 2, 3, 4], shopUnitCounts = {}, activityEnd = 0, eligibleActivityLands = [],
-    growthTarget = null,
+    growthTarget = null, shopCurrencies = {},
     useTaskSeedFallback = !!growthTarget,
 } = {}) {
     const calls = [];
@@ -28,6 +28,7 @@ function harness({
         getPlantNameBySeedId: String,
         getPlantGrowTime: () => 0,
         getAllSeeds: () => [{ seedId: 2, name: '大白菜' }],
+        getShopGoodsById: id => ({ shop_id: 2, item_id: id, item_count: shopUnitCounts[id] || 1, price_id: shopCurrencies[id] ?? 1001 }),
     };
     const api = {
         getAllLands: async () => ({ lands }),
@@ -99,8 +100,20 @@ function harness({
         module: box, exports: box.exports, mocks, console, process: { env: {} },
         require: name => imports[name] || (name.startsWith('node:') || name === 'protobufjs' ? require(name) : {}),
     });
-    return { calls, run: () => box.exports.autoPlantEmptyLands([], empty(), { knownLands: lands, useTaskSeedFallback }) };
+    return { calls, purchaseGrowthTaskSeed: box.exports.purchaseGrowthTaskSeed, run: () => box.exports.autoPlantEmptyLands([], empty(), { knownLands: lands, useTaskSeedFallback }) };
 }
+
+test('growth-task purchases require the exact quantity, matching gold currency and confirmed task progress', async () => {
+    const h = harness({ strategy: 'growth_task', shopUnitCounts: { 2: 2 } });
+    assert.equal(await h.purchaseGrowthTaskSeed('大白菜', 3, async () => true), false);
+    assert.equal(await h.purchaseGrowthTaskSeed('大白菜', 4, async () => false), false);
+    assert.equal(await h.purchaseGrowthTaskSeed('大白菜', 4, async () => true), true);
+    assert.deepEqual(h.calls, [{ kind: 'buy', id: 2, count: 2 }]);
+
+    const diamondShop = harness({ strategy: 'growth_task', shopCurrencies: { 2: 1004 } });
+    assert.equal(await diamondShop.purchaseGrowthTaskSeed('大白菜', 4, async () => true), false);
+    assert.deepEqual(diamondShop.calls, []);
+});
 
 test('automatic planting only uses the task seed when the first two strategies leave empty plots', async () => {
     const target = { taskId: 100008, cropName: '大白菜', remaining: 3 };
@@ -118,6 +131,19 @@ test('automatic planting only uses the task seed when the first two strategies l
         { kind: 'plant', id: 2, count: 3 },
         { kind: 'buy', id: 20002, count: 3 },
         { kind: 'plant', id: 20002, count: 3 },
+    ]);
+});
+
+test('the growth-task strategy plants the required crop before the configured second strategy', async () => {
+    const h = harness({
+        strategy: 'growth_task', fallback: 'bag_priority', stock: [1],
+        growthTarget: { taskId: 100008, cropName: '大白菜', remaining: 3, updatedAt: 1 },
+    });
+    await h.run();
+    assert.deepEqual(h.calls, [
+        { kind: 'buy', id: 2, count: 3 },
+        { kind: 'plant', id: 2, count: 3 },
+        { kind: 'plant', id: 1, count: 3 },
     ]);
 });
 

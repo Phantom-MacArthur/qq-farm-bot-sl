@@ -1,4 +1,4 @@
-import { beginDailyCheck, isDailyComplete, recordDailyMark } from './daily-completion';
+import { beginDailyCheck, isDailyComplete, recordDailyMark, REWARD_CHECK_INTERVAL_MS } from './daily-completion';
 const { Buffer } = require('node:buffer');
 /**
  * 商城自动购买
@@ -535,7 +535,7 @@ async function checkAndBuyFertilizerBoth(options: any, propagateErrors: boolean 
 // 商品自身的 is_available / promotion_end_time 判断，不再硬编码绝对时间戳，过期自动失效。
 const COUPON_GIFT_GOODS_ID: number = 1061;
 const COUPON_CURRENCY_ID: number = 1002; // 点券
-const COUPON_GIFT_CHECK_INTERVAL_MS: number = 10 * 60 * 1000;
+const COUPON_GIFT_CHECK_INTERVAL_MS: number = REWARD_CHECK_INTERVAL_MS;
 const COUPON_GIFT_ACTION = 'mall_coupon_gift_buy';
 
 function parseMallPriceInfo(raw: any): { currencyId: number; price: number } {

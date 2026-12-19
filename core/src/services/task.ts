@@ -4,7 +4,7 @@ import taskCatalog from '../gameConfig/ranch/MCTask.json';
  * 任务系统 - 自动领取任务奖励
  */
 
-const { isAutomationOn } = require('../models/store');
+const { isAutomationOn, getPlantingStrategy } = require('../models/store');
 const { sendMsgAsync } = require('../utils/network');
 const { types } = require('../utils/proto');
 const { toLong, toNum, log, logWarn, sleep, getSystemDateKey } = require('../utils/utils');
@@ -13,6 +13,9 @@ const { recordFarmReward } = require('./farm-reward-history');
 
 const growthPlantingTasks = new Map(taskCatalog
     .filter(task => task.task_type === '成长任务' && task.condition === '种植N个X种子')
+    .map(task => [task.id, task.desc]));
+const growthSeedPurchaseTasks = new Map(taskCatalog
+    .filter(task => task.task_type === '成长任务' && task.condition === '购买道具')
     .map(task => [task.id, task.desc]));
 const GROWTH_CHECK_INTERVAL_MS = 60_000;
 let growthSnapshot: { tasks: any[]; at: number } | null = null;
@@ -46,23 +49,53 @@ function getGrowthPlantingTarget(): { taskId: number; cropName: string; remainin
 let checking: boolean = false;
 let taskClaimLastAt: number = 0;
 
+function getGrowthSeedPurchaseTarget(tasks: any[]) {
+    const current = tasks.find(task => task.is_unlocked && !task.is_claimed);
+    if (!current) return null;
+    const taskId = toNum(current.id);
+    const description = growthSeedPurchaseTasks.get(taskId);
+    const match = /^购买\s*([1-9]\d*)\s*个\s*(.+)种子$/.exec(description || '');
+    const progress = toNum(current.progress);
+    const total = toNum(current.total_progress);
+    if (!match || (current.desc && current.desc.replace(/\s+/g, '') !== description?.replace(/\s+/g, ''))
+        || total !== Number(match[1]) || !Number.isSafeInteger(progress) || progress < 0 || progress >= total) return null;
+    return { taskId, cropName: match[2], remaining: total - progress };
+}
+
 /** 复用农场巡查节拍检查成长奖励。 */
-async function checkAndClaimGrowthTasks(canContinue: () => boolean): Promise<void> {
-    if (!canContinue() || checking || Date.now() < nextGrowthCheckAt) return;
+async function checkAndClaimGrowthTasks(canContinue: () => boolean, { buySeed = false } = {}): Promise<void> {
+    if (!canContinue() || checking || (!buySeed && Date.now() < nextGrowthCheckAt)) return;
     checking = true;
     nextGrowthCheckAt = Date.now() + GROWTH_CHECK_INTERVAL_MS;
     try {
         let tasks = await readGrowthTasks();
         const canClaim = () => canContinue() && isAutomationOn('task');
-        if (!canClaim()) return;
-        if (await completeClientReportedTasks(tasks, canClaim) && canClaim()) tasks = await readGrowthTasks();
-        const claimable = analyzeTaskList(tasks, 'growth');
-        let needsReadback = false;
-        for (const task of claimable) {
-            if (!canClaim() || !await doClaim(task)) break;
-            needsReadback ||= !growthSnapshot?.at;
+        const canBuy = () => buySeed && canContinue() && getPlantingStrategy() === 'growth_task';
+        const claimed = new Set<number>();
+        let triedBuying = false;
+        while (canContinue()) {
+            if (canClaim() && await completeClientReportedTasks(tasks, canClaim) && canClaim()) tasks = await readGrowthTasks();
+            const task = canClaim() ? analyzeTaskList(tasks, 'growth').find(task => !claimed.has(task.id)) : undefined;
+            if (task) {
+                if (!await doClaim(task)) break;
+                claimed.add(task.id);
+                if (!canContinue()) break;
+                tasks = growthSnapshot?.at ? growthSnapshot.tasks : await readGrowthTasks();
+                continue;
+            }
+            if (triedBuying || !canBuy()) break;
+            const target = getGrowthSeedPurchaseTarget(tasks);
+            if (!target) break;
+            triedBuying = true;
+            const { purchaseGrowthTaskSeed } = require('./farm/planting');
+            const submitted = await purchaseGrowthTaskSeed(target.cropName, target.remaining, async () => {
+                if (!canBuy()) return false;
+                tasks = await readGrowthTasks();
+                const latest = getGrowthSeedPurchaseTarget(tasks);
+                return canBuy() && latest?.taskId === target.taskId && latest.remaining === target.remaining;
+            });
+            if (submitted && canContinue()) tasks = await readGrowthTasks();
         }
-        if (needsReadback && canContinue()) await readGrowthTasks();
     } catch (error: any) {
         logWarn('任务', `成长任务检查失败：${errorDetail(error)}`);
     } finally {

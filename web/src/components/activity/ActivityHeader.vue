@@ -13,6 +13,8 @@ const props = defineProps<{
   currencyName?: string
   loading?: boolean
   showRefresh?: boolean
+  followTheme?: boolean
+  showRefreshLabel?: boolean
 }>()
 
 defineEmits<{
@@ -20,7 +22,6 @@ defineEmits<{
   refresh: []
 }>()
 
-// 活动页只有浅色设计，标题栏跟随活动保持浅色，不随全站深色切换。
 const lightOverrides = createNaiveThemeOverrides(false)
 
 const DAY_MS = 86400000
@@ -59,8 +60,8 @@ const meta = computed(() => {
 </script>
 
 <template>
-  <NConfigProvider :theme="null" :theme-overrides="lightOverrides" abstract>
-    <header class="activity-header">
+  <NConfigProvider :theme="followTheme ? undefined : null" :theme-overrides="followTheme ? undefined : lightOverrides" abstract>
+    <header class="activity-header" :class="{ 'activity-header--light': !followTheme }">
       <NButton secondary circle class="activity-header__back" title="返回活动列表" aria-label="返回活动列表" @click="$emit('back')">
         <template #icon>
           <span class="i-carbon-arrow-left" />
@@ -83,7 +84,7 @@ const meta = computed(() => {
         </div>
         <RefreshButton
           v-if="showRefresh"
-          icon-only
+          :icon-only="!showRefreshLabel"
           title="刷新活动数据"
           :loading="loading"
           :disabled="loading"
@@ -95,14 +96,18 @@ const meta = computed(() => {
 </template>
 
 <style scoped>
-.activity-header {
+.activity-header--light {
   --ui-bg: #f3f5ef;
   --ui-ink: #243028;
   --ui-muted: #6d776f;
   --ui-border: rgba(58, 86, 68, 0.1);
+  --ui-primary: #2f7a52;
+  --ui-primary-soft: #e4f1e7;
   --ui-warning: #b07a32;
   --ui-warning-soft: #fbf2e3;
+}
 
+.activity-header {
   position: absolute;
   z-index: 20;
   inset: 0 0 auto;
@@ -173,8 +178,8 @@ h1 {
   flex: none;
   padding: 1px 8px;
   border-radius: 999px;
-  color: #2f7a52;
-  background: #e4f1e7;
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
   font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 18px;

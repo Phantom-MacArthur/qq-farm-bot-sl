@@ -116,7 +116,7 @@ async function createInstallation(t) {
     const moduleSource = fn => `const fs = require('node:fs');\nconst path = require('node:path');\n(${fn})();\n`;
 
     for (const file of [
-        'tools/service-control.mjs', 'tools/prebuilt-artifacts.cjs', 'tools/publish-dist.cjs',
+        'tools/service-control.mjs', 'tools/prebuilt-artifacts.cjs', 'tools/publish-dist.cjs', 'tools/github-proxy.cjs',
         'core/src/services/update-plan.js', 'core/src/services/release-compat.js',
     ]) {
         copy(path.join(repoRoot, file), file);
@@ -171,6 +171,14 @@ if (process.argv.includes('install')) {
     write('core/dist/runtime/runtime-engine.js', '');
     write('core/dist/host-fingerprint', 'host-fingerprint');
     write('core/dist/config/config.js', "const DEFAULT_CLIENT_VERSION = 'QQ-test';\nconst DEFAULT_WX_CLIENT_VERSION = 'WX-test';");
+    for (const file of [
+        'gameConfig/ItemInfo.json', 'gameConfig/Plant.json', 'gameConfig/plant_images/manifest.json',
+        'proto/activitypb.proto', 'proto/ranchlabpb.proto', 'proto/ranchdecorpb.proto',
+        'utils/tsdk.wasm', 'utils/tsdk-wx.wasm',
+    ]) {
+        write(`core/src/${file}`, 'fixture');
+        write(`core/dist/resources/${file}`, 'fixture');
+    }
     const setTarget = (version, withArtifacts = true) => {
         write('target-version', version);
         if (withArtifacts) {

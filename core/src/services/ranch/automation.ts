@@ -36,7 +36,7 @@ let cycleChanged = false;
 let ownRecheckUsed = false;
 const completedPhases = new Set<string>();
 const completedSteps = new Set<string>();
-const BOOK_CHECKS = [['normal', 'ranch_illustrated_normal'], ['giant', 'ranch_illustrated_giant']] as const;
+const BOOK_CHECKS = [['normal', 'ranch_illustrated_normal'], ['giant', 'ranch_illustrated_giant'], ['shiny', 'ranch_illustrated_shiny']] as const;
 let nextRewardAttemptAt = 0;
 let shedCheckPending = true;
 let shedNotifyRevision = 0;
@@ -163,7 +163,7 @@ function ownRoutinePending(auto: RanchAutomationConfig): boolean {
         || isRanchMarketEnabled(auto) && marketCheckPending);
 }
 
-function bookDueAt(key: typeof BOOK_CHECKS[number][1]): number {
+function rewardCheckDueAt(key: typeof BOOK_CHECKS[number][1] | 'ranch_task'): number {
     const lastAt = getLastRewardCheckAt(key);
     return lastAt ? lastAt + REWARD_CHECK_INTERVAL_MS : 0;
 }
@@ -173,7 +173,8 @@ function ranchRewardAt(auto: RanchAutomationConfig): number {
     const nextAt = Math.min(
         auto.ranch_share ? rewardDueAt(daily.getShareRoutineState()) : Infinity,
         auto.ranch_daily_benefit ? rewardDueAt(daily.getBenefitRoutineState()) : Infinity,
-        ...(auto.ranch_illustrated ? BOOK_CHECKS.map(([, key]) => bookDueAt(key)) : []),
+        auto.ranch_task ? rewardCheckDueAt('ranch_task') : Infinity,
+        ...(auto.ranch_illustrated ? BOOK_CHECKS.map(([, key]) => rewardCheckDueAt(key)) : []),
     );
     return Math.max(nextAt, nextRewardAttemptAt, retryAt);
 }
@@ -501,7 +502,7 @@ async function run(options: RoutineOptions = {}): Promise<void> {
 
             async function checkBooks(): Promise<void> {
                 for (const [kind, key] of BOOK_CHECKS) {
-                    if (!enabled('ranch_illustrated') || Date.now() < bookDueAt(key)) continue;
+                    if (!enabled('ranch_illustrated') || Date.now() < rewardCheckDueAt(key)) continue;
                     checkpoint();
                     recordRewardCheck(key);
                     completedSteps.delete(`claimIllustrated:${JSON.stringify({ kind })}`);
@@ -524,7 +525,19 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                 }
             }
 
+            async function checkTaskRewards(): Promise<void> {
+                if (!enabled('ranch_task') || Date.now() < rewardCheckDueAt('ranch_task')) return;
+                checkpoint();
+                const canClaim = () => enabled('ranch_task') && !shouldYield();
+                if (!daily.areDailyTasksDone()) await daily.claimTasks(canClaim);
+                checkpoint();
+                await daily.checkGrowthTasks(canClaim);
+                recordRewardCheck('ranch_task');
+                markStep();
+            }
+
             if (rewardsOnly) {
+                await checkTaskRewards();
                 await checkBooks();
                 await claimDailyRewards();
                 defer();
@@ -532,18 +545,7 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                 return;
             }
 
-            await phase('daily-tasks', async () => {
-                if (!enabled('ranch_task') || daily.areDailyTasksDone()) return;
-                checkpoint();
-                await daily.claimTasks(() => enabled('ranch_task') && !shouldYield());
-                markStep();
-            });
-
-            await phase('growth-tasks', async () => {
-                checkpoint();
-                await daily.checkGrowthTasks(() => enabled('ranch_task') && !shouldYield());
-                markStep();
-            });
+            await phase('task-rewards', checkTaskRewards);
 
             await phase('harvest', async () => {
                 if (await act('ranch_harvest', 'harvest', { all: true })) completedPhases.delete('buy');

@@ -314,9 +314,13 @@ const editionCounts = computed(() => {
   }
   return new Map([...periods].map(([name, set]) => [name, set.size]))
 })
-/** 进行中页签的卡片：限时活动在前，常驻条目紧随其后。 */
 const activeCards = computed(() => [...currentActivities.value, ...standingActivities.value])
 const showGiftCode = computed(() => props.space === 'farm' && currentTab.value === 'active')
+const activeEntries = computed(() => [
+  ...activeCards.value.filter(activityCanOpen),
+  ...(showGiftCode.value ? ['gift-code' as const] : []),
+  ...activeCards.value.filter(activity => !activityCanOpen(activity)),
+])
 /** 标题栏计数：按当前页签切换口径，「进行中」统计页签内的活动数，「往期活动」统计已结束数。 */
 const activitySummary = computed(() => {
   if (!catalogAvailable.value && !hasActivities.value && !showGiftCode.value)
@@ -425,55 +429,56 @@ useReconnectRefresh(() => load(true))
         <!-- 进行中：限时活动与常驻条目统一用卡片；常驻用橙黄描边区分。 -->
         <section v-if="currentTab === 'active'" class="picker-section picker-section--active" aria-label="进行中活动">
           <div class="picker-list">
-            <button
-              v-for="activity in activeCards"
-              :key="activity.id"
-              type="button"
-              class="activity-entry"
-              :class="[
-                `activity-entry--${activityStatus(activity)}`,
-                {
-                  'activity-entry--supported': activityCanOpen(activity),
-                  'activity-entry--standing': isStandingActivity(activity),
-                },
-              ]"
-              :disabled="!activityCanOpen(activity)"
-              @click="openActivity(activity)"
-            >
-              <span class="activity-entry__topline">
-                <span class="activity-entry__ident">
-                  <span class="activity-entry__icon"><PetMascot v-if="activity.gameplayKey === 'pet'" stage="puppy" class="activity-entry__pet" /><img v-else-if="activityIconSrc(activity)" :src="activityIconSrc(activity)" alt="" width="36" height="36" style="object-fit: contain"><span v-else class="i-carbon-calendar" /></span>
-                  <span class="activity-entry__name">{{ activityDisplayName(activity) }}</span>
+            <template v-for="activity in activeEntries" :key="activity === 'gift-code' ? activity : activity.id">
+              <button
+                v-if="activity !== 'gift-code'"
+                type="button"
+                class="activity-entry"
+                :class="[
+                  `activity-entry--${activityStatus(activity)}`,
+                  {
+                    'activity-entry--supported': activityCanOpen(activity),
+                    'activity-entry--standing': isStandingActivity(activity),
+                  },
+                ]"
+                :disabled="!activityCanOpen(activity)"
+                @click="openActivity(activity)"
+              >
+                <span class="activity-entry__topline">
+                  <span class="activity-entry__ident">
+                    <span class="activity-entry__icon"><PetMascot v-if="activity.gameplayKey === 'pet'" stage="puppy" class="activity-entry__pet" /><img v-else-if="activityIconSrc(activity)" :src="activityIconSrc(activity)" alt="" width="36" height="36" style="object-fit: contain"><span v-else class="i-carbon-calendar" /></span>
+                    <span class="activity-entry__name">{{ activityDisplayName(activity) }}</span>
+                  </span>
+                  <span class="activity-entry__status">{{ isStandingActivity(activity) ? '常驻' : activityStatusLabel(activity) }}</span>
                 </span>
-                <span class="activity-entry__status">{{ isStandingActivity(activity) ? '常驻' : activityStatusLabel(activity) }}</span>
-              </span>
-              <span class="activity-entry__period">
-                <span class="activity-entry__period-text">{{ isStandingActivity(activity) ? standingPeriod(activity) : formatActivityPeriod(activity) }}</span>
-                <span class="activity-entry__hint">
-                  <span v-if="activityCanOpen(activity)">{{ linksToPetTravel(activity) ? '前往宠物旅行' : '查看详情' }} <span class="i-carbon-arrow-right" /></span>
-                  <span v-else-if="activityStatus(activity) === 'upcoming'">活动未开始 <span class="i-carbon-locked" /></span>
-                  <span v-else>暂未支持详情 <span class="i-carbon-locked" /></span>
+                <span class="activity-entry__period">
+                  <span class="activity-entry__period-text">{{ isStandingActivity(activity) ? standingPeriod(activity) : formatActivityPeriod(activity) }}</span>
+                  <span class="activity-entry__hint">
+                    <span v-if="activityCanOpen(activity)">{{ linksToPetTravel(activity) ? '前往宠物旅行' : '查看详情' }} <span class="i-carbon-arrow-right" /></span>
+                    <span v-else-if="activityStatus(activity) === 'upcoming'">活动未开始 <span class="i-carbon-locked" /></span>
+                    <span v-else>暂未支持详情 <span class="i-carbon-locked" /></span>
+                  </span>
                 </span>
-              </span>
-            </button>
-            <button
-              v-if="showGiftCode"
-              type="button"
-              class="activity-entry activity-entry--active activity-entry--supported activity-entry--standing"
-              @click="giftCodeOpen = true"
-            >
-              <span class="activity-entry__topline">
-                <span class="activity-entry__ident">
-                  <span class="activity-entry__icon"><span class="i-carbon-gift" /></span>
-                  <span class="activity-entry__name">口令码兑换</span>
+              </button>
+              <button
+                v-else
+                type="button"
+                class="activity-entry activity-entry--active activity-entry--supported activity-entry--standing"
+                @click="giftCodeOpen = true"
+              >
+                <span class="activity-entry__topline">
+                  <span class="activity-entry__ident">
+                    <span class="activity-entry__icon"><span class="i-carbon-gift" /></span>
+                    <span class="activity-entry__name">口令码兑换</span>
+                  </span>
+                  <span class="activity-entry__status">常驻</span>
                 </span>
-                <span class="activity-entry__status">常驻</span>
-              </span>
-              <span class="activity-entry__period">
-                <span class="activity-entry__period-text">长期开放</span>
-                <span class="activity-entry__hint">查看详情 <span class="i-carbon-arrow-right" /></span>
-              </span>
-            </button>
+                <span class="activity-entry__period">
+                  <span class="activity-entry__period-text">长期开放</span>
+                  <span class="activity-entry__hint">查看详情 <span class="i-carbon-arrow-right" /></span>
+                </span>
+              </button>
+            </template>
           </div>
         </section>
 

@@ -218,15 +218,16 @@ test('worker unified scheduler checks mystery shop at due time and stops after d
     const noop = () => {};
     const modules = {
         'node:worker_threads': {},
-        '../config/config': { CONFIG: { farmCheckIntervalMin: 600000, farmCheckIntervalMax: 600000, friendCheckIntervalMin: 600000, friendCheckIntervalMax: 600000 } },
+        '../config/config': { CONFIG: { farmCheckIntervalMin: 1800000, farmCheckIntervalMax: 1800000, friendCheckIntervalMin: 1800000, friendCheckIntervalMax: 1800000 } },
         '../config/automation-modules': require('../dist/config/automation-modules'),
         '../config/fertilizer-strategy': require('../dist/config/fertilizer-strategy'),
-        '../models/store': { getAutomation: () => auto, applyConfigSnapshot: snapshot => { if (snapshot.automation) auto = snapshot.automation; return snapshot; } },
+        '../models/store': { getAutomation: () => auto, getPlantingStrategy: () => 'preferred', applyConfigSnapshot: snapshot => { if (snapshot.automation) auto = snapshot.automation; return snapshot; } },
         '../services/status': { setRecordGoldExpHook: noop },
         '../services/farm-activity-events': { farmActivityEvents: { on: noop } },
         '../services/email': { configureEmailClaim: noop },
         '../services/farm': { refreshFarmCheckLoop: noop },
         '../services/friend': { refreshFriendCheckLoop: noop },
+        '../services/ranch/automation': { getRoutineState: () => ({ nextCheckAt: Infinity }) },
         '../services/solar-calendar-auto': {
             SOLAR_CALENDAR_AUTOMATION_KEYS: require('../dist/services/solar-calendar-auto').SOLAR_CALENDAR_AUTOMATION_KEYS,
         },
@@ -250,7 +251,7 @@ test('worker unified scheduler checks mystery shop at due time and stops after d
         '../utils/low-priority-gate': { isGatewayHealthyForBusiness: () => true },
         '../utils/network': { getGatewayLoad: () => ({}), networkEvents: { on: noop } },
         '../utils/request-context': { runWithRequestClass: (_kind, fn) => fn() },
-        '../utils/utils': { setLogHook: noop, randomIntervalMs: () => 600000 },
+        '../utils/utils': { setLogHook: noop, randomIntervalMs: () => 1800000 },
     };
     class ClockDate extends Date {
         static now() { return now; }
@@ -278,12 +279,12 @@ test('worker unified scheduler checks mystery shop at due time and stops after d
     assert.equal(checks, 0);
     await advance(1);
     assert.equal(checks, 1);
-    await advance(5 * 60000 - 1);
+    await advance(10 * 60000 - 1);
     assert.equal(checks, 1);
     await advance(1);
     assert.equal(checks, 2);
     worker.configure({ automation: automation() });
-    await advance(5 * 60000);
+    await advance(10 * 60000);
     assert.equal(checks, 2);
     assert.equal(resets, 1);
     worker.stop();

@@ -187,7 +187,10 @@ function serializePurchase<T>(operation: () => Promise<T>): Promise<T> {
     return result;
 }
 
-async function purchaseMallProduct(goodsIdInput: unknown, countInput: unknown, slotTypeInput: unknown = 1, expectedPrice?: any): Promise<any> {
+async function purchaseMallProduct(
+    goodsIdInput: unknown, countInput: unknown, slotTypeInput: unknown = 1, expectedPrice?: any, subSlotTypeInput: unknown = 0,
+    lifecycle?: { beforeSubmit: () => boolean, onConfirmed: () => void },
+): Promise<any> {
     const goodsId = positiveInteger(goodsIdInput, 'INVALID_GOODS_ID', 'goodsId');
     const count = positiveInteger(countInput, 'INVALID_PURCHASE_COUNT', 'count');
     if (count > 9999) throw businessError('INVALID_PURCHASE_COUNT', 'count exceeds 9999');
@@ -195,7 +198,7 @@ async function purchaseMallProduct(goodsIdInput: unknown, countInput: unknown, s
     return serializePurchase(async () => {
         const slotType = Number(slotTypeInput);
         if (slotType !== 1 && slotType !== 4 && slotType !== 5) throw businessError('INVALID_MALL_SLOT', '不支持的商城分页');
-        const before = await getMallCatalog(slotType, 0);
+        const before = await getMallCatalog(slotType, subSlotTypeInput);
         const goods = before.goods.find((entry: any) => entry.id === goodsId);
         if (!goods) throw businessError('GOODS_NOT_FOUND', 'Mall goods not found');
         if (goods.purchaseStatus === 'sold_out') throw businessError('GOODS_SOLD_OUT', goods.unavailableReason);
@@ -217,10 +220,12 @@ async function purchaseMallProduct(goodsIdInput: unknown, countInput: unknown, s
             throw businessError('INSUFFICIENT_BALANCE', 'Insufficient currency balance');
         }
 
+        if (lifecycle && !lifecycle.beforeSubmit()) return null;
         const reply = await mallService.purchaseMallGoods(goodsId, count);
+        lifecycle?.onConfirmed();
         const rewards = (Array.isArray(reply?.reward_items) ? reply.reward_items : []).map((item: any) => itemDto(item));
         let catalog = null;
-        try { catalog = await getMallCatalog(slotType, 0); } catch {}
+        try { catalog = await getMallCatalog(slotType, subSlotTypeInput); } catch {}
         return {
             purchase: {
                 goodsId: Math.max(0, toNum(reply?.goods_id)),

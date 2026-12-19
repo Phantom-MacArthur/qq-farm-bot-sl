@@ -3,14 +3,14 @@ import { createHash } from 'node:crypto';
 export const REWARD_CHECK_INTERVAL_MS = 60 * 60_000;
 const DAILY = ['farm_task', 'farm_daily_share', 'farm_free_gifts', 'farm_month_card_gift', 'farm_vip_gift', 'ranch_task', 'ranch_share', 'ranch_daily_benefit',
     'mall_coupon_gift_buy', 'ranch_coupon_gift_buy'] as const;
-const ACTIVITY = ['yishu_claim_seed', 'yishu_share'] as const;
+const ACTIVITY = ['yishu_claim_seed', 'yishu_share', 'qingmei_daily_seed', 'qingmei_seed_purchase'] as const;
 export type DailyAction = typeof DAILY[number] | typeof ACTIVITY[number];
 type RewardCheck = 'farm' | 'ranch_task' | 'ranch_share' | 'ranch_daily_benefit'
-    | 'ranch_illustrated_normal' | 'ranch_illustrated_giant' | 'friend_applications';
+    | 'ranch_illustrated_normal' | 'ranch_illustrated_giant' | 'ranch_illustrated_shiny' | 'friend_applications';
 type Result = 'completed' | 'pending_confirmation';
 type Mark = { status: Result; at: number; count?: string };
 type DayRecord = { dateKey: string; mark?: Mark; items?: Record<string, Mark> };
-type PeriodicCheck = RewardCheck | 'farm_auto_sell';
+type PeriodicCheck = RewardCheck | 'farm_auto_sell' | 'pet_auto_feed' | 'farm_growth_seed_buy';
 type LedgerFile = { version: 1; operations: Partial<Record<DailyAction, DayRecord>>; checks?: Partial<Record<PeriodicCheck, number>> };
 type Context = { file: string; dateKey: string };
 type Ticket = Context & { action: DailyAction };
@@ -19,7 +19,7 @@ const cache = new Map<string, LedgerFile>();
 
 function useGameDate(action: DailyAction): boolean {
     return action === 'ranch_task' || action === 'ranch_share' || action === 'ranch_daily_benefit' || action === 'yishu_claim_seed' || action === 'yishu_share'
-        || action === 'mall_coupon_gift_buy' || action === 'ranch_coupon_gift_buy';
+        || action === 'mall_coupon_gift_buy' || action === 'ranch_coupon_gift_buy' || action === 'qingmei_daily_seed' || action === 'qingmei_seed_purchase';
 }
 
 function accountLedgerFile(): string | null {

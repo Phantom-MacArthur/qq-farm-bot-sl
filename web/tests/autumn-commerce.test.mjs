@@ -24,6 +24,7 @@ function store(t, name, api, account = 'a') {
   const imports = {
     '@/api': { __esModule: true, default: api, getApiErrorMessage: value => value?.message || 'error' },
     '@/utils/request-guard': loadSource('utils/request-guard'),
+    '@/stores/toast': loadSource('stores/toast'),
   }
   const exports = loadSource(`stores/${name}`, id => imports[id] || require(id))
   return { value: exports[name === 'commerce' ? 'useCommerceStore' : 'useActivityCenterStore'](pinia), select: id => current = id }

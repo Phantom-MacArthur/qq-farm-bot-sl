@@ -199,7 +199,7 @@ test('mailbox runs with hourly rewards across midnight and respects its own swit
     const modules = {
         'node:worker_threads': {},
         '../config/config': { CONFIG: { timeZone: 'Asia/Shanghai' } },
-        '../models/store': { getAutomation: () => automation, applyConfigSnapshot: value => value },
+        '../models/store': { getAutomation: () => automation, getPlantingStrategy: () => 'preferred', applyConfigSnapshot: value => value },
         '../services/email': email,
         '../services/illustrated': { clearIllustratedNew: noop },
         '../services/ranch/transport': { isUnlocked: () => false },

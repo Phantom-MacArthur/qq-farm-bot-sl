@@ -18,8 +18,8 @@ const KNOWN_FRIEND_GIDS_DIR: string = getDataFile('known_friend_gids');
 // 别的账号进程只读，避免多进程同时改同一个 JSON 互相覆盖。
 const YISHU_SHARE_KEYS_DIR: string = getDataFile('yishu_share_keys');
 
-const ALLOWED_PLANTING_STRATEGIES: PlantingStrategy[] = ['preferred', 'level', 'max_exp', 'max_fert_exp', 'max_profit', 'max_fert_profit', 'bag_priority', 'illustrated'];
-const ALLOWED_BAG_SEED_FALLBACK_STRATEGIES = ALLOWED_PLANTING_STRATEGIES;
+const ALLOWED_BAG_SEED_FALLBACK_STRATEGIES: BagSeedFallbackStrategy[] = ['preferred', 'level', 'max_exp', 'max_fert_exp', 'max_profit', 'max_fert_profit', 'bag_priority', 'illustrated'];
+const ALLOWED_PLANTING_STRATEGIES: PlantingStrategy[] = [...ALLOWED_BAG_SEED_FALLBACK_STRATEGIES, 'growth_task'];
 const PUSHOO_CHANNELS: Set<string> = new Set([
     'webhook', 'qmsg', 'serverchan', 'pushplus', 'pushplushxtrip',
     'dingtalk', 'wecom', 'bark', 'gocqhttp', 'onebot', 'atri',
@@ -119,6 +119,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         rare_shop_stagger_minutes: 0,
         rare_shop_only_missing_illustrated: false,
         sell: true,
+        pet_auto_feed: false,
         fertilizer: 'none',
         fertilizer_multi_season: true,
         fertilizer_land_types: [...DEFAULT_FERTILIZER_LAND_TYPES],
@@ -131,7 +132,7 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         show_manual_fertilizer: true,
         ...ACTIVITY_AUTOMATION_DEFAULTS,
         close_friend_auto_enabled: false,
-        close_friend_auto_interval_minutes: 30,
+        close_friend_auto_interval_minutes: 60,
         close_friend_auto_gids: [],
         close_friend_auto_place_item: true,
         close_friend_auto_claim_reward: true,

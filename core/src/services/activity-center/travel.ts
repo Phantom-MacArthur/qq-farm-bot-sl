@@ -830,7 +830,7 @@ function createTravelService(deps: any) {
     }
 
     async function readInfo() {
-        const reply = await rpc('GetTravelInfo', 'TravelGetTravelInfoReply', 'TravelGetTravelInfoReply');
+        const reply = await rpc('GetTravelInfo', 'TravelGetTravelInfoRequest', 'TravelGetTravelInfoReply');
         const data = plainReply(reply);
         if (!data) fail('服务端未返回旅行状态');
         // 服务端给出「已领」特征时记下结算单，后续回包丢标记也不会再判待领。
@@ -850,7 +850,8 @@ function createTravelService(deps: any) {
             for (const delay of delays) {
                 if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
                 try {
-                    return await rpc(method, type, type, {}, false, true);
+                    const requestType = method === 'ListSentInvites' ? 'TravelListSentInvitesRequest' : type;
+                    return await rpc(method, requestType, type, {}, false, true);
                 } catch (error: any) {
                     lastError = error;
                     if (Number(error?.code) !== 1000032 && !/1000032|网络繁忙|busy|timeout|超时/i.test(String(error?.message || '')))
@@ -903,15 +904,27 @@ function createTravelService(deps: any) {
     async function buildTravelActivity(section: 'all' | 'trip' | 'memory') {
         const needTrip = section !== 'memory';
         const needMemory = section !== 'trip';
-        const [data, bagItems, guardDogId, cardQuota, diaries, bookOwned, travelMap] = await Promise.all([
-            readInfo(),
-            readBagItems(),
-            needTrip ? readGuardDogId() : Promise.resolve(''),
-            needMemory ? readCardQuota() : Promise.resolve(null),
-            needMemory ? readDiaries() : Promise.resolve([]),
-            needMemory ? readCardBookOwned() : Promise.resolve({ owned: new Set<string>(), counts: new Map<string, number>(), fresh: new Set<string>(), claimed: new Set<number>() }),
-            needMemory ? getTravelMap() : Promise.resolve({ ok: true, cities: [] as any[] }),
-        ]);
+        // 逐条发送读请求，避免同一轮刷新占满网关的业务请求槽位。
+        async function readOptional<T>(label: string, read: () => Promise<T>, fallback: T): Promise<T> {
+            try {
+                return await read();
+            } catch (error: any) {
+                logWarn('活动', `旅行面板读取${label}失败，已降级：${error?.message || error}`, {
+                    module: 'activity-center', event: '宠物旅行面板', result: 'degraded',
+                });
+                return fallback;
+            }
+        }
+
+        const data = await readInfo();
+        const bagItems = await readOptional('背包', readBagItems, []);
+        const guardDogId = needTrip ? await readOptional('看护宠物', readGuardDogId, '') : '';
+        const cardQuota = needMemory ? await readOptional('赠卡额度', readCardQuota, null) : null;
+        const diaries = needMemory ? await readOptional('日记', readDiaries, []) : [];
+        const emptyBook = { owned: new Set<string>(), counts: new Map<string, number>(), fresh: new Set<string>(), claimed: new Set<number>() };
+        const bookOwned = needMemory ? await readOptional('卡册', readCardBookOwned, emptyBook) : emptyBook;
+        const emptyMap = { ok: true, cities: [] };
+        const travelMap = needMemory ? await readOptional('地图', getTravelMap, emptyMap) : emptyMap;
         // 背包与卡册取并集：卡册是权威来源，背包对已落袋的道具再做一层兜底。
         const owned = ownedCardIds(bagItems);
         for (const id of bookOwned.owned)
@@ -920,7 +933,11 @@ function createTravelService(deps: any) {
         const travelCollections = needMemory && getTravelCollectionItems
             ? await getTravelCollectionItems().catch(() => [])
             : [];
-        const collectionStates = new Map<string, { ownCount: string; activated: boolean }>(
+        const collectionStates = new Map<string, {
+            ownCount: string;
+            activated: boolean;
+            nextStarCosts: { itemId: number; count: string; name: string; image: string }[];
+        }>(
             travelCollections.map((item: any) => [str(item.id), item]),
         );
         // 卡册的持有张数优先（赠卡/求卡要判「我有没有重复卡」），背包数量兜底。
@@ -1102,6 +1119,7 @@ function createTravelService(deps: any) {
                     wayDesc: city ? `在川蜀·${city}旅行中有机会带回` : '川蜀旅途中随机获得',
                     owned: state?.activated === true || held > 0,
                     activated: state?.activated,
+                    nextStarCosts: state?.nextStarCosts,
                     count: held,
                 };
             }),
@@ -1180,7 +1198,7 @@ function createTravelService(deps: any) {
         };
     }
 
-    async function placeItem(input: any) {
+    async function placeItem(input: any, deferAfterSettlement = false) {
         const picking = normalizePlaceInput(input);
         // 守护中的狗不能出游：界面会先调 WithdrawDog 收回（DogService），
         // 这里不再额外读一次 DogInfo，避免每次出发多一发 RPC。
@@ -1211,13 +1229,13 @@ function createTravelService(deps: any) {
             } catch (error: any) {
                 // 1049003「当前不能调整行囊」在实网就是「上一趟游历结算没领」（2026-12-12 复现：
                 // status=4 待结算时点出发必报这个码，手动 ClaimSettle 后立刻能出发）。
-                // 兜底：既然这个码明确指向未结算，就不再问判据，直接补领一次；
-                // 真领到了就把同一份行囊原样重发，用户不用自己去点「领取」。
+                // 手动出发补领后保留原行囊，自动出发可返回调度层重新匹配同游。
                 // 注意不能调 claimTravelSettle()：它也走 serializeMutation，在本次临界区内再入会互相排死。
                 if (!/code=1049003/.test(String(error?.message || '')))
                     throw error;
                 const claim = await claimSettleOnce();
                 if (!claim.claimed) throw error;
+                if (deferAfterSettlement) return { departureDeferred: true };
                 autoSettled = true;
                 try {
                     reply = await sendPlace();
@@ -1249,7 +1267,7 @@ function createTravelService(deps: any) {
     /** 回读已发邀请列表里某 uid 的行（SendInvite 异常回包时核实邀请是否实际已建立）。 */
     async function findSentInvite(target: string): Promise<{ state: number, pending: boolean } | null> {
         try {
-            const reply = await rpc('ListSentInvites', 'TravelListSentInvitesReply', 'TravelListSentInvitesReply');
+            const reply = await rpc('ListSentInvites', 'TravelListSentInvitesRequest', 'TravelListSentInvitesReply');
             const row = (reply?.invites || []).find((item: any) => str(item?.friend?.uid) === target);
             return row ? { state: num(row.state) || 0, pending: num(row.pending) === 1 } : null;
         } catch {
@@ -1687,21 +1705,14 @@ function createTravelService(deps: any) {
     }
 
     /**
-     * ClaimBookProgressReward 请求体：`08 <档位序号> 10 01`（field1=序号、field2=1）。
+     * ClaimBookProgressReward 请求体：官方客户端固定发送 `08 00 10 01`（field1=0、field2=1）。
      *
-     * 抓包 gate-obt 15:06/15:08 的请求体 4B 被 TSDK 加密（两次连接密文都是 e9f85060），
-     * 用 cryptoWasm.decryptBuffer 还原后是 `08001001`（field1=0, field2=1）。
-     * 【2026-12-16 修正】此前解读 field1 固定 0、field2=档位序号是错的：真实是
-     * field1=档位序号、field2=固定 1。旧解读 tier=1 时字节恰好相同（08001001），
-     * 所以第 1 档一直能领、掩盖了 bug；tier>=2 时旧字节会被判 1000020。
-     * 实测某账号第 2 档用 `08 02 10 01` 成功领到（回包 claimed=[1,2]）。
-     * proto3 会省略默认值，所以按字节拼，不用 encode。
+     * 2026-12-18 最新抓包（3333.har）：进度 12/40 时点第 2 档奖励，官方客户端请求体解密后
+     * 仍是 `08001001`，回包 `album.claimed=[1,2]`，说明由服务端按账号进度领取下一档，
+     * 客户端不传档位序号。此前按 `08 <tier> 10 01` 拼包属于字段误判，多档时不再使用。
      */
-    function claimProgressPayload(tier: number): Buffer {
-        // 【2026-12-16 修正】field1=档位序号、field2=固定1。旧实现 08 00 10 tier
-        // 把字段解读反了：tier=1 时字节恰好相同(08001001)所以第1档一直能领，
-        // tier>=2 必回 1000020。实测某账号第2档用 08 02 10 01 成功领到（claimed=[1,2]）。
-        return Buffer.from([0x08, tier & 0x7f, 0x10, 0x01]);
+    function claimProgressPayload(): Buffer {
+        return Buffer.from([0x08, 0x00, 0x10, 0x01]);
     }
 
     /** 「已领取」类拒绝是幂等终态，不该当成失败让自动化每轮重试。 */
@@ -1715,9 +1726,9 @@ function createTravelService(deps: any) {
      * 发 ClaimBookProgressReward，返回回包 body 或「已领取」终态。
      * 回包 album.claimed 是序号列表，顺手记进 claimedLocal，供 GetCardBook 不返 albums 时兜底。
      */
-    async function sendClaimBookProgress(tier: number): Promise<{ body?: Buffer; alreadyClaimed: boolean }> {
+    async function sendClaimBookProgress(): Promise<{ body?: Buffer; alreadyClaimed: boolean }> {
         try {
-            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'ClaimBookProgressReward', claimProgressPayload(tier));
+            const { body, meta } = await sendMsgAsync(CARD_BOOK_SERVICE, 'ClaimBookProgressReward', claimProgressPayload());
             // 生产网络层对非零 error_code 直接抛错，测试桩按 meta 回传，两条路径统一在这里收敛
             const errorCode = Number(meta?.error_code ?? 0);
             if (errorCode !== 0) {
@@ -1736,10 +1747,10 @@ function createTravelService(deps: any) {
 
     /**
      * 领取四川图鉴进度奖励（CardBookService.ClaimBookProgressReward）。
-     * 2026-12-15 抓包（gate-obt 15:06/15:08）：
-     *   请求 4B 密文 → 解密 `08001001`；回包 26B 明文
-     *   {items:[{id:1002, count:200}], album:{book:1, claimed:[1]}}。
-     * 由此定死：档位传**序号**（传门槛 5 会被判 1000020 参数错误），回包 claimed 也是序号。
+     * 2026-12-18 抓包（3333.har）：官方客户端点第 2 档也固定发 `08001001`，
+     * 回包 {items:[{id:1002, count:200}], album:{book:1, claimed:[1,2]}}。
+     * 服务端按账号当前可领进度逐档发放奖励，claimed 是已领档位序号列表；
+     * 若还有更早未领档位，重复固定请求直到目标档位出现在 claimed 中。
      */
     async function claimBookProgressReward(targetInput: unknown) {
         const target = Number(targetInput);
@@ -1752,33 +1763,55 @@ function createTravelService(deps: any) {
                 fail('协议类型缺失: ClaimBookProgressReward', 'TRAVEL_PROTO_MISSING');
             const tier = bookTierIndex(target);
             if (!tier) fail('无效的图鉴进度档位', 'TRAVEL_INPUT_INVALID');
-            if (claimedLocal.has(target))
-                return { ok: true, alreadyClaimed: true, target, tier, claimed: [target], items: [] };
-            const result = await sendClaimBookProgress(tier);
-            if (result.alreadyClaimed) {
-                claimedLocal.add(target);
+            if (claimedLocal.has(target)) {
                 return { ok: true, alreadyClaimed: true, target, tier, claimed: [target], items: [] };
             }
-            const reply = replyType.decode(result.body || new Uint8Array());
-            const claimed = [...claimedTargets(reply?.album?.claimed)].sort((a: number, b: number) => a - b);
-            claimedLocal.add(target);
-            for (const value of claimed) claimedLocal.add(value);
-            const items = (reply?.items || []).map((item: any) => {
-                const id = str(item.id ?? item.item_id);
-                return {
-                    id,
-                    count: num(item.count),
-                    name: String(catalog.item_names?.[id] || ''),
-                };
-            });
-            return { ok: true, alreadyClaimed: false, target, tier, claimed: claimed.length ? claimed : [target], items };
+            const maxAttempts = Math.max(1, (catalog.collection_rewards || []).length);
+            const claimedSet = new Set<number>(claimedLocal);
+            const items: any[] = [];
+            let achieved = false;
+            let alreadyClaimed = false;
+            for (let attempt = 0; attempt < maxAttempts; attempt++) {
+                const result = await sendClaimBookProgress();
+                if (result.alreadyClaimed) {
+                    alreadyClaimed = true;
+                    for (const value of (await getBookProgress()).claimed) claimedSet.add(value);
+                    achieved = claimedSet.has(target);
+                    break;
+                }
+                const previousCount = claimedSet.size;
+                const reply = replyType.decode(result.body || new Uint8Array());
+                const claimed = [...claimedTargets(reply?.album?.claimed)].sort((a: number, b: number) => a - b);
+                for (const value of claimed) {
+                    claimedSet.add(value);
+                    claimedLocal.add(value);
+                }
+                for (const item of reply?.items || []) {
+                    const id = str(item.id ?? item.item_id);
+                    items.push({
+                        id,
+                        count: num(item.count),
+                        name: String(catalog.item_names?.[id] || ''),
+                    });
+                }
+                if (claimed.includes(target)) {
+                    achieved = true;
+                    break;
+                }
+                // 回包没有新增已领档位时停止重试，避免对同一状态反复发请求。
+                if (claimedSet.size === previousCount) break;
+            }
+            if (!achieved)
+                fail('未领取到目标图鉴进度奖励', 'TRAVEL_REJECTED');
+            const claimed = [...claimedSet].sort((a: number, b: number) => a - b);
+            return { ok: true, alreadyClaimed, target, tier, claimed: claimed.length ? claimed : [target], items };
         });
     }
 
     async function claimInitialItem() {
         return serializeMutation(async () => {
             try {
-                const reply = await rpc('ClaimInitialItem', 'TravelClaimInitialItemReply', 'TravelClaimInitialItemReply');
+                const reply = await rpc('ClaimInitialItem', 'TravelClaimInitialItemRequest', 'TravelClaimInitialItemReply');
                 return { ok: true, trip: tripDto(plainReply(reply)) };
             } catch (error: any) {
                 if (!/1049017|初始道具已领取/.test(String(error?.message || error))) throw error;
@@ -2035,6 +2068,7 @@ function createTravelService(deps: any) {
             };
         },
         placeTravelItem: (_accountId: any, input: any) => placeItem(input),
+        placeTravelItemForAutomation: (input: any, deferAfterSettlement: boolean) => placeItem(input, deferAfterSettlement),
         sendTravelInvite: (_accountId: any, uid: any) => sendInvite(uid),
         sendTravelInviteFromCurrentList: (uid: string) => sendInvite(uid, true),
         acceptTravelInvite: (_accountId: any, uid: any) => acceptInvite(uid),

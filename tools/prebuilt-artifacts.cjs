@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { githubFetchAttempts } = require('./github-proxy.cjs');
 
 const ARTIFACT_PATHS = ['core/client.js', 'core/dist', 'web/dist', 'packages/session-contract/dist'];
 const CONTRACT_PACKAGE = 'node_modules/@qq-farm-bot/session-contract';
@@ -11,11 +12,17 @@ const REQUIRED_FILES = [
     'core/dist/session/host.js', 'core/dist/session/gateway-worker.js',
     'web/dist/index.html', 'web/dist/version.json',
     'packages/session-contract/dist/index.js', 'packages/session-contract/dist/constants.js',
+    'core/dist/resources/gameConfig/ItemInfo.json', 'core/dist/resources/gameConfig/Plant.json',
+    'core/dist/resources/gameConfig/plant_images/manifest.json',
+    'core/dist/resources/proto/activitypb.proto', 'core/dist/resources/proto/ranchlabpb.proto',
+    'core/dist/resources/proto/ranchdecorpb.proto',
+    'core/dist/resources/utils/tsdk.wasm', 'core/dist/resources/utils/tsdk-wx.wasm',
 ];
 
 function command(root, bin, args, options = {}) {
     const result = spawnSync(bin, args, {
         cwd: root, env: { ...process.env, ...options.env }, windowsHide: true,
+        timeout: options.timeout,
         encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
         stdio: options.inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
     });
@@ -71,7 +78,23 @@ function distBranch(root) {
 function unpackDist(root, destination) {
     const branch = distBranch(root);
     const ref = `refs/remotes/origin/${branch}`;
-    command(root, 'git', ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/${branch}:${ref}`]);
+    const remoteUrl = command(root, 'git', ['remote', 'get-url', 'origin']).trim();
+    const fetchArgs = ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', `+refs/heads/${branch}:${ref}`];
+    const timeout = Number(process.env.QQ_FARM_GITHUB_ATTEMPT_TIMEOUT_MS) || 120000;
+    let lastError;
+    for (const attempt of githubFetchAttempts(remoteUrl)) {
+        try {
+            command(root, 'git', [...attempt.args, ...fetchArgs], { timeout, env: { GIT_TERMINAL_PROMPT: '0' } });
+            lastError = undefined;
+            break;
+        } catch (error) {
+            lastError = error;
+        }
+    }
+    if (lastError) {
+        const detail = lastError.message.replace(/^git -c 失败[：:]?\s*/, '');
+        throw new Error(`git fetch 失败：${detail}`, { cause: lastError });
+    }
     const commit = command(root, 'git', ['rev-parse', ref]).trim();
     const message = command(root, 'git', ['show', '-s', '--format=%B', commit]);
     const source = /^source: ([a-f0-9]{40}|[a-f0-9]{64})\r?$/m.exec(message)?.[1];

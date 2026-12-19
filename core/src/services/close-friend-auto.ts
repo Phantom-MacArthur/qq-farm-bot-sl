@@ -7,12 +7,11 @@
  *   - 进好友农场是写操作，整轮挂进 automation-lock 的同一把全局锁。
  *   - 放道具前先查该好友 + 该道具的每周亲密度额度，额度为 0 就不发 Use 请求；
  *     普通好友查不到额度（密友服务限制）时交给服务端 Use 回包裁决。
- *   - 领奖按 (gid, event_type, created_at) 去重；同一条记录在进程内只尝试一次，
- *     服务端已领的由网关拒绝，不在本进程里反复提交。
+ *   - 按服务端好友关系等级和已领等级领取，一次性的等级奖励领过后跨天也会跳过。
  *   - 单轮写操作有上限、笔间隔 800ms；失败只记日志，不重试同一笔。
  */
 
-export {};
+import { REWARD_CHECK_INTERVAL_MS } from './daily-completion';
 
 const MIN_INTERVAL_MINUTES = 5;
 const MAX_INTERVAL_MINUTES = 1440;
@@ -21,7 +20,6 @@ const STEP_SPACER_MS = 800;
 const MAX_PLACEMENTS_PER_RUN = 8;
 const MAX_CLAIMS_PER_RUN = 12;
 
-const claimedKeys = new Map<string, number>();
 let lastSkipLogDay = '';
 let lastSkipLogKey = '';
 
@@ -68,22 +66,10 @@ function skipOnce(log: any, key: string, message: string): void {
     cfLog(log, message, 'skip', { action: key });
 }
 
-function claimKeyOf(interaction: any): string {
-    return [String(interaction?.gid ?? ''), String(interaction?.eventType ?? ''), String(interaction?.createdAt ?? '')].join(':');
-}
-
-function pruneClaimedKeys(): void {
-    const day = todayKey();
-    if (claimedKeys.size <= 200) return;
-    for (const [key, at] of claimedKeys) {
-        if (at < Date.now() - 7 * 24 * 3600_000 || !key.startsWith(`${day}:`)) claimedKeys.delete(key);
-    }
-}
-
 /** 单轮自动化；依赖全部注入，便于单测且不直接绑定 worker。 */
 async function runCloseFriendAutomation(automation: any, deps: any): Promise<any> {
     const {
-        fetchInteractions,
+        fetchFriends,
         fetchWeeklyIntimacy,
         getFriendInteractionItems,
         claimReward,
@@ -103,41 +89,35 @@ async function runCloseFriendAutomation(automation: any, deps: any): Promise<any
 
     // 1) 领互动 / 等级提升奖励：只认互动记录里实际出现的条目。
     if (automation.close_friend_auto_claim_reward === true) {
-        let interactions: any[] = [];
+        let friends: any[] = [];
         try {
-            const result = await fetchInteractions();
-            interactions = Array.isArray(result?.interactions) ? result.interactions : [];
+            const result = await fetchFriends();
+            friends = Array.isArray(result?.friends) ? result.friends : [];
         } catch (error: any) {
             summary.errors++;
-            cfLog(log, `密友互动记录读取失败：${error?.message || error}`, 'error', { action: 'read-interactions' });
+            cfLog(log, `密友关系读取失败：${error?.message || error}`, 'error', { action: 'read-friends' });
         }
 
-        for (const interaction of interactions.slice(0, MAX_CLAIMS_PER_RUN * 2)) {
+        for (const friend of friends) {
             if (summary.claimed >= MAX_CLAIMS_PER_RUN) break;
-            const gid = String(interaction?.gid ?? '');
+            const gid = String(friend.gid ?? '');
             if (!/^[1-9]\d*$/.test(gid)) continue;
-            const eventType = Number(interaction?.eventType) || 1;
-            // 领奖请求必须带「本次要领取的关系等级」：服务端按 (已领等级, 目标等级) 校验，
-            // 固定发 1 级在 2 级以后一定会被拒（2026-12-11 抓包确认）。
-            const level = Number(interaction?.relationLevel) || 1;
-            const key = claimKeyOf(interaction);
-            if (claimedKeys.has(key)) {
+            if (!friend.rewardClaimable) {
                 summary.skippedClaims++;
                 continue;
             }
+            const level = friend.relationLevel;
             try {
-                await claimReward(gid, Math.max(1, level));
-                claimedKeys.set(key, Date.now());
+                await claimReward(gid, level, friend.claimedLevel);
                 summary.claimed++;
-                cfLog(log, `已领取密友「${interaction?.name || `GID:${gid}`}」的 ${level} 级奖励`, 'success', { gid, action: 'claim-reward' });
+                cfLog(log, `已领取密友「${friend.name || `GID:${gid}`}」的 ${level} 级奖励`, 'success', { gid, action: 'claim-reward' });
                 await pause(STEP_SPACER_MS);
             } catch (error: any) {
                 summary.errors++;
-                cfLog(log, `密友 ${level} 级奖励领取失败（GID ${gid}，事件 ${eventType}）：${error?.message || error}`, 'error', { gid, action: 'claim-reward' });
+                cfLog(log, `密友 ${level} 级奖励领取失败（GID ${gid}）：${error?.message || error}`, 'error', { gid, action: 'claim-reward' });
                 break; // 回包不确认就停，不用旧快照继续猜。
             }
         }
-        pruneClaimedKeys();
     }
 
     // 2) 放道具：只对选定好友、只放背包里可放置到好友农场的农场级道具。
@@ -231,7 +211,7 @@ async function runCloseFriendTick(scheduler: any, isReady: () => boolean): Promi
         const items = require('./friend-interaction-items');
         const { getUserState } = require('../utils/network');
         closeFriendAutomation = (config: any) => runCloseFriendAutomation(config, {
-            fetchInteractions: closeFriend.fetchInteractions,
+            fetchFriends: closeFriend.fetchFriends,
             fetchWeeklyIntimacy: closeFriend.fetchWeeklyIntimacy,
             claimReward: closeFriend.claimCloseFriendReward,
             getFriendInteractionItems: items.getFriendInteractionItems,
@@ -272,7 +252,7 @@ function startCloseFriendTimer(scheduler: any, isReady: () => boolean): void {
         return;
     }
 
-    const nextIntervalMs = intervalMinutes(automation) * 60_000;
+    const nextIntervalMs = REWARD_CHECK_INTERVAL_MS;
     if (typeof scheduler.has === 'function' && scheduler.has('close_friend_interval') && nextIntervalMs === lastIntervalMs) return;
 
     scheduler.clear('close_friend_initial');

@@ -1,4 +1,5 @@
 import type { ActivityRecord } from './activity-center'
+import type { CollectionReward } from './collections'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import api from '@/api'
@@ -136,6 +137,7 @@ export interface TravelCollectionDto {
   /** 已持有或已激活 */
   owned: boolean
   activated?: boolean
+  nextStarCosts?: CollectionReward[]
   count: number
 }
 

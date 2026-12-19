@@ -11,7 +11,7 @@ usePanelFloatingScrollbars(panel)
 
 <template>
   <section ref="panel" class="decor-shop-frame panel-scroll-layout margin-shell"
-    :class="embedded ? 'decor-shop-frame--embedded' : 'page-card-surface rounded-2xl'"
+    :class="{ 'page-card-surface rounded-2xl': !embedded }"
   ><div class="margin-content layout-inset-0">
     <div class="panel-titlebar panel-titlebar--flush shrink-0 margin-shell"><span class="margin-content">
       <slot v-if="$slots.toolbar" name="toolbar" />
@@ -31,8 +31,5 @@ usePanelFloatingScrollbars(panel)
 <style scoped>
 .decor-shop-frame {
   --inset-bottom: 0px;
-}
-.decor-shop-frame--embedded {
-  flex: 1 1 auto;
 }
 </style>

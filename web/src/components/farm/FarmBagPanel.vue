@@ -5,7 +5,9 @@ import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import SaleDialog from '@/components/commerce/SaleDialog.vue'
+import TradeQuantityInput from '@/components/commerce/TradeQuantityInput.vue'
 import BagItemCard from '@/components/ui/BagItemCard.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
@@ -230,16 +232,18 @@ const batchActionLabel = computed(() => {
   return '使用'
 })
 
+const isUseConfirmation = computed(() => confirmModal.value.action === 'use' || confirmModal.value.action === 'batchUse')
+const usePreviewItems = computed(() => {
+  const { action, item, selectedItems } = confirmModal.value
+  return action === 'use' && item ? [item] : action === 'batchUse' ? selectedItems : []
+})
+
 const confirmButtonText = computed(() => {
   if (confirmModal.value.action === 'batchLock')
     return '确认锁定'
   if (confirmModal.value.action === 'batchUnlock')
     return '确认解锁'
-  if (confirmModal.value.action === 'batchUse')
-    return '确认使用'
-  if (confirmModal.value.action === 'use' && isDogFood(confirmModal.value.item))
-    return '确认喂食'
-  return '确认使用'
+  return '确认'
 })
 
 function mutantTypeLabel(item: any) {
@@ -404,7 +408,7 @@ async function handleUseClick(item: any) {
   }
   confirmModal.value = {
     show: true,
-    title: `${isDogFood(item) ? '喂食' : '使用'}${item.name || `物品${item.id}`}`,
+    title: `使用“${item.name || `物品${item.id}`}”`,
     message: '',
     type: 'primary',
     loading: false,
@@ -730,7 +734,7 @@ async function handleBatchUseClick() {
   confirmModal.value = {
     show: true,
     title: '批量使用',
-    message: `确定逐项使用选中的 ${selectedItems.length} 种物品吗？共使用最多 ${totalCount} 个；狗粮受 30 天看护时长上限限制。`,
+    message: `将逐项使用选中的 ${selectedItems.length} 种物品，最多共 ${totalCount} 个。`,
     type: 'primary',
     loading: false,
     action: 'batchUse',
@@ -970,37 +974,34 @@ useIntervalFn(() => active && void loadBag(), 60000)
       :message="confirmModal.message"
       :type="confirmModal.type"
       :loading="confirmModal.loading"
+      :compact="isUseConfirmation"
+      :card-width="isUseConfirmation ? 320 : undefined"
+      show-compact-title
       :confirm-text="confirmButtonText"
       @confirm="handleConfirm"
       @cancel="handleCancel"
     >
-      <div v-if="confirmModal.action === 'use' && confirmModal.item" class="use-quantity-hint">
-        <template v-if="isDogFood(confirmModal.item)">
-          <span>受 30 天上限影响，本次最多可喂食</span>
-          <strong>{{ maxUseCount }}</strong>
-          <span>个</span>
-        </template>
-        <template v-else>
-          <span>当前拥有</span>
-          <strong>{{ maxUseCount }}</strong>
-          <span>个，请选择本次使用数量</span>
-        </template>
-      </div>
-      <div v-if="confirmModal.action === 'use' && confirmModal.item" class="use-quantity-slot"><div class="use-quantity">
+      <template v-if="usePreviewItems.length" #preview>
+        <CommerceItemImage
+          v-for="item in usePreviewItems"
+          :key="itemKey(item)"
+          :src="item.image"
+          :alt="item.name"
+          size="sm"
+          fit-visible-pixels
+        />
+      </template>
+      <div v-if="confirmModal.action === 'use' && confirmModal.item" class="use-quantity">
         <span>使用数量</span>
-        <div class="use-stepper">
-          <BaseInput type="number"
-            :model-value="confirmModal.useCount" aria-label="使用数量"
-            :min="1"
-            :max="maxUseCount"
-            :disabled="confirmModal.loading"
-            @update:model-value="value => setUseCount(Number(value) || 1)"
-          />
-          <NButton size="small" :disabled="confirmModal.loading || confirmModal.useCount >= maxUseCount" @click="setUseCount(maxUseCount)">
-            全部
-          </NButton>
-        </div>
-      </div></div>
+        <TradeQuantityInput
+          class="use-quantity__control"
+          :count="confirmModal.useCount"
+          :max="maxUseCount"
+          label="使用数量"
+          :disabled="confirmModal.loading"
+          @change="setUseCount"
+        />
+      </div>
     </ConfirmModal>
 
     <ConfirmModal
@@ -1200,48 +1201,20 @@ useIntervalFn(() => active && void loadBag(), 60000)
 }
 
 .use-quantity {
-  grid-row: 2;
-  padding: 14px;
-  border: 1px solid var(--n-border-color);
-  border-radius: 8px;
-  background: var(--n-color);
-}
-.use-quantity-slot {
   display: grid;
-  grid-template-rows: 1rem auto 1.5rem;
-}
-
-.use-quantity-hint {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 4px;
-  padding-block-start: 0.9rem;
-  color: var(--n-text-color-2);
-  font-size: var(--ui-font-size-small-13);
-  line-height: 1.5;
-  text-align: center;
-}
-
-.use-quantity-hint strong {
-  color: var(--theme-primary, #438d63);
-  font-size: var(--ui-font-size-large-15);
-  line-height: 1;
-}
-
-.use-quantity > span {
-  display: block;
-  padding-block-end: 8px;
-  font-size: var(--ui-font-size-tiny-12);
-  font-weight: var(--fw-700);
-}
-
-.use-stepper {
-  display: grid;
-  grid-template-columns: max-content auto;
-  justify-content: start;
-  gap: 8px;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
+  gap: 12px;
+  font-size: var(--ui-font-size-small-13);
+}
+
+.use-quantity__control {
+  width: min(100%, 168px);
+  justify-self: end;
+}
+
+.use-quantity__control :deep(.n-input__input-el) {
+  text-align: end;
 }
 
 .sachet-detail {

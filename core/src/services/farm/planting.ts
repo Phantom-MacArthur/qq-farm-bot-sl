@@ -10,7 +10,7 @@ import { estimateYishuLand } from './yishuhuanfu-plan';
 const protobuf = require('protobufjs');
 const WHITE_RADISH_SEED_ID = 20002;
 const { performance } = require('node:perf_hooks');
-const { getPlantNameBySeedId, formatGrowTime, getPlantGrowTime, getAllSeeds, getPlantBySeedId, getPlantByFruitId, getPlantById } = require('../../config/gameConfig');
+const { getPlantNameBySeedId, formatGrowTime, getPlantGrowTime, getAllSeeds, getPlantBySeedId, getPlantByFruitId, getPlantById, getShopGoodsById } = require('../../config/gameConfig');
 const { getPreferredSeed, getAutomation, getPlantingStrategy, getBagSeedPriority, getBagSeedMultiLandReservationEnabled, getBagSeedLandTypes, getBagSeedFallbackStrategy, getRankedSeedFallbackStrategy, getPlantDelaySeconds } = require('../../models/store');
 const { getUserState, getWsErrorState, sendMsgAsync } = require('../../utils/network');
 const { toNum, getServerTimeSec, log, logWarn, sleep } = require('../../utils/utils');
@@ -245,6 +245,7 @@ const PLANTING_STRATEGY_LABELS: Record<string, string> = {
     max_profit: '最大净利润/时',
     max_fert_profit: '最大普通肥净利润/时',
     bag_priority: '背包种子优先',
+    growth_task: '成长任务种子优先',
     illustrated: '图鉴优先',
 };
 
@@ -618,7 +619,7 @@ async function purchaseSeed(goodsIdInput: unknown, countInput: unknown): Promise
     if (!Number.isSafeInteger(goodsId) || goodsId <= 0) throw new Error('种子商品无效，请刷新后重试');
     if (!Number.isSafeInteger(count) || count <= 0 || count > 9999) throw new Error('购买数量必须是 1 到 9999 的整数');
 
-    const { getShopInfo, buyGoods } = require('./api');
+    const { getShopInfo } = require('./api');
     const shopReply = await getShopInfo(2);
     const goods = (Array.isArray(shopReply.goods_list) ? shopReply.goods_list : []).find((entry: any) => toNum(entry.id) === goodsId);
     if (!goods) throw new Error('种子商品已下架，请刷新后重试');
@@ -635,13 +636,55 @@ async function purchaseSeed(goodsIdInput: unknown, countInput: unknown): Promise
     if (count > remaining) throw new Error('购买数量超过剩余限购数量');
     const price = toNum(goods.price);
     if (price <= 0 || toNum(state.gold) < price * count) throw new Error('金币不足或商品价格无效');
+    return submitSeedPurchase(goodsId, count, price);
+}
+
+async function submitSeedPurchase(goodsId: number, count: number, price: number): Promise<any> {
     const reply = await buyGoods(goodsId, count, price);
+    const state = getUserState();
     for (const item of reply.cost_items || []) {
         if (toNum(item.id) === 1001) state.gold = Math.max(0, toNum(state.gold) - toNum(item.count));
     }
     // 扣款后同步状态栏余额，避免状态栏与真实余额不一致
     updateStatusGold(toNum(state.gold));
     return reply;
+}
+
+async function purchaseGrowthTaskSeed(cropName: string, remaining: number, stillNeeded: () => Promise<boolean>): Promise<boolean> {
+    const seeds = getAllSeeds().filter((seed: any) => seed.name === cropName);
+    if (seeds.length !== 1 || !Number.isSafeInteger(remaining) || remaining < 1) return false;
+    const seedId = toNum(seeds[0].seedId);
+    const shopId = 2;
+    const { getShopInfo } = require('./api');
+    const reply = await getShopInfo(shopId);
+    const level = toNum(getUserState().level);
+    const offers = (Array.isArray(reply.goods_list) ? reply.goods_list : []).flatMap((goods: any) => {
+        if (toNum(goods.item_id) !== seedId || !goods.unlocked) return [];
+        const goodsId = toNum(goods.id);
+        const config = getShopGoodsById(goodsId);
+        if (config?.shop_id !== shopId || config.item_id !== seedId || config.price_id !== 1001) return [];
+        if ((goods.conds || []).some((condition: any) => toNum(condition.type) !== 1 || level < toNum(condition.param))) return [];
+        const itemCount = toNum(goods.item_count);
+        if (itemCount !== toNum(config.item_count)) return [];
+        const units = remaining / itemCount;
+        const price = toNum(goods.price);
+        const available = toNum(goods.limit_count) - toNum(goods.bought_num);
+        if (!Number.isSafeInteger(units) || units < 1 || units > 9999 || price <= 0
+            || (config.one_buy_count > 0 && units > config.one_buy_count)
+            || (toNum(goods.limit_count) > 0 && units > available)) return [];
+        return [{ goodsId, units, price, cost: units * price }];
+    }).sort((left: any, right: any) => left.cost - right.cost);
+    const offer = offers[0];
+    if (!offer) return false;
+    const { gold } = await getCurrentTotalsFromBag();
+    if (gold === null || gold < offer.cost || !await stillNeeded()) return false;
+    const purchase = await submitSeedPurchase(offer.goodsId, offer.units, offer.price);
+    const obtained = (purchase.get_items || []).filter((item: any) => toNum(item.id) === seedId)
+        .reduce((sum: number, item: any) => sum + toNum(item.count), 0);
+    if (obtained > 0) log('任务', `成长任务：已购买 ${obtained} 个${cropName}种子`, {
+        module: 'task', event: '成长任务购买种子', result: 'ok', seedId, count: obtained,
+    });
+    return true;
 }
 
 async function getAvailableSeeds(propagateErrors: boolean = false): Promise<any[]> {
@@ -824,24 +867,35 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
 
     if (landsToPlant.length === 0) return { plantedLands: [] };
 
-    const accountStrategy = String(getPlantingStrategy() || '').trim();
-    const secondStrategy = ['preferred', 'bag_priority', 'illustrated'].includes(accountStrategy)
-        ? getBagSeedFallbackStrategy() || 'level'
+    const configuredStrategy = String(getPlantingStrategy() || '').trim();
+    const taskFirst = configuredStrategy === 'growth_task';
+    const bagFallback = getBagSeedFallbackStrategy() || 'level';
+    const accountStrategy = taskFirst ? bagFallback : configuredStrategy;
+    const secondStrategy = taskFirst ? 'level' : ['preferred', 'bag_priority', 'illustrated'].includes(accountStrategy)
+        ? bagFallback
         : getRankedSeedFallbackStrategy();
     const preferredSeed = toNum(getPreferredSeed());
+    const taskPlanting = taskFirst ? await plantGrowthTaskSeeds(landsToPlant, state, pacing) : null;
     const finishPlanting = async (result: PlantingRoundResult): Promise<PlantingRoundResult> => {
         let fallback: PlantingRoundResult | null = null;
         if (!result.uncertain && !pacing.deferred && result.remainingLandIds.length > 0) {
-            if (options.useTaskSeedFallback) {
-                fallback = await plantTaskSeedFallback(result.remainingLandIds, state, pacing);
+            if (options.useTaskSeedFallback || taskFirst) {
+                fallback = await plantTaskSeedFallback(result.remainingLandIds, state, pacing, taskPlanting?.seedId);
             } else if (toNum(state.gold) > 0 || pacing.cheapestSeed) {
                 fallback = await plantFromShop(result.remainingLandIds, state, 'cheapest', { ...options, pacing });
             }
         }
-        const plantedLands = [...new Set([...result.plantedLands, ...(fallback?.plantedLands || [])])];
+        const plantedLands = [...new Set([...(taskPlanting?.result.plantedLands || []), ...result.plantedLands, ...(fallback?.plantedLands || [])])];
         if (plantedLands.length) await runFertilizerByConfig(plantedLands, options);
         return { ...result, ...(fallback || {}), plantedLands, deferredLandIds: result.deferredLandIds };
     };
+
+    if (taskPlanting) {
+        const { result } = taskPlanting;
+        landsToPlant = result.remainingLandIds;
+        if (result.uncertain || pacing.deferred || !landsToPlant.length)
+            return finishPlanting(result);
+    }
 
     if (accountStrategy === 'illustrated') {
         const result = await plantIllustratedLands(landsToPlant, state, {
@@ -872,7 +926,7 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
                 result: 'bag_load_error',
             });
             if (options.propagateErrors) throw e;
-            return { plantedLands: [] };
+            return finishPlanting({ plantedLands: [], remainingLandIds: landsToPlant, uncertain: true });
         }
 
         const result: PlantingRoundResult = {
@@ -905,7 +959,7 @@ async function autoPlantEmptyLands(deadLandIds: number[], emptyLandIds: number[]
         return finishPlanting(result);
     }
 
-    const shopResult = await plantFromShop(landsToPlant, state, undefined, {
+    const shopResult = await plantFromShop(landsToPlant, state, taskFirst ? accountStrategy : undefined, {
         ...options, pacing, knownLands: latestLands, plantBagFallback: ids => plantAutoBagSeeds(ids, true),
     });
     if (secondStrategy === 'illustrated' && !shopResult.uncertain && !pacing.deferred && shopResult.remainingLandIds.length > 0) {
@@ -1049,7 +1103,7 @@ async function plantPreferredSeedFromBag(
 
 let growthPlantingBudget: { updatedAt: number; planted: number } | undefined;
 
-async function plantTaskSeedFallback(landIds: number[], state: any, pacing: PlantingPacing): Promise<PlantingRoundResult> {
+async function plantGrowthTaskSeeds(landIds: number[], state: any, pacing: PlantingPacing) {
     let result: PlantingRoundResult = { plantedLands: [], remainingLandIds: landIds, uncertain: false };
     let taskSeedId = 0;
     const target = await require('../task').getGrowthPlantingTarget();
@@ -1072,6 +1126,15 @@ async function plantTaskSeedFallback(landIds: number[], state: any, pacing: Plan
             }
         }
     }
+    return { result, seedId: taskSeedId };
+}
+
+async function plantTaskSeedFallback(landIds: number[], state: any, pacing: PlantingPacing, alreadyTriedSeedId?: number): Promise<PlantingRoundResult> {
+    const task = alreadyTriedSeedId === undefined
+        ? await plantGrowthTaskSeeds(landIds, state, pacing)
+        : { result: { plantedLands: [], remainingLandIds: landIds, uncertain: false } as PlantingRoundResult, seedId: alreadyTriedSeedId };
+    let { result } = task;
+    const taskSeedId = task.seedId;
     if (result.uncertain || pacing.deferred || !result.remainingLandIds.length) return result;
     let candidates: any[] = [];
     if (toNum(state.gold) > 0) {
@@ -1687,6 +1750,7 @@ async function fertilizeOwnLand(landIdInput: unknown, fertilizerTypeInput: unkno
 }
 
 module.exports = {
+    purchaseGrowthTaskSeed,
     getRemainingPlantDelayMs,
     getPlantSizeBySeedId,
     plantSeeds,

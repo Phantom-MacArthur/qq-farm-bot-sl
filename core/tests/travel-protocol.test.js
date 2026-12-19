@@ -11,13 +11,16 @@ const hex = (value) => Buffer.from(String(value || ''), 'hex');
 
 const TYPE_NAMES = [
     'TravelData',
+    'GetTravelInfoRequest',
     'GetTravelInfoReply',
     'GetTravelRedDotReply',
+    'ClaimInitialItemRequest',
     'ClaimInitialItemReply',
     'GetMapRequest',
     'GetMapReply',
     'GetDiariesRequest',
     'GetDiariesReply',
+    'ListSentInvitesRequest',
     'ListSentInvitesReply',
     'ListReceivedInvitesReply',
     'PlaceItemRequest',
@@ -70,7 +73,8 @@ function buildHarness(types, replies, errors = {}, options = {}) {
             const spec = errors[method];
             const failure = Array.isArray(spec) ? spec[attempt - 1] : spec;
             if (failure) return { body: Buffer.alloc(0), meta: { error_code: failure.code, error_message: failure.message || '' } };
-            const body_ = replies[method];
+            const response = replies[method];
+            const body_ = Array.isArray(response) ? response[attempt - 1] : response;
             // 空消息合法（例如「没有收到邀请」回包是 0 字节），
             // 只有真没给这条 fixture 才算缺失。
             if (body_ === undefined) throw new Error(`fixture 缺少 ${method} 回包`);
@@ -105,6 +109,23 @@ const replies = {
     SendInvite: fixture.replies.SendInvite,
     ClaimInitialItem: fixture.replies.ClaimInitialItem,
 };
+
+test('旅行面板先发送空请求读取主状态，背包读取失败时继续读取看护宠物', async () => {
+    const types = await loadTypes();
+    let methodsBeforeBagFailure;
+    const { service, sent } = buildHarness(types, { ...replies, GetDogInfo: '' }, {}, {
+        getBag: async () => {
+            await new Promise(resolve => setImmediate(resolve));
+            methodsBeforeBagFailure = sent.map(request => request.method);
+            throw new Error('背包读取超时');
+        },
+    });
+    const panel = await service.getTravelTrip();
+    assert.ok(panel.trip);
+    assert.equal(sent[0].body.length, 0);
+    assert.deepEqual(methodsBeforeBagFailure, ['GetTravelInfo']);
+    assert.deepEqual(sent.map(request => request.method), ['GetTravelInfo', 'GetDogInfo']);
+});
 
 test('TravelInfo 的字段号与抓包一致', async () => {
     const types = await loadTypes();
@@ -250,6 +271,18 @@ test('出发撞到 1049003：自动补领游历结算并原样重发一次', asy
     assert.equal(trip.beginTime, 1796959048, '重发成功的回包照常解析行程');
     const places = harness.sent.filter(entry => entry.method === 'PlaceItem');
     assert.equal(places[1].body.toString('hex'), places[0].body.toString('hex'), '重发用的是同一份行囊');
+});
+
+test('自动同游出发遇到未结算时，补领后交回调度层重新选邀请', async () => {
+    const types = await loadTypes();
+    const h = buildHarness(types, {
+        ClaimSettle: travelInfoHex(types, { settle: 'claimed', status: 0 }),
+    }, { PlaceItem: [{ code: 1049003, message: '当前不能调整行囊' }] });
+    const result = await h.service.placeTravelItemForAutomation({
+        foodId: '8010011', toyId: '70110003', dogId: '90031',
+    }, true);
+    assert.equal(result.departureDeferred, true);
+    assert.deepEqual(h.sent.map(entry => entry.method), ['PlaceItem', 'ClaimSettle']);
 });
 
 test('1049003 但服务端回「没有可领的结算」：不重发，如实抛原始错误', async () => {
@@ -937,7 +970,7 @@ test('玩具没库存时出发请求省略 toy 子消息', async () => {
     assert.ok(!call.body.includes(0x12), '请求体里不应有 toy 的字段键');
 });
 
-test('收集奖励使用档位序号，领取后重复请求复用已领取状态', async () => {
+test('收集奖励使用固定请求，领取后重复请求复用已领取状态', async () => {
     const types = await loadTypes();
     const { service, sent } = buildHarness(types, {
         ClaimBookProgressReward: '0a1108ea0710c801188092b8c398feffffff0112050801120101',
@@ -952,38 +985,36 @@ test('收集奖励使用档位序号，领取后重复请求复用已领取状�
     assert.deepEqual((await service.getBookProgress()).claimed, [5]);
     assert.deepEqual(
         sent.filter(row => row.method === 'ClaimBookProgressReward').map(row => row.body.toString('hex')),
-        ['08011001'],
+        ['08001001'],
     );
 });
 
-test('图鉴各档位的位置与固定字段一致', async () => {
+test('图鉴奖励逐档补领直到目标档位', async () => {
     const types = await loadTypes();
-    for (const [index, target] of [5, 10, 20, 30, 40].entries()) {
-        const { service, sent } = buildHarness(types, { GetCardBook: '' }, {
-            ClaimBookProgressReward: { code: 1000032, message: '该档位已经领取' },
-        });
-        await service.claimBookProgressReward(undefined, target);
-        assert.deepEqual([...sent.find(row => row.method === 'ClaimBookProgressReward').body], [8, index + 1, 16, 1]);
-    }
-});
-
-test('服务端确认已领过的收集奖励进入已领取状态', async () => {
-    const types = await loadTypes();
-    const { service, sent } = buildHarness(types, { GetCardBook: '' }, {
-        ClaimBookProgressReward: { code: 1000032, message: '该档位已经领取' },
+    const { service, sent } = buildHarness(types, {
+        ClaimBookProgressReward: ['12050801120101', '1206080112020102'],
     });
     const result = await service.claimBookProgressReward(undefined, 10);
-    assert.equal(result.alreadyClaimed, true);
-    assert.equal(sent[0].body.toString('hex'), '08021001');
-    assert.deepEqual((await service.getBookProgress()).claimed, [10]);
+    assert.deepEqual(result.claimed, [5, 10]);
+    assert.deepEqual(sent.map(row => row.body.toString('hex')), ['08001001', '08001001']);
+});
+
+test('图鉴奖励回包没有新增档位就停止', async () => {
+    const types = await loadTypes();
+    const { service, sent } = buildHarness(types, {
+        ClaimBookProgressReward: ['12050801120101', '12050801120101'],
+    });
+    await assert.rejects(service.claimBookProgressReward(undefined, 10), { code: 'TRAVEL_REJECTED' });
+    assert.equal(sent.length, 2);
 });
 
 test('纪念册用藏品快照区分持有和点亮，已激活藏品耗尽库存仍保持点亮', async () => {
     const types = await loadTypes();
+    const nextStarCosts = [{ itemId: 730011, name: '藏品材料', count: '3', image: '/material.png' }];
     const { service } = buildHarness(types, replies, {}, {
         getTravelCollectionItems: async () => [
-            { id: 730011, activated: true, ownCount: '0' },
-            { id: 730012, activated: false, ownCount: '1' },
+            { id: 730011, activated: true, ownCount: '0', nextStarCosts },
+            { id: 730012, activated: false, ownCount: '1', nextStarCosts: [] },
         ],
     });
     const { collections } = await service.getTravelMemory();
@@ -995,6 +1026,8 @@ test('纪念册用藏品快照区分持有和点亮，已激活藏品耗尽库�
             { id: '730012', activated: false, owned: true, count: 1 },
         ],
     );
+    assert.deepEqual(collections.find(item => item.id === '730011').nextStarCosts, nextStarCosts);
+    assert.deepEqual(collections.find(item => item.id === '730012').nextStarCosts, []);
 });
 
 test('并发持卡查询共用一次昵称读取，缺少张数与零张分别返回', async () => {

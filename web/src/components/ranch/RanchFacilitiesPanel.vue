@@ -111,7 +111,7 @@ function submitGrass(count: number) {
             <NPopover trigger="hover" placement="top" :flip="true">
               <template #trigger>
                 <span class="facility__trigger" tabindex="0">
-                  <NButton size="small" :type="f.canActivate ? 'primary' : 'default'" :disabled="disabled || !f.canActivate" @click="request('activateShed', { facilityId: f.id })">
+                  <NButton size="small" :type="f.canActivate ? 'primary' : 'default'" :disabled="disabled || !f.canActivate" @click="request(f.moduleType === 10 ? 'activateFacility' : 'activateShed', { facilityId: f.id })">
                     <span class="inline-flex items-center gap-0.5"><span class="i-carbon-upgrade" aria-hidden="true" />解锁</span>
                   </NButton>
                 </span>

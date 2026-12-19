@@ -19,6 +19,7 @@ export interface CollectionItem {
   wished: boolean
   requirements: string[]
   nextStarCosts: CollectionReward[]
+  starCosts?: Array<{ starLevel: number, costs: CollectionReward[] }>
   unlocked: boolean
   canUpgrade: boolean
 }

@@ -368,7 +368,7 @@ onMounted(async () => {
               <div v-if="systemConfigLoading" class="panel-scroll-body panel-end-space pt-8 text-center text-gray-500">
                 <span class="ui-loading-ring" />
               </div>
-              <div v-else class="panel-scroll-body panel-end-space system-environment-fields gap-y-3 flex flex-col">
+              <div v-else class="panel-scroll-body system-environment-fields gap-y-3 flex flex-col">
                 <div class="system-environment-selects grid grid-cols-1 gap-3" :class="devicePresets.length ? 'md:grid-cols-3' : 'md:grid-cols-2'">
                   <BaseSelect
                     v-if="devicePresets.length"
@@ -433,7 +433,7 @@ onMounted(async () => {
                     type="text"
                     placeholder="wifi"
                   />
-                  <div class="col-span-full pr-3">
+                  <div class="col-span-full min-w-0">
                     <BaseInput
                       v-model="localSystemConfig.deviceInfo.userAgent"
                       label="User-Agent"
@@ -546,6 +546,10 @@ onMounted(async () => {
 .system-settings-form :deep(:is(.base-switch__label, .base-field__label)) {
   font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-400);
+}
+
+.system-settings-content .panel-scroll-body.system-environment-fields {
+  padding-block-end: var(--ui-settings-space);
 }
 
 .system-environment-fields :deep(.base-field) {

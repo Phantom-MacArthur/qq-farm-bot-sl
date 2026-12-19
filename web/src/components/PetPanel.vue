@@ -104,13 +104,15 @@ function formatProtectTime(timestamp: number) {
   return new Date(timestamp * 1000).toLocaleString('zh-CN', { hour12: false })
 }
 
-/** 稀有度配色：4+ 金、3 蓝、2 绿，其余灰。 */
+/** 品质配色与藏品图鉴一致：普通绿、稀有蓝、珍品紫、天工黄。 */
 function rarityTone(pet: PetInfo) {
   if (pet.rarity >= 4)
     return 'is-gold'
   if (pet.rarity === 3)
-    return 'is-blue'
+    return 'is-violet'
   if (pet.rarity === 2)
+    return 'is-blue'
+  if (pet.rarity === 1)
     return 'is-green'
   return 'is-plain'
 }
@@ -429,9 +431,7 @@ watch([currentAccountId, presence, activePetTab], ([id, next, tab]) => {
 </script>
 
 <template>
-  <div class="pet-page pet-panel-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"
-    :class="{ 'pet-panel-card--shop': activePetTab === 'shop' }"
-  ><div class="margin-content" :class="{ 'layout-inset-0': activePetTab === 'shop' || activePetTab === 'travel' }">
+  <div class="pet-page pet-panel-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"><div class="margin-content" :class="{ 'layout-inset-0': activePetTab === 'shop' || activePetTab === 'travel' }">
     <PageTabs v-model:value="activePetTab">
       <NTab name="details">
         <span class="inline-flex items-center gap-2"><span class="i-carbon-dog-walker" />宠物管理</span>
@@ -561,7 +561,7 @@ watch([currentAccountId, presence, activePetTab], ([id, next, tab]) => {
       <EmptyState v-else-if="!snapshot?.guardianRecordsSupported" title="暂不支持守护记录" icon="i-carbon-security" />
       <EmptyState v-else-if="protectLogsLoading && !protectLogsLoaded" title="正在读取守护记录" icon="ui-loading-ring" />
       <OfflineState v-else-if="protectLogsError && !protectLogsLoaded" :retry="loadProtectLogs" />
-      <EmptyState v-else-if="!protectLogs.length" bare title="暂无守护记录" :description="`共 ${protectLogsTotal} 条记录`" icon="i-carbon-security" />
+      <EmptyState v-else-if="!protectLogs.length" class="protect-log-empty" bare title="暂无守护记录" icon="i-carbon-security" />
       <template v-else>
         <ul class="protect-log-list panel-list list-divider">
           <li v-for="logItem in protectLogs" :key="logItem.id" class="protect-log-row margin-shell"><span class="margin-content">
@@ -650,7 +650,6 @@ watch([currentAccountId, presence, activePetTab], ([id, next, tab]) => {
   flex-direction: column;
   --inset-top: var(--panel-pad); --inset-right: var(--panel-pad); --inset-bottom: 0px; --inset-left: var(--ui-main-card-inset);
 }
-.pet-panel-card--shop,
 .pet-panel-card:has(.pet-travel__body--coop) {
   flex: 1 1 0;
 }
@@ -695,6 +694,11 @@ p {
 .pet-rarity.is-gold {
   color: var(--ui-warning);
   background: var(--ui-warning-soft);
+}
+
+.pet-rarity.is-violet {
+  color: var(--ui-violet);
+  background: var(--ui-violet-soft);
 }
 
 .pet-rarity.is-blue {
@@ -977,6 +981,9 @@ p {
 .protect-log-panel > * {
   grid-column: 2;
 }
+.protect-log-empty :deep(.empty-state__title) {
+  font-size: var(--ui-font-size-small-13);
+}
 .pet-body > :is(.pet-roster, .protect-log-panel),
 .pet-roster > .panel-list,
 .protect-log-panel > .panel-list {
@@ -1061,7 +1068,7 @@ p {
   overflow: hidden;
   grid-area: name;
   color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
+  font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-400);
   text-align: center;
   text-overflow: ellipsis;

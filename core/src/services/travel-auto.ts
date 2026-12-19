@@ -19,6 +19,8 @@
 export {};
 
 const TRAVEL_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+const INVITE_CHECK_INTERVAL_MS = 3 * 60 * 1000;
+const COMPANION_WAIT_SEC = 15 * 60;
 const COLLECTION_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const MAX_COLLECTION_ACTIVATIONS_PER_TICK = 6;
 /** 与节令 19 / 神秘商人 37 / 稀有商店 7 分钟的相位错开。 */
@@ -188,7 +190,7 @@ export function pickTravelToy(state: any, automation: any): any | null {
     return available.find((toy: any) => String(toy.id) === choice) || null;
 }
 
-async function runTravelAutomation(automation: any, deps: any): Promise<any> {
+async function runTravelAutomation(automation: any, deps: any, { inviteOnly = false, inviteTimerActive = false } = {}): Promise<any> {
     const {
         getTravelActivity,
         getTravelPass,
@@ -207,6 +209,7 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
         getTravelCollectionItems,
         activateCollection,
         collectionCheckState,
+        companionWait,
         getTravelInvites,
         sendTravelInvite,
         getServerTimeSec,
@@ -249,7 +252,7 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
 
     let state: any;
     try {
-        state = await getTravelActivity();
+        state = await (inviteOnly && deps.getCurrentTravelTrip ? deps.getCurrentTravelTrip() : getTravelActivity());
     } catch (error: any) {
         tlog(`旅行状态读取失败: ${error?.message || error}`, 'error', { action: 'read-state' });
         return { skipped: true, reason: 'read-failed', ...summary, errors: 1 };
@@ -280,9 +283,80 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
         return run(which === 'sent' ? '读取同游候选名单' : '读取收到的同游邀请', 'read-invites', () => getTravelInvites(which));
     };
     let earlyInvites: any = null;
-    const canReadEarly = autoInvite && initialTripKey && isTraveling(state)
+    const canReadEarly = !inviteOnly && !inviteTimerActive && autoInvite && initialTripKey && isTraveling(state)
         && state?.invites?.inviteOpen === true && !state.invites.alreadyCompanion;
     if (canReadEarly) earlyInvites = await readInvitesWithQuiet('sent');
+
+    const validPeer = (row: any) => /^[1-9]\d{4,19}$/.test(String(row?.uid || '')) && String(row.uid) !== ownUid;
+    const onlinePeers: ReadonlySet<string> = deps.getOnlinePeerIds?.() ?? onlinePeerIds;
+    const prioritisePeers = (rows: any[]) => rows.slice().sort((a, b) => (
+        Number(onlinePeers.has(String(b.uid))) - Number(onlinePeers.has(String(a.uid)))
+    ));
+
+    async function checkInvites() {
+        if (!autoInvite) return false;
+        if (!isTraveling(state)) {
+            skip('invite-not-traveling', '当前没有宠物犬在旅行，暂无同游邀请窗口');
+            return false;
+        } else if (summary.accepted > 0 || state?.invites?.alreadyCompanion === true) {
+            skip('invite-joined', '已有同行好友，本轮不再邀请');
+            return false;
+        } else if (state?.invites?.inviteOpen !== true) {
+            skip('invite-closed', '同游邀请窗口未开启（出发已超过 60 分钟或已归来）');
+            return false;
+        } else {
+            // 窗口期内已在开头读过就直接用那份快照；其余情况（本轮刚出发才开窗）
+            // 仍按老位置读，但同样先静默再用拉长后的退避。
+            const expectedTripKey = tripKey(state);
+            const fresh = canReadEarly && expectedTripKey === initialTripKey
+                ? earlyInvites
+                : await readInvitesWithQuiet('sent');
+            const sentRead = fresh && (fresh.sentRead ?? !fresh.degraded);
+            const confirmedTrip = sentRead && deps.getCurrentTravelTrip
+                ? await run('核对同游行程', 'verify-invite-trip', () => deps.getCurrentTravelTrip())
+                : state;
+            // 名单没读到 / 读取降级（网关 1000032）时一律不邀请：看不到 pending 就可能重复发。
+            if (!fresh) {
+                skip('invite-read-failed', '同游名单读取失败，本轮不邀请');
+            } else if (!sentRead) {
+                skip('invite-degraded', '同游候选名单未成功读取，本轮不邀请以免重复发送');
+            } else if (!expectedTripKey || tripKey(confirmedTrip) !== expectedTripKey || !isTraveling(confirmedTrip)) {
+                skip('invite-trip-changed', '无法确认同游名单仍属于当前行程，本轮跳过邀请');
+            } else if (confirmedTrip?.invites?.inviteOpen === false || confirmedTrip?.invites?.alreadyCompanion === true) {
+                skip('invite-window-changed', '复查发现邀请窗口已关闭或已有同行好友，本轮跳过邀请');
+                return false;
+            } else {
+                const sent = fresh?.sent || [];
+                const targets = [...new Map<string, any>(sent.filter((row: any) => validPeer(row)
+                    && number(row.state) === 1 && row.pending !== true)
+                    .map((row: any) => [String(row.uid), row])).values()];
+                if (!targets.length) {
+                    skip('invite-no-candidate', '当前没有可邀请的好友（已同行 / 旅行中 / 疲劳中 / 已发过邀请等待响应）');
+                } else {
+                    for (const [index, row] of prioritisePeers(targets).entries()) {
+                        if (index > 0 && deps.getCurrentTravelTrip) {
+                            const nextTrip = await run('核对同游行程', 'verify-invite-trip', deps.getCurrentTravelTrip);
+                            if (tripKey(nextTrip) !== expectedTripKey || !isTraveling(nextTrip)
+                                || nextTrip?.invites?.inviteOpen !== true || nextTrip?.invites?.alreadyCompanion === true) break;
+                        }
+                        const result = await run(`邀请「${row.nickname || row.uid}」同游`, 'send-invite', () => sendTravelInvite(row.uid));
+                        if (!result) break;
+                        summary.invited++;
+                        tlog(`已邀请「${row.nickname || row.uid}」同游${result.note ? `（${result.note}）` : ''}`, 'success', {
+                            action: 'send-invite', uid: String(row.uid || ''),
+                        });
+                        await pause(STEP_SPACER_MS);
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    if (inviteOnly) {
+        const inviteWindow = await checkInvites();
+        return { ...summary, inviteWindow };
+    }
 
     // 0) 领出行初始道具（见面礼）：ClaimInitialItem 空请求、服务端幂等。
     //    服务端若在 TravelData.field 10 下发了 pending 标记就以它为准（true=待领）；
@@ -439,13 +513,16 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
         }
     }
 
-    const validPeer = (row: any) => /^[1-9]\d{4,19}$/.test(String(row?.uid || '')) && String(row.uid) !== ownUid;
-    const onlinePeers: ReadonlySet<string> = deps.getOnlinePeerIds?.() ?? onlinePeerIds;
-    const prioritisePeers = (rows: any[]) => rows.slice().sort((a, b) => (
-        Number(onlinePeers.has(String(b.uid))) - Number(onlinePeers.has(String(a.uid)))
-    ));
+    const acceptsInvites = automation.travel_auto_accept_invite === true && !!getTravelInvites;
+    const nowSec = () => getServerTimeSec?.() ?? Date.now() / 1000;
+    const waitForOnlineCompanion = () => {
+        if (companionWait && acceptsInvites && onlinePeers.size && !companionWait.until)
+            companionWait.until = nowSec() + COMPANION_WAIT_SEC;
+    };
+    if (companionWait && (!acceptsInvites || isTraveling(state))) companionWait.until = 0;
+    if (summary.settle > 0) waitForOnlineCompanion();
     const canDepart = !isTraveling(state) && (settleClearedThisTick || (!state?.settlePending && !state?.trip?.settlePending));
-    const incoming = automation.travel_auto_accept_invite === true && canDepart
+    const incoming = acceptsInvites && canDepart
         ? await readInvitesWithQuiet('received')
         : null;
     const companion = incoming && (incoming.receivedRead ?? !incoming.degraded)
@@ -459,6 +536,9 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
         skip('traveling', `已有宠物犬在旅行中${left > 0 ? `（剩余 ${Math.ceil(left / 60)} 分钟）` : ''}，跳过本次出发`);
     } else if (!settleClearedThisTick && (state?.settlePending === true || state?.trip?.settlePending === true)) {
         skip('settle-pending', '游历结算待领取，先结算再出发');
+    } else if (!companion && onlinePeers.size && companionWait?.until > nowSec()) {
+        summary.nextCheckSec = Math.ceil(companionWait.until - nowSec());
+        skip('wait-companion', '已结算上一趟，等待在线好友下一轮同游邀请');
     } else {
         const automaticFood = !/^[1-9]\d*$/.test(String(automation.travel_auto_food_choice));
         const toyChoice = travelToyChoice(automation);
@@ -483,65 +563,19 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
             await startTrip(automation, deps, state, { summary, tlog, skip, run, pause, refresh: async () => {
                 state = await refresh();
                 return state;
-            }, getState: () => state, ownedCards, visitedCities, companion, activatedCollectionIds });
+            }, getState: () => state, ownedCards, visitedCities, companion, activatedCollectionIds, acceptsInvites });
+            if (summary.departureDeferred) waitForOnlineCompanion();
+            if (summary.trip && companionWait) companionWait.until = 0;
         }
     }
 
-    // 7) 自动邀请同游：邀请符合条件的好友，只在出发后 60 分钟窗口内（TravelBase.invite_minutes）。
-    //    以服务端邀请列表为准：state=1 才可邀请，pending=true 表示已发过、在等对方响应，不能重复发。
-    if (autoInvite) {
-        if (!isTraveling(state)) {
-            skip('invite-not-traveling', '当前没有宠物犬在旅行，暂无同游邀请窗口');
-        } else if (summary.accepted > 0 || state?.invites?.alreadyCompanion === true) {
-            skip('invite-joined', '已有同行好友，本轮不再邀请');
-        } else if (state?.invites?.inviteOpen !== true) {
-            skip('invite-closed', '同游邀请窗口未开启（出发已超过 60 分钟或已归来）');
-        } else {
-            // 窗口期内已在开头读过就直接用那份快照；其余情况（本轮刚出发才开窗）
-            // 仍按老位置读，但同样先静默再用拉长后的退避。
-            const expectedTripKey = tripKey(state);
-            const fresh = canReadEarly && expectedTripKey === initialTripKey
-                ? earlyInvites
-                : await readInvitesWithQuiet('sent');
-            const sentRead = fresh && (fresh.sentRead ?? !fresh.degraded);
-            const confirmedTrip = sentRead && deps.getCurrentTravelTrip
-                ? await run('核对同游行程', 'verify-invite-trip', () => deps.getCurrentTravelTrip())
-                : state;
-            // 名单没读到 / 读取降级（网关 1000032）时一律不邀请：看不到 pending 就可能重复发。
-            if (!fresh) {
-                skip('invite-read-failed', '同游名单读取失败，本轮不邀请');
-            } else if (!sentRead) {
-                skip('invite-degraded', '同游候选名单未成功读取，本轮不邀请以免重复发送');
-            } else if (!expectedTripKey || tripKey(confirmedTrip) !== expectedTripKey || !isTraveling(confirmedTrip)) {
-                skip('invite-trip-changed', '无法确认同游名单仍属于当前行程，本轮跳过邀请');
-            } else if (confirmedTrip?.invites?.inviteOpen === false || confirmedTrip?.invites?.alreadyCompanion === true) {
-                skip('invite-window-changed', '复查发现邀请窗口已关闭或已有同行好友，本轮跳过邀请');
-            } else {
-                const sent = fresh?.sent || [];
-                const targets = [...new Map<string, any>(sent.filter((row: any) => validPeer(row)
-                    && number(row.state) === 1 && row.pending !== true)
-                    .map((row: any) => [String(row.uid), row])).values()];
-                if (!targets.length) {
-                    skip('invite-no-candidate', '当前没有可邀请的好友（已同行 / 旅行中 / 疲劳中 / 已发过邀请等待响应）');
-                } else {
-                    for (const [index, row] of prioritisePeers(targets).entries()) {
-                        if (index > 0 && deps.getCurrentTravelTrip) {
-                            const nextTrip = await run('核对同游行程', 'verify-invite-trip', deps.getCurrentTravelTrip);
-                            if (tripKey(nextTrip) !== expectedTripKey || !isTraveling(nextTrip)
-                                || nextTrip?.invites?.inviteOpen !== true || nextTrip?.invites?.alreadyCompanion === true) break;
-                        }
-                        const result = await run(`邀请「${row.nickname || row.uid}」同游`, 'send-invite', () => sendTravelInvite(row.uid));
-                        if (!result) break;
-                        summary.invited++;
-                        tlog(`已邀请「${row.nickname || row.uid}」同游${result.note ? `（${result.note}）` : ''}`, 'success', {
-                            action: 'send-invite', uid: String(row.uid || ''),
-                        });
-                        await pause(STEP_SPACER_MS);
-                    }
-                }
-            }
-        }
+    if (summary.trip && autoInvite && summary.accepted === 0 && tripKey(state) === initialTripKey && deps.getCurrentTravelTrip) {
+        const current = await run('核对新行程', 'verify-invite-trip', deps.getCurrentTravelTrip);
+        if (current) state = current;
     }
+    summary.inviteWindow = inviteTimerActive && !summary.trip
+        ? !!autoInvite && isTraveling(state) && state?.invites?.inviteOpen === true && !state.invites.alreadyCompanion
+        : await checkInvites();
 
     if (!summary.nextCheckSec) {
         const restTimes = rankTravelDogs(state?.dogs)
@@ -563,7 +597,7 @@ async function runTravelAutomation(automation: any, deps: any): Promise<any> {
  * 任何一步读不到确认状态就停，不拿旧快照继续发写请求。
  */
 async function startTrip(automation: any, deps: any, initialState: any, ctx: any): Promise<void> {
-    const { summary, tlog, skip, run, pause, refresh, ownedCards, visitedCities, companion, activatedCollectionIds } = ctx;
+    const { summary, tlog, skip, run, pause, refresh, ownedCards, visitedCities, companion, activatedCollectionIds, acceptsInvites } = ctx;
     let state = initialState;
     /** 出发前农场已有的守护犬 id（空 = 本来没有狗在看守） */
     const guardBefore = String(initialState?.guardDogId || '');
@@ -734,8 +768,15 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
             foodCount,
             toyCount: 1,
             ...(companion ? { companionUid: String(companion.uid), inviteCode: companion.inviteCode } : {}),
-        }));
+        }, acceptsInvites));
         if (!trip) return;
+        if (trip.departureDeferred) {
+            summary.settle++;
+            summary.departureDeferred = true;
+            summary.nextCheckSec = 2;
+            tlog('已补领上一趟游历结算，将重新检查同游邀请', 'success', { action: 'auto-settle' });
+            return;
+        }
         departed = true;
         summary.trip++;
         if (companion) summary.accepted++;
@@ -780,14 +821,16 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
 
 let travelAutomation: any = null;
 let travelTickRunning = false;
+let travelInviteTickRunning = false;
 let lastIntervalMs = 0;
 /** 进程级初始道具领取标记：成功一次后本进程不再重复请求（服务端本身幂等）。 */
 const initialClaimState = { done: false };
+const companionWait = { until: 0 };
 
 /** 单轮定时器回调：注入 worker 进程内的旅行服务（连接上下文由 sendMsgAsync 持有）。 */
 const collectionCheckState = { lastAt: -Infinity, activatedIds: new Set<string>() };
 
-async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<void> {
+async function runTravelTick(scheduler: any, isReady: () => boolean, inviteOnly = false): Promise<void> {
     const { log } = require('../utils/utils');
     if (!isReady()) return;
     const { getAutomation } = require('../models/store');
@@ -798,6 +841,7 @@ async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<vo
             scheduler.clear('travel_initial');
             scheduler.clear('travel_interval');
             scheduler.clear('travel_ready');
+            scheduler.clear('travel_invite_interval');
             lastIntervalMs = 0;
         }
         return;
@@ -806,7 +850,7 @@ async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<vo
         const service = require('./activity-center');
         const collections = require('./collections');
         const { getServerTimeSec } = require('../utils/utils');
-        travelAutomation = (config: any) => runTravelAutomation(config, {
+        travelAutomation = (config: any, options: { inviteOnly: boolean, inviteTimerActive: boolean }) => runTravelAutomation(config, {
             getTravelActivity: () => service.getTravelTrip(),
             getOwnedTravelCardIds: () => service.getOwnedTravelCardIds(),
             getTravelMap: () => service.getTravelMap(),
@@ -817,7 +861,8 @@ async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<vo
             claimTravelSettle: () => service.claimTravelSettle(),
             claimTravelPass: () => service.claimTravelPass(),
             buyTravelFood: (goodsId: unknown, count: unknown) => service.buyTravelFood(undefined, goodsId, count),
-            placeTravelItem: (input: any) => service.placeTravelItem(undefined, input),
+            placeTravelItem: (input: any, deferAfterSettlement: boolean) => service.placeTravelItemForAutomation(input, deferAfterSettlement),
+            companionWait,
             withdrawTravelDog: () => service.withdrawTravelDog(),
             deployTravelDog: (dogId: unknown) => service.deployTravelDog(undefined, dogId),
             getBookProgress: () => service.getBookProgress(),
@@ -833,16 +878,25 @@ async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<vo
             sendTravelInvite: (uid: string) => service.sendTravelInviteFromCurrentList(uid),
             getServerTimeSec,
             log,
-        });
+        }, options);
     }
-    if (travelTickRunning) return;
-    travelTickRunning = true;
+    if (inviteOnly ? travelInviteTickRunning : travelTickRunning) return;
+    if (inviteOnly) travelInviteTickRunning = true;
+    else travelTickRunning = true;
     try {
         await runExclusiveAutomationTask('travel', async () => {
             if (!isReady()) return;
             try {
-                const result = await travelAutomation(getAutomation() || {});
-                scheduleTravelRecheck(scheduler, isReady, result?.nextCheckSec);
+                const inviteTimerActive = scheduler?.has?.('travel_invite_interval') === true;
+                if (inviteOnly && !inviteTimerActive) return;
+                const result = await travelAutomation(getAutomation() || {}, { inviteOnly, inviteTimerActive });
+                if (!inviteOnly) scheduleTravelRecheck(scheduler, isReady, result?.nextCheckSec);
+                if (result?.inviteWindow === false) scheduler?.clear('travel_invite_interval');
+                if (result?.inviteWindow && (!inviteTimerActive || result.trip)) {
+                    scheduler?.setIntervalTask('travel_invite_interval', INVITE_CHECK_INTERVAL_MS, () => {
+                        runTravelTick(scheduler, isReady, true).catch(() => null);
+                    });
+                }
             } catch (error: any) {
                 log('活动', `宠物旅行自动化本轮异常: ${error?.message || error}`, {
                     module: 'activity', event: '宠物旅行自动', result: 'error',
@@ -850,7 +904,8 @@ async function runTravelTick(scheduler: any, isReady: () => boolean): Promise<vo
             }
         });
     } finally {
-        travelTickRunning = false;
+        if (inviteOnly) travelInviteTickRunning = false;
+        else travelTickRunning = false;
     }
 }
 
@@ -871,6 +926,7 @@ function startTravelTimer(scheduler: any, isReady: () => boolean): void {
         scheduler.clear('travel_initial');
         scheduler.clear('travel_interval');
         scheduler.clear('travel_ready');
+        scheduler.clear('travel_invite_interval');
         lastIntervalMs = 0;
         return;
     }
@@ -901,6 +957,7 @@ module.exports = {
     isTraveling,
     TRAVEL_AUTOMATION_KEYS,
     TRAVEL_CHECK_INTERVAL_MS,
+    INVITE_CHECK_INTERVAL_MS,
     TRAVEL_CHECK_PHASE_MS,
     TRAVEL_INITIAL_DELAY_MS,
 };

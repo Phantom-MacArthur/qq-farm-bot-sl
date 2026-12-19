@@ -42,7 +42,7 @@ test('the refresh button format lives in the global stylesheet', () => {
   assert.match(style, /\.panel-refresh__label--standard \{[^}]*font-size: var\(--ui-font-size-medium-14\);[^}]*font-weight: var\(--fw-600\);/)
   // 收起文案的唯一开关：页面只改这个变量，几何一律由模板负责
   assert.match(style, /\.panel-refresh__label \{[^}]*display: var\(--refresh-label, inline\)/, '文案必须用 --refresh-label 切换显示，便于页面容器查询一行收起')
-  assert.match(style, /\.panel-refresh__icon \{[^}]*font-size: calc\(var\(--n-icon-size/, '图标尺寸必须对齐 naive 的 --n-icon-size，否则会被 flex 压成非正方形')
+  assert.match(style, /\.panel-refresh__icon:not\(\.ui-loading-ring\) \{[^}]*font-size: calc\(var\(--n-icon-size/, '普通刷新图标对齐 naive 的 --n-icon-size，加载圆环使用自己的样式')
 })
 
 test('the RefreshButton component consumes the global format instead of restyling it', () => {
@@ -144,11 +144,11 @@ test('内容适配宽度由测量层决定，搜索和下拉保留各自的控�
   assert.match(style, /\.panel-refresh:not\(\.panel-refresh--icon-only\),\s*\.control-fit-content \{[^}]*width: max-content !important;[^}]*min-width: 0 !important;/, '文本刷新键只按图标与文案撑开')
 })
 
-test('搜索框按默认文案定宽，不随输入内容伸缩', () => {
+test('搜索框按指定字数或默认文案定宽，不随输入内容伸缩', () => {
   const input = readFileSync(new URL('components/ui/BaseInput.vue', srcDir), 'utf8')
   const search = input.match(/<div v-else-if="type === 'search'"[\s\S]*?<\/NInput>/)?.[0] || ''
   assert.match(search, /class="toolbar-fit toolbar-fit--search"/)
-  assert.match(search, /<span class="toolbar-fit__measure" aria-hidden="true">\{\{ placeholder \|\| '搜索' \}\}<\/span>/, '测量层只放默认文案')
+  assert.match(search, /<span class="toolbar-fit__measure" aria-hidden="true">\{\{ searchTextWidth \? '汉'\.repeat\(searchTextWidth\) : placeholder \|\| '搜索' \}\}<\/span>/, '测量层使用指定字数或默认文案')
   assert.doesNotMatch(search, /toolbar-fit__measure[^>]*>\{\{[^}]*textValue/, '输入值不能驱动宽度')
   assert.match(search, /class="toolbar-search__icon i-carbon-search"/)
   for (const file of ['components/illustrated/BookToolbar.vue', 'components/commerce/MallCatalogPanel.vue', 'components/catalog/SeedsCatalog.vue', 'components/catalog/ItemsCatalog.vue', 'views/Friends.vue']) {
@@ -199,7 +199,9 @@ test('纯图标刷新按钮的宽度跟随所在区域的高度，保持正圆',
 })
 
 test('个人页背包、任务与宠物页一致，刷新键放在右对齐的操作组末尾', () => {
-  assert.match(style, /\.page-toolbar__actions \{[^}]*margin-left: auto;/)
+  const actionStyle = style.match(/\.page-toolbar__actions \{([^}]+)\}/)?.[1] || ''
+  assert.match(actionStyle, /flex:\s*1\s/)
+  assert.match(actionStyle, /justify-content:\s*flex-end;/)
   for (const file of ['components/farm/FarmBagPanel.vue', 'components/farm/FarmTaskPanel.vue']) {
     const source = readFileSync(new URL(file, srcDir), 'utf8')
     const actions = source.match(/<div class="page-toolbar__actions\b[^"]*">([\s\S]*?)\n {8}<\/div>/)?.[1] || ''
@@ -246,7 +248,9 @@ test('背包卡片精简：去掉编号/UID、等级与可否出售文案，底�
   const foot = card.match(/<footer class="bag-item__foot\b[^"]*">([\s\S]*?)<\/footer>/)?.[1] || ''
   assert.ok(foot.includes('bag-item__ops') && foot.indexOf('bag-item__ops') < foot.indexOf('bag-item__qty'), '操作在前、数量在后')
   assert.match(foot, /\{\{ duration \|\| `×\$\{quantity\}` \}\}/, '× 与数量同字号')
-  assert.match(card, /\.bag-item__qty \{[^}]*margin-inline-start: auto;[^}]*font-size: var\(--ui-font-size-small-13\);/, '数量用 13px 并靠右')
+  assert.match(card, /\.bag-item__foot > \.margin-content \{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, 1fr\) auto;/, '底栏使用两列布局')
+  assert.match(card, /\.bag-item__qty \{[^}]*grid-column: 2;/, '数量固定在右列')
+  assert.match(card, /\.bag-item__qty \{[^}]*font-size: var\(--ui-font-size-small-13\);/, '数量用 13px')
   assert.match(card, /\.bag-item__name \{[^}]*font-size: var\(--ui-font-size-small-13\);/)
   assert.match(card, /\.bag-item :deep\(\*\) \{[^}]*font-weight: var\(--fw-400\)/)
   assert.match(card, /\.bag-item-grid \{[^}]*minmax\(min\(100%, var\(--bag-item-min-width, 112px\)\), 1fr\)/)
@@ -385,7 +389,7 @@ test('账号数据面板明确离线时显示提示，确认上线后重读不�
     ['components/farm/FarmPanel.vue', /next === 'online'\)\s*void refreshFarmData\(\)/],
     ['components/farm/FarmBagPanel.vue', /if \(visible && next === 'online'\) \{\s*imageErrors\.value = \{\}\s*void bagStore\.fetchBag\(id\)/],
     ['components/farm/FarmTaskPanel.vue', /if \(visible && id && \(next === 'online' \|\| \(next === 'unknown' && !statusLoading\.value\)\)\)\s*void refresh\(\)/],
-    ['components/PetPanel.vue', /next === 'online'\)\s*\{\s*void petStore\.fetchPetInfo\(id\)\s*void loadPetOffers\(id\)/],
+    ['components/PetPanel.vue', /next === 'online' && \(tab === 'details' \|\| tab === 'protect-logs'\)\)\s*\{\s*if \(!snapshot\.value && !loading\.value\)\s*void petStore\.fetchPetInfo\(id\)\s*if \(tab === 'details' && offersRequestedFor !== id\)\s*void loadPetOffers\(id\)/],
     ['components/IllustratedPanel.vue', /watch\(\[currentAccountId, isConnected\][^]*?void refresh\(\)/],
     ['components/CollectionsPanel.vue', /watch\(\[currentAccountId, isConnected\][^]*?void refresh\(\)/],
     ['views/Friends.vue', /if \(id !== previousId\)\s*offlineAccountId = ''.*?if \(next === 'offline'\) \{\s*offlineAccountId = id.*?if \(offlineAccountId !== id\) \{\s*loadTabData\(\)\s*return\s*\}\s*offlineAccountId = ''.*?for \(const gid of expandedFriends\.value\)\s*void refreshFriendLands\(gid\)/s],
@@ -396,6 +400,8 @@ test('账号数据面板明确离线时显示提示，确认上线后重读不�
     assert.match(source, /presence === 'unknown'/, page)
     assert.match(source, reload, page)
   }
+  const pet = readFileSync(new URL('components/PetPanel.vue', srcDir), 'utf8')
+  assert.match(pet, /watch\(\[currentAccountId, presence, activePetTab\],[^]*?next === 'offline'[^]*?offersRequestedFor = ''\s*petStore\.clear\(\)/)
   const friends = readFileSync(new URL('views/Friends.vue', srcDir), 'utf8')
   assert.match(friends, /watch\(currentAccountId, \(\) => \{\s*expandedFriends\.value\.clear\(\)/)
 })
@@ -442,7 +448,7 @@ test('活动目录离线时保留入口，进入账号相关的详情才显示�
   assert.match(yishu, /const currentActivity = computed\(\(\) => offline\.value \|\| panelUnavailable\.value \? null : yishuHuanfu\.value\)/)
   assert.match(yishu, /<section v-if="currentAccountId && currentActivity && !firstReadFailed" class="yshf-wallet\b/)
   const directory = read('components/activity/center/ActivityDirectoryPage.vue')
-  assert.match(directory, /<PageTabs\b[^]*?<\/PageTabs>[^]*?class="activity-toolbar panel-titlebar panel-titlebar--flush\b[^"]*"[^]*?class="panel-scroll-body"[^]*?v-for="activity in activeCards"/)
+  assert.match(directory, /<PageTabs\b[^]*?<\/PageTabs>[^]*?class="activity-toolbar panel-titlebar panel-titlebar--flush\b[^"]*"[^]*?class="panel-scroll-body"[^]*?v-for="activity in activeEntries"/)
   assert.match(directory, /api\.get\('\/api\/activity\/directory', \{ params: \{ space \}/)
   assert.match(directory, /timestamp > 0 && Number\.isFinite/)
   assert.match(directory, /<OfflineState v-else-if="error && !hasActivities && !catalogAvailable"/)

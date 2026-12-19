@@ -14,6 +14,8 @@ const props = defineProps<{
   isAlert?: boolean
   loading?: boolean
   compact?: boolean
+  cardWidth?: number
+  showCompactTitle?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -37,6 +39,7 @@ function handleShowChange(show: boolean) {
   >
     <NCard
       class="confirm-card"
+      :style="cardWidth ? { width: `min(${cardWidth}px, calc(100vw - 32px))` } : undefined"
       role="dialog"
       aria-modal="true"
       :aria-label="compact ? title || '确认操作' : undefined"
@@ -47,6 +50,12 @@ function handleShowChange(show: boolean) {
       size="medium"
     >
       <div :class="{ 'confirm-card__body--compact': compact }">
+        <div v-if="compact && showCompactTitle && title" class="confirm-card__title--compact">
+          {{ title }}
+        </div>
+        <div v-if="$slots.preview" class="confirm-card__preview">
+          <slot name="preview" />
+        </div>
         <div v-if="message !== ''" class="confirm-card__message" :class="messageClass">
           {{ message ?? '确定要执行此操作吗？' }}
         </div>
@@ -102,6 +111,21 @@ function handleShowChange(show: boolean) {
   display: grid;
   gap: 12px;
   padding: 12px;
+}
+
+.confirm-card__title--compact {
+  text-align: center;
+  font-size: var(--ui-font-size-small-13);
+  font-weight: var(--fw-400);
+}
+
+.confirm-card__preview {
+  display: flex;
+  max-height: 108px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  overflow-y: auto;
 }
 
 .confirm-card__actions--compact {

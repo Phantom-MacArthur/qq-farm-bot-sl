@@ -606,8 +606,8 @@ async function saveRanchCubs() {
                   </div>
                 </div>
                 <template v-if="auto.close_friend_auto_enabled">
-                  <BaseInput v-model.number="auto.close_friend_auto_interval_minutes" label="执行间隔（分钟）" type="number" min="5" max="1440" />
-                  <BaseSwitch v-model="auto.close_friend_auto_claim_reward" label="自动领取互动和等级奖励" />
+                  <p class="settings-note">每小时检查一次。</p>
+                  <BaseSwitch v-model="auto.close_friend_auto_claim_reward" label="自动领取密友等级奖励" />
                 </template>
               </section>
 
@@ -677,6 +677,7 @@ async function saveRanchCubs() {
                     :options="mysteryCurrencyOptions"
                   />
                 </div>
+                <BaseSwitch v-model="auto.pet_auto_feed" label="自动购买并喂养狗粮" />
                 <p v-if="auto.mystery_shop_auto_buy && mysteryShopCurrency === 'diamond'" class="settings-note">
                   钻石属于付费货币，自动购买可能消耗充值余额。
                 </p>

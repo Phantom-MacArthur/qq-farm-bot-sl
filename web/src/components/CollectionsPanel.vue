@@ -3,12 +3,14 @@ import type { CollectionItem } from '@/stores/collections'
 import { NButton } from 'naive-ui/es/button'
 import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
+import { NPopover } from 'naive-ui/es/popover'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import BookOverview from '@/components/illustrated/BookOverview.vue'
 import BookTile from '@/components/illustrated/BookTile.vue'
 import BookToolbar from '@/components/illustrated/BookToolbar.vue'
+import CollectionMaterialList from '@/components/illustrated/CollectionMaterialList.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
@@ -18,6 +20,7 @@ import { vLazySrc } from '@/directives/lazy-src'
 import { useAccountStore } from '@/stores/account'
 import { useCollectionsStore } from '@/stores/collections'
 import { useToastStore } from '@/stores/toast'
+import { formatNumber, formatRewardAmount } from '@/utils/format-number'
 
 const { currentAccountId } = storeToRefs(useAccountStore())
 const presence = useAccountPanelPresence()
@@ -36,6 +39,7 @@ const upgradeConfirmation = ref<CollectionItem | null>(null)
 
 /** 稀有度色标：普通、稀有、珍品、天工。 */
 const RARITY_COLORS: Record<number, string> = { 1: 'var(--ui-primary)', 2: 'var(--ui-blue)', 3: 'var(--ui-violet)', 4: 'var(--ui-warning)' }
+const PANDA_COLLECTION_SERIES_ID = 3002
 function rarityColor(rarity: number) {
   return RARITY_COLORS[rarity] || 'var(--ui-primary)'
 }
@@ -70,10 +74,71 @@ const visibleItems = computed(() => {
   return (data.value?.series || []).filter(series => !seriesId.value || series.id === seriesId.value).flatMap(series => series.items
     .filter(item => (!keyword || `${item.name} ${series.name}`.includes(keyword))
       && (status.value === 'all' || itemStatus(item) === status.value))
-    .map(item => ({ item, accent: rarityColor(series.rarity) })))
+    .map(item => ({
+      item,
+      accent: rarityColor(series.rarity),
+      isPanda: series.id === PANDA_COLLECTION_SERIES_ID,
+      showNew: item.isNew && series.id !== PANDA_COLLECTION_SERIES_ID,
+    })))
 })
 const progress = computed(() => data.value?.nextRewardScore ? Math.min(100, data.value.score / data.value.nextRewardScore * 100) : 100)
 const selectedSeries = computed(() => data.value?.series.find(series => series.items.some(item => item.id === selected.value?.id)))
+interface StarCostConfigRow {
+  series_id: number
+  star_level: number
+  items_need: string
+}
+
+const fallbackStarConfig = ref<StarCostConfigRow[]>([])
+const fallbackStarSeriesId = computed(() => {
+  const item = selected.value
+  if (item && (item.starCosts?.filter(tier => tier.starLevel > item.starLevel && tier.starLevel <= item.maxStarLevel).length ?? 0) < item.maxStarLevel - item.starLevel)
+    return selectedSeries.value?.id
+})
+
+watch(fallbackStarSeriesId, async (id, _, onCleanup) => {
+  fallbackStarConfig.value = []
+  if (id === undefined)
+    return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const response = await fetch('/game-config/collections/CollectionStarLevelNeed.json', { signal: controller.signal })
+    if (!response.ok)
+      return
+    const rows: StarCostConfigRow[] = await response.json()
+    if (!controller.signal.aborted && Array.isArray(rows))
+      fallbackStarConfig.value = rows.filter(row => row.series_id === id)
+  }
+  catch {
+    // The next tier from the account snapshot is still available.
+  }
+})
+
+const selectedStarCosts = computed(() => {
+  const item = selected.value
+  if (!item)
+    return []
+  const configuredTiers = fallbackStarConfig.value.map(row => ({
+    starLevel: row.star_level,
+    costs: (row.items_need || '').split(';').flatMap((entry) => {
+      const [id, count] = entry.split(':')
+      if (!id || !count)
+        return []
+      const itemId = id === '0' ? item.id : Number(id)
+      const name = itemId === item.id ? item.name : itemId === 1001 ? '金币' : `物品${itemId}`
+      const image = itemId === item.id ? item.image : `/game-config/seed_images_named/seed_images/${itemId}.png`
+      return [{ itemId, name, image, count }]
+    }),
+  }))
+  const tiers = [...configuredTiers, ...(item.starCosts ?? [])]
+  const upcoming = new Map(tiers.filter(tier => tier.starLevel > item.starLevel && tier.starLevel <= item.maxStarLevel)
+    .map(tier => [tier.starLevel, tier.costs]))
+  if (item.starLevel < item.maxStarLevel && item.nextStarCosts.length)
+    upcoming.set(item.starLevel + 1, item.nextStarCosts)
+  return [...upcoming.entries()].sort(([left], [right]) => left - right)
+    .map(([starLevel, costs]) => ({ starLevel, costs }))
+})
 
 async function refresh() {
   if (currentAccountId.value && isConnected.value && !pending.value)
@@ -169,21 +234,23 @@ onBeforeUnmount(() => store.reset())
           <OfflineState v-if="isOffline" :retry="firstReadFailed && isConnected ? refresh : undefined" />
           <div v-else-if="visibleItems.length" class="book-grid">
             <BookTile
-              v-for="{ item, accent } in visibleItems"
+              v-for="{ item, accent, isPanda, showNew } in visibleItems"
               :key="item.id"
+              class="collection-tile"
+              :class="{ 'is-panda-collection': isPanda }"
               :style="{ '--tile-accent': accent }"
               :name="item.name"
               :image="item.image"
               :state="item.activated ? 'owned' : Number(item.ownCount) > 0 ? 'pending' : 'missing'"
-              :fresh="item.isNew"
+              :fresh="showNew"
               :meta="itemMeta(item)"
               :meta-tone="!item.activated && Number(item.ownCount) > 0 ? 'warning' : 'muted'"
               interactive
-              :label="`${item.name}，${itemState(item)}，查看详情`"
+              :label="`${item.name}，${itemState(item)}${item.displayed ? '，展示中' : ''}，查看详情`"
               @select="selected = item"
             >
               <template v-if="item.displayed" #corner>
-                <span class="tile-display" title="展示中"><span class="i-carbon-view" aria-hidden="true" />展示</span>
+                <span class="tile-display" title="展示中" aria-hidden="true"><span class="i-carbon-view" /></span>
               </template>
               <template #extra>
                 <span class="tile-stars" :aria-label="`${item.starLevel} 星，共 ${item.maxStarLevel || 5} 星`">
@@ -198,14 +265,37 @@ onBeforeUnmount(() => store.reset())
     </template>
 
     <NModal :show="!!selected" @update:show="show => { if (!show) selected = null }">
-      <NCard v-if="selected" class="max-w-md w-[calc(100vw-32px)]" :title="selected.name" closable @close="selected = null">
-        <div class="collection-detail" :style="{ '--tile-accent': rarityColor(selectedSeries?.rarity || 1) }">
+      <NCard v-if="selected" class="max-w-md w-[calc(100vw-32px)]" :aria-label="selected.name" :content-style="{ padding: '12px' }">
+        <div
+          class="collection-detail"
+          :class="{ 'is-panda-collection': selectedSeries?.id === PANDA_COLLECTION_SERIES_ID }"
+          :style="{ '--tile-accent': rarityColor(selectedSeries?.rarity || 1) }"
+        >
           <div class="collection-detail__hero">
             <span class="collection-detail__well" :class="{ 'is-missing': itemStatus(selected) === 'missing' }">
               <img v-if="selected.image" :src="selected.image" :alt="selected.name">
             </span>
             <div class="collection-detail__heading">
-              <span class="collection-detail__series"><b>{{ selectedSeries?.rarityName }}</b>{{ selectedSeries?.name }}</span>
+              <div class="collection-detail__heading-top">
+                <span class="collection-detail__series"><b>{{ selectedSeries?.rarityName }}</b>{{ selectedSeries?.name }}</span>
+                <NPopover trigger="click" placement="bottom-end" :style="{ maxWidth: 'calc(100vw - 32px)', padding: '12px' }">
+                  <template #trigger>
+                    <button type="button" class="ui-info-button collection-detail__info" aria-label="查看藏品后续升星信息">
+                      <span class="i-carbon-information" aria-hidden="true" />
+                    </button>
+                  </template>
+                  <div class="collection-upgrade-info">
+                    <div v-for="tier in selectedStarCosts" :key="tier.starLevel" class="collection-upgrade-info__tier">
+                      <strong>{{ tier.starLevel === 1 ? '激活至 1 星' : `升至 ${tier.starLevel} 星` }}</strong>
+                      <CollectionMaterialList :costs="tier.costs" compact-gold />
+                    </div>
+                    <p v-if="!selectedStarCosts.length">{{ selected.starLevel >= selected.maxStarLevel ? '已达最高星级' : '暂无升星材料数据' }}</p>
+                    <ul v-if="!selected.activated && selected.requirements.length" class="collection-upgrade-info__requirements">
+                      <li v-for="requirement in selected.requirements" :key="requirement">{{ requirement }}</li>
+                    </ul>
+                  </div>
+                </NPopover>
+              </div>
               <span class="tile-stars is-large" :aria-label="`${selected.starLevel} 星，共 ${selected.maxStarLevel || 5} 星`">
                 <span v-for="star in selected.maxStarLevel || 5" :key="star" class="i-carbon-star-filled" :class="{ 'is-lit': star <= selected.starLevel }" />
               </span>
@@ -214,38 +304,26 @@ onBeforeUnmount(() => store.reset())
               </p>
             </div>
           </div>
-          <dl class="collection-detail__stats">
-            <div><dt>状态</dt><dd>{{ itemState(selected) }}</dd></div>
-            <div><dt>持有</dt><dd>{{ selected.ownCount }}</dd></div>
-            <div><dt>评分</dt><dd>{{ selected.score.toLocaleString() }}</dd></div>
-          </dl>
-          <div class="collection-detail__block">
-            <strong>{{ selected.nextStarCosts.length ? (selected.activated ? '升至下一星需要' : '激活需要') : '已达最高星级' }}</strong>
-            <div v-if="selected.nextStarCosts.length" class="collection-detail__costs">
-              <span v-for="cost in selected.nextStarCosts" :key="cost.itemId">
-                <img v-if="cost.image" :src="cost.image" alt="">{{ cost.name }}<b>×{{ Number(cost.count).toLocaleString() }}</b>
-              </span>
+          <div class="collection-detail__footer">
+            <div class="collection-detail__summary">
+              <span>持有 {{ formatNumber(selected.ownCount) }}</span>
+              <span>评分 {{ formatNumber(selected.score) }}</span>
             </div>
-          </div>
-          <ul v-if="selected.requirements.length" class="collection-detail__requirements">
-            <li v-for="requirement in selected.requirements" :key="requirement">
-              {{ requirement }}
-            </li>
-          </ul>
-          <div class="flex justify-end gap-2">
-            <NButton v-if="selected.activated" secondary :disabled="!!pending || loading" :loading="pending === 'display'" @click="toggleDisplay">
-              {{ selected.displayed ? '取消展示' : '展示' }}
-            </NButton>
-            <NButton
-              v-if="selected.starLevel < selected.maxStarLevel"
-              type="primary"
-              :disabled="!!pending || loading || !selected.canUpgrade"
-              :loading="pending === 'upgrade'"
-              :title="!selected.unlocked ? '未满足解锁条件' : !selected.canUpgrade ? '藏品副本不足' : ''"
-              @click="upgradeConfirmation = selected"
-            >
-              {{ selected.activated ? '升星' : '激活' }}
-            </NButton>
+            <div class="collection-detail__actions">
+              <NButton v-if="selected.activated" secondary :disabled="!!pending || loading" :loading="pending === 'display'" @click="toggleDisplay">
+                {{ selected.displayed ? '取消展示' : '展示' }}
+              </NButton>
+              <NButton
+                v-if="selected.starLevel < selected.maxStarLevel"
+                type="primary"
+                :disabled="!!pending || loading || !selected.canUpgrade"
+                :loading="pending === 'upgrade'"
+                :title="!selected.unlocked ? '未满足解锁条件' : !selected.canUpgrade ? '藏品副本不足' : ''"
+                @click="upgradeConfirmation = selected"
+              >
+                {{ selected.activated ? '升星' : '激活' }}
+              </NButton>
+            </div>
           </div>
         </div>
       </NCard>
@@ -277,7 +355,7 @@ onBeforeUnmount(() => store.reset())
     <ConfirmModal
       :show="!!upgradeConfirmation"
       :title="upgradeConfirmation?.activated ? '确认升星' : '确认激活'"
-      :message="upgradeConfirmation ? `${upgradeConfirmation.name} → ${upgradeConfirmation.starLevel + 1} 星\n消耗：${upgradeConfirmation.nextStarCosts.map(cost => `${cost.name} ×${Number(cost.count).toLocaleString()}`).join('、')}` : ''"
+      :message="upgradeConfirmation ? `${upgradeConfirmation.name} → ${upgradeConfirmation.starLevel + 1} 星\n消耗：${upgradeConfirmation.nextStarCosts.map(cost => `${cost.name} ×${cost.itemId === 1001 ? formatRewardAmount(cost.itemId, cost.count) : formatNumber(cost.count)}`).join('、')}` : ''"
       :loading="pending === 'upgrade'"
       @confirm="upgrade"
       @cancel="upgradeConfirmation = null"
@@ -301,28 +379,39 @@ onBeforeUnmount(() => store.reset())
   font-size: var(--ui-font-size-large-15);
 }
 
-/* 固定最小列宽自动排列：同一行卡片等宽等高，与作物图鉴的条目网格一致。 */
 .book-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 100px), 1fr));
   gap: 10px;
+}
+
+.collection-tile {
+  --content-inset: 12px;
+}
+
+.collection-tile :deep(.book-tile__well-spacing) {
+  padding-block-end: 0;
+}
+
+.is-panda-collection :deep(.book-tile__well > img),
+.is-panda-collection .collection-detail__well > img {
+  scale: 1.12;
 }
 
 .tile-display {
   position: absolute;
-  bottom: 5px;
-  left: 50%;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
   border-radius: 999px;
   color: var(--tile-accent);
   background: var(--ui-surface-strong);
   box-shadow: var(--ui-shadow-sm);
   font-size: var(--ui-font-size-tiny-12);
-  line-height: 16px;
-  transform: translateX(-50%);
+  transform: translateX(50%);
 }
 
 .tile-stars {
@@ -353,7 +442,7 @@ onBeforeUnmount(() => store.reset())
 .collection-detail__hero {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
+  gap: 12px;
 }
 
 .collection-detail__well {
@@ -366,8 +455,8 @@ onBeforeUnmount(() => store.reset())
 }
 
 .collection-detail__well img {
-  width: 76%;
-  height: 76%;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 
@@ -378,15 +467,23 @@ onBeforeUnmount(() => store.reset())
 
 .collection-detail__heading {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
   flex-direction: column;
-  gap: 6px;
+  gap: 12px;
+}
+
+.collection-detail__heading-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .collection-detail__series {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 12px;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-tiny-12);
 }
@@ -404,93 +501,82 @@ onBeforeUnmount(() => store.reset())
 .collection-detail__heading p {
   margin: 0;
   color: var(--ui-muted);
-  font-size: var(--ui-font-size-small-13);
-  line-height: 1.6;
-}
-
-.collection-detail__stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
-}
-
-.collection-detail__stats > div {
-  padding: 8px 12px;
-}
-
-.collection-detail__stats > div + div {
-  border-left: 1px solid var(--ui-border);
-}
-
-.collection-detail__stats dt {
-  color: var(--ui-subtle);
   font-size: var(--ui-font-size-tiny-12);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
-.collection-detail__stats dd {
-  padding-block-start: 2px;
-  margin: 0;
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-medium-14);
-  font-weight: var(--fw-600);
-  font-variant-numeric: tabular-nums;
+.collection-detail__info {
+  flex: none;
 }
 
-.collection-detail__block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.collection-detail__block > strong {
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-small-13);
-  font-weight: var(--fw-600);
-}
-
-.collection-detail__costs {
+.collection-detail__footer {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  align-items: flex-end;
+  gap: 12px;
 }
 
-.collection-detail__costs > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 10px 4px 6px;
-  border-radius: 999px;
+.collection-detail__summary {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 12px;
   color: var(--ui-muted);
-  background: var(--ui-surface-soft);
   font-size: var(--ui-font-size-tiny-12);
-}
-
-.collection-detail__costs b {
-  color: var(--ui-ink);
-  font-weight: var(--fw-600);
   font-variant-numeric: tabular-nums;
 }
 
-.collection-detail__costs img {
-  width: 20px;
-  height: 20px;
-  object-fit: contain;
+.collection-detail__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
 }
 
-.collection-detail__requirements {
+.collection-upgrade-info,
+.collection-upgrade-info__requirements {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 12px;
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+.collection-upgrade-info {
+  overflow-x: auto;
+}
+
+.collection-upgrade-info__tier {
+  display: grid;
+  width: max-content;
+  grid-template-columns: 6em auto;
+  align-items: center;
+  column-gap: 12px;
+  white-space: nowrap;
+}
+
+.collection-upgrade-info__tier > strong {
+  color: var(--ui-ink);
+  font-weight: var(--fw-600);
+}
+
+.collection-upgrade-info p,
+.collection-upgrade-info__requirements {
   margin: 0;
-  padding: 10px 12px;
+}
+
+.collection-upgrade-info__requirements {
+  padding: 12px;
   border-radius: 10px;
   color: var(--ui-muted);
   background: var(--ui-surface-soft);
   font-size: var(--ui-font-size-tiny-12);
   line-height: 1.6;
+}
+
+.collection-upgrade-info :deep(.collection-materials) {
+  flex-wrap: nowrap;
+  gap: 12px;
 }
 
 .milestone-list {
