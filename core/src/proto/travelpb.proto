@@ -359,6 +359,7 @@ message SendInviteRequest {
 }
 
 // 实测 42B：{1: 1, 2: 30, 3: "<uuid>"}
+// status 是行程序号。邀请受理凭据为 invite_code 或有效的 expire_minutes。
 message SendInviteReply {
     int64 status = 1;
     int64 expire_minutes = 2;

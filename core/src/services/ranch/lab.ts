@@ -2,6 +2,8 @@ export {};
 
 const { rpc } = require('./transport');
 const { animalMap, facilityMap, itemMap, itemDto, quantity, error } = require('./model');
+const LAB_REQUIRED_LEVEL = 26;
+const LAB_REFRESH_WEEKDAYS = [1, 5];
 
 function normalizeTimeMs(value: any): number {
     const time = Number(value || 0);
@@ -57,27 +59,30 @@ function researchCostItems(animal: any, info: any): any[] {
     return items;
 }
 
-function labAnimals(info?: any): any[] {
+function labAnimals(info: any, level: number): any[] {
     return [...animalMap.values()]
         .filter((animal: any) => Number(animal?.shine_item_id) > 0)
         .map((animal: any) => {
             const shineId = Number(animal.shine_item_id);
             const shine = itemDto({ id: shineId, count: 1 });
             const layer = Number(itemMap.get(shineId)?.layer) || null;
+            const requiredLevel = Number(itemMap.get(shineId)?.level) || 1;
             return {
                 id: Number(animal.id),
                 name: animal.name || `动物${animal.id}`,
                 shineItemId: shineId,
                 shineName: shine.name,
+                requiredLevel,
+                available: level >= requiredLevel,
                 layer,
                 image: shine.image,
                 description: `可培育出${shine.name}，${shine.name}必定发生闪耀变异。`,
-                costItems: info ? researchCostItems(animal, info) : [],
+                costItems: researchCostItems(animal, info),
             };
         });
 }
 
-async function getLabInfo(raw: any): Promise<any> {
+async function getLabInfo(raw: any, level: number): Promise<any> {
     const facility = labFacility(raw);
     const metadata = facilityMap.get(8001001);
     const active = !!facility && facility.state === 1;
@@ -92,6 +97,8 @@ async function getLabInfo(raw: any): Promise<any> {
         facilityId: facility ? quantity(facility.instance_id) : '',
         facilityName: metadata?.name || '动物培育所',
         description: metadata?.description || '',
+        requiredLevel: LAB_REQUIRED_LEVEL,
+        refreshWeekdays: LAB_REFRESH_WEEKDAYS,
         remaining: info.remaining,
         freeTotal: info.freeTotal,
         freeUsed: info.freeUsed,
@@ -102,7 +109,7 @@ async function getLabInfo(raw: any): Promise<any> {
         paidPrice: info.paidPrice,
         resetTimeMs: info.resetTimeMs,
         levelCode: info.levelCode,
-        animals: labAnimals(info),
+        animals: labAnimals(info, level),
     };
 }
 
@@ -132,4 +139,4 @@ async function prepareResearch(raw: any, animalIdInput: any): Promise<any> {
     };
 }
 
-module.exports = { getLabInfo, prepareResearch, parseLabInfo, labFacility };
+module.exports = { getLabInfo, prepareResearch, parseLabInfo, labFacility, LAB_REQUIRED_LEVEL };

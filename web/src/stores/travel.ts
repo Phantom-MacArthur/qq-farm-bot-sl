@@ -584,10 +584,11 @@ export const useTravelStore = defineStore('travel', () => {
       const result = payload<any>(response)
       const extra = input.foodCount && input.foodCount > 1 ? `（${input.foodCount} 份食物）` : ''
       // autoSettled：上一次被「当前不能调整行囊」挡住时，后端已自动补领上一趟游历结算并重发
-      if (result?.autoSettled)
-        toast.success(`已自动领取上一趟游历结算，宠物已出发${extra}`)
+      const prefix = result?.autoSettled ? '已自动领取上一趟游历结算，' : ''
+      if (input.companionUid && !result?.companionConfirmed)
+        toast.warning(`${prefix}宠物已出发${extra}，暂未确认好友同行`)
       else
-        toast.success(input.companionUid ? `已与好友结伴出发${extra}` : `已出发，宠物开始旅行${extra}`)
+        toast.success(`${prefix}${input.companionUid ? '已与好友结伴出发' : '宠物已出发'}${extra}`)
       return result
     }, () => loadSection(id, 'trip'))
   }
@@ -680,22 +681,6 @@ export const useTravelStore = defineStore('travel', () => {
         toast.success(result.inviteCode ? `邀请已发出，邀请码 ${result.inviteCode.slice(0, 8)}…` : '邀请已发出')
       return result
     }, () => loadInvites(id))
-  }
-
-  /** 接受同游邀请。游戏里收到邀请只有「不点」或「接受」，没有拒绝动作。 */
-  function replyInvite(accountId: string, uid: string) {
-    const id = String(accountId || '')
-    return mutate('accept', async () => {
-      const response = await api.post('/api/activity-center/travel/invite/accept', { uid }, {
-        headers: { 'x-account-id': id },
-        skipErrorToast: true,
-      } as any)
-      toast.success('已接受同游邀请')
-      return payload<any>(response)
-    }, async () => {
-      await loadSection(id, 'trip')
-      await loadInvites(id)
-    })
   }
 
   function claimPass(accountId: string) {
@@ -992,7 +977,6 @@ export const useTravelStore = defineStore('travel', () => {
     loadPass,
     place,
     sendInvite,
-    replyInvite,
     claimPass,
     claimInitial,
     claimLetter,

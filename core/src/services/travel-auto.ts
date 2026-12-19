@@ -20,6 +20,7 @@ export {};
 
 const TRAVEL_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const INVITE_CHECK_INTERVAL_MS = 3 * 60 * 1000;
+const RECEIVED_INVITE_RETRY_SEC = 30;
 const COMPANION_WAIT_SEC = 15 * 60;
 const COLLECTION_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const MAX_COLLECTION_ACTIVATIONS_PER_TICK = 6;
@@ -340,11 +341,12 @@ async function runTravelAutomation(automation: any, deps: any, { inviteOnly = fa
                                 || nextTrip?.invites?.inviteOpen !== true || nextTrip?.invites?.alreadyCompanion === true) break;
                         }
                         const result = await run(`邀请「${row.nickname || row.uid}」同游`, 'send-invite', () => sendTravelInvite(row.uid));
-                        if (!result) break;
-                        summary.invited++;
-                        tlog(`已邀请「${row.nickname || row.uid}」同游${result.note ? `（${result.note}）` : ''}`, 'success', {
-                            action: 'send-invite', uid: String(row.uid || ''),
-                        });
+                        if (result) {
+                            summary.invited++;
+                            tlog(`已邀请「${row.nickname || row.uid}」同游${result.note ? `（${result.note}）` : ''}`, 'success', {
+                                action: 'send-invite', uid: String(row.uid || ''),
+                            });
+                        }
                         await pause(STEP_SPACER_MS);
                     }
                 }
@@ -525,7 +527,8 @@ async function runTravelAutomation(automation: any, deps: any, { inviteOnly = fa
     const incoming = acceptsInvites && canDepart
         ? await readInvitesWithQuiet('received')
         : null;
-    const companion = incoming && (incoming.receivedRead ?? !incoming.degraded)
+    const receivedRead = incoming && (incoming.receivedRead ?? !incoming.degraded);
+    const companion = receivedRead
         ? prioritisePeers(incoming.received || []).find((row: any) => validPeer(row) && number(row.state) === 1 && !!row.inviteCode)
         : undefined;
 
@@ -536,6 +539,9 @@ async function runTravelAutomation(automation: any, deps: any, { inviteOnly = fa
         skip('traveling', `已有宠物犬在旅行中${left > 0 ? `（剩余 ${Math.ceil(left / 60)} 分钟）` : ''}，跳过本次出发`);
     } else if (!settleClearedThisTick && (state?.settlePending === true || state?.trip?.settlePending === true)) {
         skip('settle-pending', '游历结算待领取，先结算再出发');
+    } else if (acceptsInvites && !receivedRead) {
+        summary.nextCheckSec = RECEIVED_INVITE_RETRY_SEC;
+        skip('received-invites-unavailable', '未能读取收到的同游邀请，本轮暂缓出发');
     } else if (!companion && onlinePeers.size && companionWait?.until > nowSec()) {
         summary.nextCheckSec = Math.ceil(companionWait.until - nowSec());
         skip('wait-companion', '已结算上一趟，等待在线好友下一轮同游邀请');
@@ -779,7 +785,10 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         }
         departed = true;
         summary.trip++;
-        if (companion) summary.accepted++;
+        if (companion && trip.companionConfirmed) summary.accepted++;
+        if (companion && !trip.companionConfirmed) {
+            tlog('宠物已出发，服务端回包未确认好友同行', 'warn', { action: 'place-item' });
+        }
         summary.nextCheckSec = number(trip.remainingSec);
         // autoSettled：出发时撞到 1049003「当前不能调整行囊」，服务层已自动补领上一趟结算并重发成功。
         if (trip.autoSettled)

@@ -389,7 +389,8 @@ const coop = fixture.coop;
 
 test('同游出发：PlaceItem 带邀请人 uid 与邀请码，报文与抓包 68B 逐字节一致', async () => {
     const types = await loadTypes();
-    const { service, sent } = buildHarness(types, { PlaceItem: coop.replies.PlaceItem });
+    const { service, sent } = buildHarness(types, { ...replies, PlaceItem: coop.replies.PlaceItem });
+    await service.getTravelInvites('received');
     const trip = await service.placeTravelItem(undefined, {
         foodId: '8010011',
         toyId: '70110003',
@@ -400,6 +401,19 @@ test('同游出发：PlaceItem 带邀请人 uid 与邀请码，报文与抓包 6
     const call = sent.find(entry => entry.method === 'PlaceItem');
     assert.equal(call.body.toString('hex'), coop.requests.PlaceItem, 'field 4/5/6 = 邀请人 uid / 1 / 邀请码');
     assert.equal(trip.status, 1);
+    assert.equal(trip.companionConfirmed, true);
+    await service.getTravelInvites('received');
+    assert.equal(sent.filter(entry => entry.method === 'ListReceivedInvites').length, 2);
+});
+
+test('请求带有同游参数时，回包未列出该好友只确认出发', async () => {
+    const types = await loadTypes();
+    const { service } = buildHarness(types, { PlaceItem: coop.replies.PlaceItem });
+    const trip = await service.placeTravelItem(undefined, {
+        foodId: '8010011', toyId: '70110003', dogId: '90031',
+        companionUid: '1220537210', inviteCode: 'test-invite',
+    });
+    assert.equal(trip.companionConfirmed, false);
 });
 
 test('同游出发缺少邀请码时直接拒绝，不发请求', async () => {
@@ -639,6 +653,49 @@ test('行程分区跳过两份邀请名单，单方向读取只发对应请求',
     assert.deepEqual(sent.filter(call => call.method.startsWith('List')).map(call => call.method), ['ListReceivedInvites']);
 });
 
+test('同游名单分方向缓存，成功发送和接受邀请后均重新读取', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 10000 });
+    const types = await loadTypes();
+    const { service, sent } = buildHarness(types, { ...replies, AcceptInvite: replies.SendInvite });
+    const checks = () => sent.filter(call => call.method.startsWith('List')).map(call => call.method);
+
+    await Promise.all([service.getTravelInvites('sent'), service.getTravelInvites('sent')]);
+    assert.deepEqual(checks(), ['ListSentInvites']);
+    const both = await service.getTravelInvites('both');
+    assert.equal(both.sentRead, true);
+    assert.equal(both.receivedRead, true);
+    assert.deepEqual(checks(), ['ListSentInvites', 'ListReceivedInvites']);
+    t.mock.timers.tick(5999);
+    await service.getTravelInvites('both');
+    assert.equal(checks().length, 2);
+    t.mock.timers.tick(1);
+    await service.getTravelInvites('sent');
+    assert.equal(checks().length, 3);
+
+    await service.sendTravelInvite(undefined, '1006806548');
+    await service.getTravelInvites('both');
+    assert.equal(checks().length, 5);
+    await service.acceptTravelInvite(undefined, '1006806548');
+    await service.getTravelInvites('both');
+    assert.equal(checks().length, 7);
+});
+
+test('一份名单查询失败时，只缓存成功读取的另一份名单', async () => {
+    const types = await loadTypes();
+    const { service, sent } = buildHarness(types, replies, {
+        ListSentInvites: [{ code: 1000001, message: '参数错误' }],
+    });
+    const first = await service.getTravelInvites('both');
+    assert.equal(first.sentRead, false);
+    assert.equal(first.receivedRead, true);
+    assert.equal(first.degraded, true);
+    const second = await service.getTravelInvites('both');
+    assert.equal(second.sentRead, true);
+    assert.equal(second.receivedRead, true);
+    assert.equal(second.degraded, false);
+    assert.deepEqual(sent.map(call => call.method), ['ListSentInvites', 'ListReceivedInvites', 'ListSentInvites']);
+});
+
 test('好友状态：state 4 = 疲劳中，排在可邀请/已同行/旅行中之后', async () => {
     // 2026-12-11「疲劳中.har」实测：1006806548 的状态从 1 变成 4，界面按钮变灰「疲劳中」。
     // 客户端没有状态码枚举表，这里锁住我们的排序与透传行为。
@@ -839,11 +896,25 @@ test('同游邀请窗口：第 2 次出发（status=2）且出发未超 1 小时
     assert.equal((await stale.service.getTravelActivity(undefined)).invites.inviteOpen, false, '超时窗口关闭');
 });
 
-test('SendInvite 回 status=3/4 时回读邀请列表核实，不凭单字段判死', async () => {
+test('SendInvite 凭邀请码或有效期判断受理，status 仅为行程序号', async () => {
+    const types = await loadTypes();
+    const type = types.TravelSendInviteReply;
+    for (const receipt of [{ invite_code: 'invite-57' }, { expire_minutes: 30 }]) {
+        const SendInvite = Buffer.from(type.encode(type.fromObject({ status: 57, ...receipt })).finish()).toString('hex');
+        const { service, sent } = buildHarness(types, { ...replies, SendInvite });
+        const result = await service.sendTravelInviteFromCurrentList('1006806548');
+        assert.equal(result.status, 57);
+        assert.equal(result.inviteCode, receipt.invite_code ?? '');
+        assert.equal(result.expireMinutes, receipt.expire_minutes ?? 0);
+        assert.deepEqual(sent.map(call => call.method), ['SendInvite']);
+    }
+});
+
+test('SendInvite 没有受理凭据时回查名单，区分拒绝和无法确认', async () => {
     const types = await loadTypes();
     const SendReply = types.TravelSendInviteReply;
     const ListReply = types.TravelListSentInvitesReply;
-    const sendHex = (status) => Buffer.from(SendReply.encode(SendReply.fromObject({ status, expire_minutes: 30 })).finish()).toString('hex');
+    const sendHex = (status) => Buffer.from(SendReply.encode(SendReply.fromObject({ status })).finish()).toString('hex');
     const sentHex = ({ state = 1, pending = 0 } = {}) => Buffer.from(ListReply.encode(ListReply.fromObject({
         invites: [{ friend: { uid: '1006806548', nickname: '风筝有风' }, state, pending }],
         total: 1,
@@ -865,7 +936,15 @@ test('SendInvite 回 status=3/4 时回读邀请列表核实，不凭单字段判
     const bad = buildHarness(types, { ...replies, SendInvite: sendHex(4), ListSentInvites: sentHex({ state: 1 }) });
     await assert.rejects(
         () => bad.service.sendTravelInvite('acc1', '1006806548'),
-        err => /status=4/.test(err.message) && /状态 1/.test(err.message),
+        err => err.code === 'TRAVEL_REJECTED' && /状态 1/.test(err.message),
+    );
+
+    const unavailable = buildHarness(types, { ...replies, SendInvite: sendHex(1) }, {
+        ListSentInvites: { code: 1000032, message: '网络繁忙' },
+    });
+    await assert.rejects(
+        () => unavailable.service.sendTravelInviteFromCurrentList('1006806548'),
+        err => err.code === 'TRAVEL_UNAVAILABLE' && /无法确认/.test(err.message),
     );
 });
 
