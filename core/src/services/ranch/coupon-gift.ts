@@ -70,9 +70,7 @@ async function autoBuyRanchCouponGifts(enabled: () => boolean): Promise<number> 
             const offer = getOffer(gift, limit, getServerTimeSec());
             if (!offer) continue;
             const target = `ranch:buyMall:${offer.id}`;
-            if (operations.pending().some((row: any) => row.target === target)) continue;
-
-            const available = BigInt(wallet.total) - BigInt(wallet.locked) - BigInt(operations.reserved(wallet.resourceKey));
+            const available = BigInt(wallet.total) - BigInt(wallet.locked);
             if (available < offer.cost) continue;
 
             const label = `自动购买牧场${gift.name} ×${offer.count}`;
@@ -86,7 +84,7 @@ async function autoBuyRanchCouponGifts(enabled: () => boolean): Promise<number> 
                 }));
                 const reply = await rpc('buyCan', { goods_id: offer.id, count: offer.count }, true);
                 if (!reply.success || quantity(reply.goods_id) !== offer.id || signature(reply.reward_items) !== signature(expected)) {
-                    throw error('RANCH_RESULT_UNKNOWN', '牧场点券礼包购买结果未确认，请核对商城');
+                    throw error('RANCH_RESULT_UNKNOWN', '牧场点券礼包购买结果未确认，本次购买已结束');
                 }
                 receiptLimit = reply.purchase_limit ? getPurchaseLimit(reply.purchase_limit) : { type: limit.type, remaining: 0 };
                 return true;

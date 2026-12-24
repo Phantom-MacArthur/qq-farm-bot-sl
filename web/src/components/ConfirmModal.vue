@@ -2,6 +2,7 @@
 import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const props = defineProps<{
   show: boolean
@@ -9,12 +10,11 @@ const props = defineProps<{
   message?: string
   messageClass?: string
   confirmText?: string
-  cancelText?: string
   type?: 'danger' | 'primary'
   isAlert?: boolean
   loading?: boolean
   compact?: boolean
-  cardWidth?: number
+  cardWidth?: number | string
   showCompactTitle?: boolean
 }>()
 
@@ -38,8 +38,8 @@ function handleShowChange(show: boolean) {
     @update:show="handleShowChange"
   >
     <NCard
-      class="confirm-card"
-      :style="cardWidth ? { width: `min(${cardWidth}px, calc(100vw - 32px))` } : undefined"
+      class="confirm-card ui-dialog-card"
+      :style="cardWidth ? { width: typeof cardWidth === 'number' ? `min(${cardWidth}px, calc(100vw - 32px))` : cardWidth } : undefined"
       role="dialog"
       aria-modal="true"
       :aria-label="compact ? title || '确认操作' : undefined"
@@ -49,7 +49,7 @@ function handleShowChange(show: boolean) {
       :footer-style="compact ? { padding: 0 } : undefined"
       size="medium"
     >
-      <div :class="{ 'confirm-card__body--compact': compact }">
+      <div class="confirm-card__body" :class="{ 'ui-dialog-stack': compact, 'confirm-card__body--trade': compact && !isAlert }">
         <div v-if="compact && showCompactTitle && title" class="confirm-card__title--compact">
           {{ title }}
         </div>
@@ -62,7 +62,8 @@ function handleShowChange(show: boolean) {
         <slot />
       </div>
       <template #footer>
-        <div class="flex justify-end" :class="compact ? 'confirm-card__actions--compact' : 'gap-2'">
+        <TradeDialogActions v-if="!isAlert" :flush="!compact" :loading="loading" @confirm="emit('confirm')" @cancel="emit('cancel')" />
+        <div v-else class="confirm-card__actions flex justify-end" :class="{ 'confirm-card__actions--compact': compact }">
           <button
             v-if="confirmText === '关闭'"
             type="button"
@@ -79,16 +80,7 @@ function handleShowChange(show: boolean) {
             :loading="loading"
             @click="emit('confirm')"
           >
-            {{ confirmText || '确定' }}
-          </BaseButton>
-          <BaseButton
-            v-if="!isAlert"
-            class="confirm-card__cancel"
-            variant="secondary"
-            :disabled="loading"
-            @click="emit('cancel')"
-          >
-            {{ cancelText || '取消' }}
+            {{ confirmText || '确认' }}
           </BaseButton>
         </div>
       </template>
@@ -107,10 +99,13 @@ function handleShowChange(show: boolean) {
   line-height: 1.65;
 }
 
-.confirm-card__body--compact {
+.confirm-card__body {
   display: grid;
   gap: 12px;
-  padding: 12px;
+}
+
+.confirm-card__body--trade {
+  padding-block-end: 0;
 }
 
 .confirm-card__title--compact {
@@ -128,16 +123,12 @@ function handleShowChange(show: boolean) {
   overflow-y: auto;
 }
 
-.confirm-card__actions--compact {
+.confirm-card__actions {
   gap: 12px;
+}
+
+.confirm-card__actions--compact {
   padding: 0 12px 12px;
 }
 
-.confirm-card__actions--compact .confirm-card__cancel {
-  background-color: color-mix(in srgb, var(--ui-ink) 12%, var(--ui-surface-strong));
-}
-
-.confirm-card__actions--compact .confirm-card__cancel:enabled:is(:hover, :focus-visible) {
-  background-color: color-mix(in srgb, var(--ui-ink) 18%, var(--ui-surface-strong));
-}
 </style>

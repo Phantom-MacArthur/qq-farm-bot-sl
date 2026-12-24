@@ -70,10 +70,10 @@ function toggle(event: MouseEvent | KeyboardEvent) {
       <span v-if="selecting && selectable" class="bag-item__check" :class="{ 'is-checked': selected }" aria-hidden="true">
         <span v-if="selected" class="i-carbon-checkmark" />
       </span>
+      <span v-if="locked" class="bag-item__lock" title="已锁定" role="img" aria-label="已锁定"><span class="i-carbon-locked" aria-hidden="true" /></span>
       <div class="bag-item__thumb-slot"><div class="bag-item__thumb">
         <img v-if="image && !imageFailed" :src="image" :alt="name" loading="lazy" @error="emit('imageError')">
         <span v-else class="bag-item__fallback">{{ (name || '物').slice(0, 1) }}</span>
-        <span v-if="locked" class="bag-item__lock" title="已锁定" role="img" aria-label="已锁定"><span class="i-carbon-locked" /></span>
       </div></div>
       <span class="bag-item__name" :title="name">{{ name }}</span>
       <div class="bag-item__meta">
@@ -176,20 +176,19 @@ function toggle(event: MouseEvent | KeyboardEvent) {
 }
 .bag-item__thumb-slot {
   display: grid;
-  grid-template-rows: 46px 8px;
+  grid-template-rows: var(--bag-item-icon-size, 46px) 8px;
 }
 
 .bag-item__thumb {
-  position: relative;
   display: grid;
-  width: 46px;
-  height: 46px;
+  width: var(--bag-item-icon-size, 46px);
+  height: var(--bag-item-icon-size, 46px);
   place-items: center;
 }
 
 .bag-item__thumb img {
-  max-width: 46px;
-  max-height: 46px;
+  max-width: var(--bag-item-icon-size, 46px);
+  max-height: var(--bag-item-icon-size, 46px);
   object-fit: contain;
 }
 
@@ -200,11 +199,11 @@ function toggle(event: MouseEvent | KeyboardEvent) {
 
 .bag-item__lock {
   position: absolute;
-  top: -6px;
-  left: -6px;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
   display: grid;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   place-items: center;
   border-radius: 999px;
   color: #fff;

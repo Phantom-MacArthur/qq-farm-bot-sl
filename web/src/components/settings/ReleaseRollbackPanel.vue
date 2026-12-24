@@ -2,6 +2,7 @@
 import { NButton } from 'naive-ui/es/button'
 import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { useToastStore } from '@/stores/toast'
@@ -413,28 +414,25 @@ defineExpose({
       title="确认版本回滚"
       compact
       :message="rollbackConfirmMessage"
-      confirm-text="确认"
       type="primary"
       @close="!actionBusy && (confirmRollbackOpen = false)"
       @cancel="!actionBusy && (confirmRollbackOpen = false)"
       @confirm="confirmRollback"
     />
 
-    <ConfirmModal
+    <ActionConfirmDialog
       :show="confirmDeleteOpen"
       :loading="actionBusy"
       :title="deleteConfirmTitle"
       :message="deleteConfirmMessage"
-      confirm-text="确认删除"
-      type="danger"
-      @close="!actionBusy && (confirmDeleteOpen = false)"
+      danger
       @cancel="!actionBusy && (confirmDeleteOpen = false)"
       @confirm="confirmDelete"
     >
       <p v-if="deleteError" role="alert" class="rollback-panel__error">
         {{ deleteError }}
       </p>
-    </ConfirmModal>
+    </ActionConfirmDialog>
   </div></section>
 </template>
 

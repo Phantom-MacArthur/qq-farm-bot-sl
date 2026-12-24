@@ -572,8 +572,10 @@ export const useTravelStore = defineStore('travel', () => {
       toyId?: string
       dogId?: string
       companionUid?: string
+      companionTripNumber?: number
       inviteCode?: string
     },
+    onInviteExpired?: () => void,
   ) {
     const id = String(accountId || '')
     return mutate('place', async () => {
@@ -590,7 +592,10 @@ export const useTravelStore = defineStore('travel', () => {
       else
         toast.success(`${prefix}${input.companionUid ? '已与好友结伴出发' : '宠物已出发'}${extra}`)
       return result
-    }, () => loadSection(id, 'trip'))
+    }, () => loadSection(id, 'trip'), (error) => {
+      if (input.companionUid && /\b1049018\b/.test(failMessage(error)))
+        onInviteExpired?.()
+    })
   }
 
   /**

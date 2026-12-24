@@ -7,10 +7,12 @@ import { NTooltip } from 'naive-ui/es/tooltip'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import { formatCount, RANCH_IMAGE, useRanchActions, useRanchClock } from '@/components/ranch/ranch-shared'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
-import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
+import TradeQuantityInput from '@/components/commerce/TradeQuantityInput.vue'
 import RanchAnimalCard from '@/components/ranch/RanchAnimalCard.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
@@ -19,6 +21,7 @@ import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
+import { useFriendStore } from '@/stores/friend'
 import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
 import { formatCountdown } from '@/utils/format-countdown'
@@ -29,6 +32,7 @@ const { currentAccountId } = storeToRefs(useAccountStore())
 const presence = useAccountPanelPresence()
 const isOffline = computed(() => presence.value === 'offline' || presence.value === 'none')
 const toast = useToastStore()
+const friendStore = useFriendStore()
 const { disabled, request, requestDirect } = useRanchActions()
 const { remainingSeconds } = useRanchClock()
 
@@ -42,7 +46,6 @@ const query = ref('')
 const failedAvatars = ref<Record<string, boolean>>({})
 const activeTab = ref<'friends' | 'visitors' | 'blacklist'>('friends')
 const showBlacklist = computed(() => activeTab.value === 'blacklist')
-const isRecordTab = computed(() => activeTab.value !== 'friends')
 interface BlacklistFriend { gid: number, name: string, avatarUrl: string }
 const blacklist = ref<BlacklistFriend[]>([])
 const blacklistLoaded = ref(false)
@@ -119,6 +122,49 @@ async function toggleBlacklist(gid: string | number, profile?: { name: string, a
   finally {
     if (isCurrentBlacklist(id, request))
       blacklistSaving.value = false
+  }
+}
+
+const deleteTarget = ref<{ gid: number, name: string, avatarUrl?: string } | null>(null)
+const deletingFriend = ref(false)
+watch([currentAccountId, presence, activeTab], () => { deleteTarget.value = null })
+
+function selectFriendAction(key: string | number, friend: { gid: string | number, name?: string, avatarUrl?: string }) {
+  const gid = Number(friend.gid)
+  if (key === 'blacklist') {
+    void toggleBlacklist(gid, { name: friend.name || '', avatarUrl: friend.avatarUrl })
+  }
+  else if (key === 'delete' && !disabled.value && !deletingFriend.value && Number.isSafeInteger(gid) && gid > 0) {
+    deleteTarget.value = { gid, name: friend.name?.trim() || '未命名好友', avatarUrl: friend.avatarUrl }
+  }
+}
+
+async function confirmDeleteFriend() {
+  const target = deleteTarget.value
+  const accountId = String(currentAccountId.value || '')
+  if (!target || !accountId || disabled.value || deletingFriend.value)
+    return
+
+  deletingFriend.value = true
+  try {
+    const result = await friendStore.deleteFriend(accountId, target)
+    if (!alive || accountId !== String(currentAccountId.value || ''))
+      return
+    if (!result?.ok) {
+      toast.error(result?.message || '删除好友失败')
+      return
+    }
+
+    deleteTarget.value = null
+    friends.value = friends.value.filter(friend => Number(friend.gid) !== target.gid)
+    if (Number(selected.value) === target.gid)
+      selected.value = ''
+    if (Number(grassTarget.value?.gid) === target.gid)
+      grassTarget.value = null
+    toast.success(result.message || `已删除好友: ${target.name}`)
+  }
+  finally {
+    deletingFriend.value = false
   }
 }
 
@@ -280,7 +326,8 @@ async function toggle(friend: any) {
     await ranch.load(id, 'friends', undefined, gid)
 }
 
-const grassTarget = ref<{ gid: string, facilityId: string, limit: number, available: number } | null>(null)
+const grassTarget = ref<{ gid: string, facilityId: string, limit: number } | null>(null)
+const grassCount = ref(1)
 const loadingGrassGid = ref('')
 let grassReadController: AbortController | null = null
 const hasNoGrass = computed(() => state.value?.grass != null && Number(state.value.grass) === 0)
@@ -323,12 +370,13 @@ async function openGrassDialog(friend: { gid: string }) {
       return
     }
     const available = Number(friendRanch.grassAvailable) || 0
-    const limit = Math.max(0, Math.min(available, Number(machine.capacity) - Number(machine.count)))
+    const limit = Math.max(0, Math.floor(Math.min(available, Number(machine.capacity) - Number(machine.count), 2147483647)))
     if (!(limit > 0)) {
       toast.info(available > 0 ? '好友的牧草机已满' : '没有可赠送的牧草')
       return
     }
-    grassTarget.value = { gid, facilityId: String(machine.id), limit, available }
+    grassCount.value = 1
+    grassTarget.value = { gid, facilityId: String(machine.id), limit }
   }
   catch (cause) {
     if (!controller.signal.aborted && alive && accountId === currentAccountId.value)
@@ -342,8 +390,13 @@ async function openGrassDialog(friend: { gid: string }) {
   }
 }
 
-function submitGrass(count: number) {
+function setGrassCount(count: number) {
+  grassCount.value = Math.max(1, Math.min(grassTarget.value?.limit ?? 0, Math.trunc(count) || 1))
+}
+
+function submitGrass() {
   const target = grassTarget.value
+  const count = grassCount.value
   if (!target || disabled.value || blacklistedSet.value.has(Number(target.gid)) || count < 1 || count > target.limit)
     return
   grassTarget.value = null
@@ -416,8 +469,8 @@ function putMosquito(friend: { gid: string }) {
       </span></header>
 
       <div class="panel-scroll-body panel-scroll-body--bleed friend-list-body panel-end-space">
-        <EmptyState v-if="!currentAccountId && !isRecordTab" title="请先选择账号" description="添加并选择账号后查看好友" icon="i-carbon-user-avatar" />
-        <OfflineState v-else-if="isOffline" :disable-reload="isRecordTab" />
+        <EmptyState v-if="!currentAccountId" title="请先选择账号" description="添加并选择账号后查看好友" icon="i-carbon-user-avatar" />
+        <OfflineState v-else-if="isOffline" />
         <div v-else-if="showBlacklist" class="blacklist">
           <p v-if="blacklistLoading" class="ui-text-medium-14 text-gray-500" role="status">
             读取黑名单中…
@@ -527,8 +580,13 @@ function putMosquito(friend: { gid: string }) {
                       label: blacklistedSet.has(Number(friend.gid)) ? '移出黑名单' : '加入黑名单',
                       disabled: blacklistBusy || !!blacklistError,
                       props: blacklistedSet.has(Number(friend.gid)) ? undefined : { style: { '--n-font-size': 'var(--ui-font-size-small-13)' } },
+                    }, {
+                      key: 'delete',
+                      label: '删除好友',
+                      disabled: disabled || deletingFriend,
+                      props: { style: { color: 'var(--ui-danger)', '--n-font-size': 'var(--ui-font-size-small-13)' } },
                     }]"
-                    @select="toggleBlacklist(friend.gid, friend)"
+                    @select="selectFriendAction($event, friend)"
                   >
                     <NButton size="small" quaternary circle title="更多操作" aria-label="更多操作">
                       <template #icon><span class="i-carbon-overflow-menu-horizontal" /></template>
@@ -568,23 +626,63 @@ function putMosquito(friend: { gid: string }) {
         </RanchGate>
       </div>
     </span></section>
-    <RanchAmountDialog
-      :show="!!grassTarget"
-      compact
-      title="送草"
-      name="牧草"
-      :image="RANCH_IMAGE(7001)"
-      stock-label="余额"
-      :caption="grassTarget ? `×${formatCount(grassTarget.available)}` : ''"
-      :max="grassTarget?.limit ?? 0"
-      submit-text="确定"
-      @close="grassTarget = null"
-      @submit="submitGrass"
+    <ActionConfirmDialog
+      :show="!!deleteTarget"
+      title="删除好友"
+      :message="deleteTarget ? `确定删除好友 ${deleteTarget.name} 吗？这会解除游戏好友关系，并将该好友加入本地黑名单。` : ''"
+      :loading="deletingFriend"
+      :disabled="disabled"
+      danger
+      @confirm="confirmDeleteFriend"
+      @cancel="deleteTarget = null"
     />
+    <ActionConfirmDialog
+      :show="!!grassTarget"
+      title="送草"
+      :disabled="disabled || grassCount > (grassTarget?.limit ?? 0)"
+      @cancel="grassTarget = null"
+      @confirm="submitGrass"
+    >
+      <div v-if="grassTarget" class="grass-preview">
+        <CommerceItemImage :src="RANCH_IMAGE(7001)" alt="牧草" size="sm" />
+      </div>
+      <div class="grass-quantity">
+        <span>数量</span>
+        <TradeQuantityInput
+          :count="grassCount"
+          :max="grassTarget?.limit ?? 0"
+          :disabled="disabled"
+          label="牧草数量"
+          @change="setGrassCount"
+        />
+      </div>
+    </ActionConfirmDialog>
   </div>
 </template>
 
 <style scoped>
+.grass-preview,
+.grass-quantity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+.grass-preview {
+  justify-content: center;
+}
+
+.grass-preview :deep(.item-image) {
+  width: 42px;
+  height: 42px;
+  border: 0;
+}
+
+.grass-quantity {
+  justify-content: space-between;
+}
+
 .friend-animals {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));

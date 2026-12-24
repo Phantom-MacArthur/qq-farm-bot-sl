@@ -6,7 +6,6 @@ import RefreshButton from './RefreshButton.vue'
 
 const props = defineProps<{
   title?: string
-  disableReload?: boolean
   retry?: () => unknown
 }>()
 
@@ -15,7 +14,7 @@ const unavailable = usePanelUnavailable()
 const retrying = ref(false)
 
 async function reload() {
-  if (retrying.value || unavailable.value || props.disableReload)
+  if (retrying.value || unavailable.value)
     return
   if (!props.retry)
     return accountStore.reloadCurrentAccount()
@@ -38,9 +37,10 @@ async function reload() {
     <strong class="offline-state__title" role="status">{{ title ?? '账号未运行' }}</strong>
     <slot name="action">
       <RefreshButton
+        class="account-reload-button"
         label="重新加载账号信息"
         :loading="retrying || accountStore.bulkKind === 'start'"
-        :disabled="disableReload || unavailable || retrying || accountStore.bulkRunning || !accountStore.currentAccountId"
+        :disabled="unavailable || retrying || accountStore.bulkRunning || !accountStore.currentAccountId"
         @click="reload"
       />
     </slot>

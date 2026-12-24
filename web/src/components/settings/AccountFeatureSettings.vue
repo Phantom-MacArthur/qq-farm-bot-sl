@@ -16,6 +16,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { useFriendStore } from '@/stores/friend'
 import { applyAllowedMysteryShopCurrency, applyModuleEnabled, FEATURE_MODULES, getAllowedMysteryShopCurrency, getSharedFriendAction, isModuleEnabled, MYSTERY_SHOP_CURRENCIES, setSharedFriendAction } from '@/utils/account-feature-modules'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const friendStore = useFriendStore()
 
@@ -719,6 +720,9 @@ async function saveRanchCubs() {
                   <BaseSwitch v-model="auto.ranch_market_organic_pinecone" label="集市：松果兑换有机化肥" />
                 </div>
                 <div class="grid grid-cols-2 gap-2">
+                  <BaseSwitch v-model="auto.ranch_lab_auto" label="周一／周五自动培育闪耀动物" />
+                  <BaseSwitch v-model="auto.ranch_decor_place" label="自动放置闪耀动物" />
+                  <BaseSwitch v-model="auto.ranch_decor_gift" label="自动领取闪耀礼包" />
                   <BaseSwitch v-model="auto.ranch_daily_benefit" label="每日商城免费礼包" aria-label="牧场每日商城免费礼包" />
                   <BaseSwitch v-model="auto.ranch_coupon_gift_buy" label="自动购买点券限时礼包" aria-label="自动购买牧场点券限时礼包" />
                 </div>
@@ -729,14 +733,7 @@ async function saveRanchCubs() {
           </fieldset>
           </div>
 
-          <footer class="settings-dialog__footer flex justify-end gap-2 border-t">
-            <BaseButton size="sm" :loading="saving" @click="finish">
-              保存
-            </BaseButton>
-            <BaseButton variant="secondary" size="sm" :disabled="saving" @click="cancel">
-              取消
-            </BaseButton>
-          </footer>
+          <TradeDialogActions class="border-t" :loading="saving" @confirm="finish" @cancel="cancel" />
         </section>
       </div>
     </Teleport>
@@ -772,10 +769,7 @@ async function saveRanchCubs() {
       </div>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <span class="ui-text-tiny-12 ui-text-muted">已选 {{ selectedCloseFriendCount }} 人</span>
-        <div class="flex gap-2">
-          <BaseButton size="sm" @click="confirmCloseFriends">确定</BaseButton>
-          <BaseButton size="sm" variant="secondary" @click="closeFriendPickerOpen = false">取消</BaseButton>
-        </div>
+        <TradeDialogActions flush class="w-full" @confirm="confirmCloseFriends" @cancel="closeFriendPickerOpen = false" />
       </div>
     </div>
   </NModal>

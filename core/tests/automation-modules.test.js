@@ -79,12 +79,15 @@ test('ranch friend work follows the shared quiet-hours check without pausing own
         '../../config/ranch-automation': ranchConfig,
         '../../models/store': { getAutomation: () => automation },
         '../friend/visit-strategy': { inFriendQuietHours: () => quiet },
+        './lab': { labFacility: () => ({ state: 1 }) },
+        './state': { isPendingShed: () => false },
         './transport': { isUnlocked: () => true },
         './friends': { getInteractionQuotaResetAt: () => 0 },
     };
-    const { getRoutineState } = vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nmodule.exports', {
+    const { getRoutineState, noteRanchFacilities } = vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nmodule.exports', {
         exports: module.exports, module, require: name => dependencies[name] || {},
     }, { filename });
+    noteRanchFacilities([{ module_type: 7, state: 1 }]);
     const paused = getRoutineState();
     assert.equal(paused.doneToday, true);
     assert.ok(Number.isFinite(paused.nextCheckAt));
@@ -132,6 +135,8 @@ test('ranch friend patrol uses the shared interval and enables production with s
         './friend-roster': {
             getRanchFriendList: async () => [{ gid: 1, statusAtMs: now, canSteal: true, canHelp: true }],
         },
+        './lab': { labFacility: () => ({ state: 1 }) },
+        './state': { isPendingShed: () => false },
         './transport': { isUnlocked: () => true, inScene: run => run() },
         './friends': {
             getInteractionQuotaResetAt: () => 0,
@@ -141,10 +146,11 @@ test('ranch friend patrol uses the shared interval and enables production with s
             },
         },
     };
-    const { run, getRoutineState } = vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nmodule.exports', {
+    const { run, getRoutineState, noteRanchFacilities } = vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nmodule.exports', {
         exports: module.exports, module, require: name => dependencies[name] || {},
         Date: { now: () => now }, process: { env: {} },
     }, { filename });
+    noteRanchFacilities([{ module_type: 7, state: 1 }]);
     const options = { nextFriendIntervalMs: () => 7000 };
     await run(options);
     assert.deepEqual(visits, [['steal', 'cleanFriend']]);

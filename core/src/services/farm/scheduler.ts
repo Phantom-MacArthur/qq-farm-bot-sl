@@ -30,7 +30,7 @@ const {
     filterLandIdsByTypes,
     ALL_FERTILIZER_LAND_TYPES,
 } = require('./land-analysis');
-const { autoPlantEmptyLands, getRemainingPlantDelayMs, runFertilizerByConfig } = require('./planting');
+const { autoPlantEmptyLands, getRemainingPlantDelayMs, plantSelectedBagSeeds, runFertilizerByConfig } = require('./planting');
 const { runRipeningFertilizer } = require('./ripening');
 const { checkAndBuyFertilizerBoth } = require('../mall');
 // 延迟加载以打破循环依赖: visit-strategy → farm/index → scheduler → visit-strategy
@@ -358,10 +358,15 @@ async function runFarmOperation(
     automatic?: { generation: number; pacing: any },
 ): Promise<{ hadWork: boolean; actions: string[]; counts: FarmOperationCounts; warnings?: string[] }> {
     if (opType === 'plant') throw new Error('独立种植操作已移除，请使用一键打理');
-    if (!['all', 'harvest', 'clear', 'plant_empty', 'upgrade', 'remove'].includes(opType)) {
+    if (!['all', 'harvest', 'clear', 'plant_empty', 'plant_bag', 'upgrade', 'remove'].includes(opType)) {
         throw new Error('未知农场操作');
     }
-    const batchTargets = Array.isArray(targetLandIdInput)
+    const selectedSeeds = opType === 'plant_bag' && Array.isArray(targetLandIdInput)
+        ? [...new Set<number>(targetLandIdInput.map(id => toNum(id)))] : [];
+    if (opType === 'plant_bag' && (!selectedSeeds.length || selectedSeeds.some(id => !Number.isSafeInteger(id) || id <= 0))) {
+        throw new Error('请选择有效的背包种子');
+    }
+    const batchTargets = opType !== 'plant_bag' && Array.isArray(targetLandIdInput)
         ? new Set<number>(targetLandIdInput.map(id => toNum(id))) : null;
     if (batchTargets && (!['clear', 'harvest'].includes(opType) || !batchTargets.size
         || [...batchTargets].some(id => !Number.isSafeInteger(id) || id <= 0))) {
@@ -429,7 +434,7 @@ async function runFarmOperation(
     const status = analyzeLands(lands, isFirstFarmCheck, state.gid);
     const skipAutoSocialCleanup = !!automatic && opType === 'all' && isAutomationOn('skip_auto_social_cleanup');
     const socialEventItemIds: number[] = skipAutoSocialCleanup ? [] : getCleanableFarmSocialEventItemIds(landsReply);
-    const hasTargetLandId = !batchTargets && targetLandIdInput !== null
+    const hasTargetLandId = opType !== 'plant_bag' && !batchTargets && targetLandIdInput !== null
         && targetLandIdInput !== undefined
         && String(targetLandIdInput).trim() !== '';
     const targetLandId = hasTargetLandId ? toNum(targetLandIdInput) : 0;
@@ -451,6 +456,14 @@ async function runFarmOperation(
     if (hasTargetLandId && opType === 'remove'
         && ![...status.growing, ...status.harvestable, ...status.dead].includes(targetLandId)) {
         throw new Error(`土地#${targetLandId} 当前没有可铲除的作物`);
+    }
+
+    if (opType === 'plant_bag') {
+        const result = await plantSelectedBagSeeds(selectedSeeds, status.empty);
+        counts.plant = result.plantedLands.length;
+        if (counts.plant) recordOperation('plant', counts.plant);
+        if (result.uncertain) warnings.push('部分种植结果未能确认，本次操作已停止');
+        return { hadWork: counts.plant > 0, counts, actions: counts.plant ? [`种植${counts.plant}`] : [], warnings };
     }
 
     if (opType === 'plant_empty') {
@@ -552,7 +565,7 @@ async function runFarmOperation(
                 const cleanedCount = socialEventItemIds.filter(id => cleanedEvents.has(id)).length;
                 if (cleanedCount && !confirmed.length) confirmed.push(farmingLandIds[0]);
                 if (confirmed.length < farmingLandIds.length || cleanedCount < socialEventItemIds.length) {
-                    warnings.push('部分务农结果未获游戏确认，请核对土地状态');
+                    warnings.push('部分务农结果未获游戏确认');
                 }
                 const countConfirmed = (ids: number[]) => ids.filter(id => confirmed.includes(id)).length;
                 const weeds = countConfirmed(status.needWeed);

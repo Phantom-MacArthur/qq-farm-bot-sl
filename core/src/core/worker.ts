@@ -186,7 +186,7 @@ function onRanchMarketVisitChanged(rotation: any): void {
 }
 
 function onRanchFacilitiesChanged(facilities: any[]): void {
-    if (!loginReady || !getAutomation().ranch_activate_shed) return;
+    if (!loginReady) return;
     if (ranchAutomation.noteRanchFacilities(facilities)) scheduleUnifiedNextTick();
 }
 

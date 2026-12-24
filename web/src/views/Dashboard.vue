@@ -204,6 +204,7 @@ useIntervalFn(() => {
       <section class="ov-card ov-account margin-shell"><span class="margin-content">
         <div v-if="isOffline" class="ov-account__head">
           <RefreshButton
+            class="account-reload-button"
             label="重新加载账号信息"
             :loading="accountStore.bulkKind === 'start'"
             :disabled="accountStore.bulkRunning || !currentAccountId"

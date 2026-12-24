@@ -30,7 +30,6 @@ withDefaults(defineProps<{
   min-width: 0;
   flex-direction: column;
   align-items: center;
-  gap: var(--ui-main-card-inset);
   text-align: center;
 }
 
@@ -55,7 +54,6 @@ withDefaults(defineProps<{
 
 .empty-state__title {
   color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
   font-weight: var(--fw-600);
 }
 
@@ -63,7 +61,6 @@ withDefaults(defineProps<{
   max-width: 420px;
   margin: 0;
   color: var(--ui-muted);
-  font-size: var(--ui-font-size-small-13);
   line-height: 1.6;
 }
 
@@ -71,6 +68,6 @@ withDefaults(defineProps<{
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: 12px;
 }
 </style>

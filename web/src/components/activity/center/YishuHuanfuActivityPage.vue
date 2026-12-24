@@ -12,7 +12,6 @@ import ActivityRulesDialog from '@/components/activity/ActivityRulesDialog.vue'
 import { YishuHuanfuTab } from '@/components/activity/gameplays/yishuhuanfu'
 import PageTabs from '@/components/PageTabs.vue'
 import '@/components/settings/settings-surface.css'
-import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
@@ -23,6 +22,7 @@ import { useActivityClock } from './useActivityClock'
 import YishuHuanfuFarmStatus from './YishuHuanfuFarmStatus.vue'
 import YishuHuanfuHistory from './YishuHuanfuHistory.vue'
 import { isYishuSaleTarget, yishuSaleQuota } from './yishu-huanfu-details'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const emit = defineEmits<{ back: [] }>()
 const accountStore = useAccountStore()
@@ -568,11 +568,10 @@ onBeforeUnmount(() => {
           </p>
           <p v-else-if="saleCount > saleLimit" class="yshf-sale-message" role="status">最多可出售 {{ formatNumber(saleLimit) }} 个</p>
         </div>
-        <footer class="settings-dialog__footer">
-          <BaseButton v-if="needsRequote" size="sm" :loading="saleBusy" :disabled="offline || !currentQuoteDay || !!history?.pendingOrder" @click="requoteSale">重新查价</BaseButton>
-          <BaseButton v-else size="sm" :loading="saleBusy" :disabled="offline || !saleCountValid || !!history?.pendingOrder" @click="executeSale">确认出售</BaseButton>
-          <BaseButton size="sm" variant="secondary" :disabled="saleBusy" @click="sale = null">取消</BaseButton>
-        </footer>
+        <TradeDialogActions class="border-t" :loading="saleBusy"
+          :disabled="offline || !!history?.pendingOrder || (needsRequote ? !currentQuoteDay : !saleCountValid)"
+          :confirm-text="needsRequote ? '重新报价' : undefined"
+          @confirm="needsRequote ? requoteSale() : executeSale()" @cancel="sale = null" />
       </section>
     </NModal>
   </section>
@@ -732,13 +731,6 @@ onBeforeUnmount(() => {
   padding: var(--ui-settings-space) 0 var(--ui-settings-space) var(--ui-settings-space);
 }
 
-.yshf-sale-dialog .settings-dialog__footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  border-top: 1px solid var(--ui-border);
-  border-radius: 0 0 var(--ui-radius-card) var(--ui-radius-card);
-}
 
 .yshf-sale-details {
   display: grid;

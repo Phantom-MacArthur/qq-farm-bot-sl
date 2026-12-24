@@ -3,8 +3,8 @@ import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
 import { ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
-import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const props = defineProps<{
   show: boolean
@@ -69,7 +69,7 @@ async function save() {
     @update:show="value => !value && $emit('close')"
   >
     <NCard
-      class="remark-modal-card"
+      class="remark-modal-card ui-dialog-card"
       title="修改备注"
       :bordered="false"
       :closable="!loading"
@@ -87,21 +87,7 @@ async function save() {
           @keyup.enter="save"
         />
 
-        <div class="flex justify-end gap-2">
-          <BaseButton
-            variant="primary"
-            :loading="loading"
-            @click="save"
-          >
-            保存
-          </BaseButton>
-          <BaseButton
-            variant="outline"
-            @click="$emit('close')"
-          >
-            取消
-          </BaseButton>
-        </div>
+        <TradeDialogActions flush :loading="loading" @confirm="save" @cancel="emit('close')" />
       </div>
     </NCard>
   </NModal>

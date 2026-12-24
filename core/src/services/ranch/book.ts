@@ -127,14 +127,20 @@ function weightLevelDto(level: any) {
 
 async function getBook(): Promise<any> {
     const normal = await readNormalBook();
-    const claim = await prepareNormalClaim(normal);
+    const normalLevels = await rpc('bookLevels', { type: 101 })
+        .then((reply: any) => reply.level_list || []).catch(() => []);
+    const claim = await prepareNormalClaim(normal, normalLevels);
     const weight = await rpc('weightBook');
+    const shiny = await readShinyBook();
+    const shinyLevels = await rpc('bookLevels', { type: 102 })
+        .then((reply: any) => reply.level_list || []).catch(() => []);
     return {
         normal: { level: normal.current_level, progress: normal.total_progress, nextProgress: normal.next_level_progress,
-            canClaim: claim.count > 0, rewards: claim.count ? claim.rewards : normal.total_rewards.map(itemDto) },
+            canClaim: claim.count > 0, rewards: claim.count ? claim.rewards : normal.total_rewards.map(itemDto),
+            levels: normalLevels.map(rewardLevelDto) },
         giant: { score: quantity(weight.total_score), calculationMode: weight.calc_mode,
             levels: weight.levels.map(weightLevelDto) },
-        shiny: buildShinyBook(await readShinyBook()),
+        shiny: { ...buildShinyBook(shiny), levels: shinyLevels.map(rewardLevelDto) },
         animals: [...normal.list].sort((a: any, b: any) => (illustratedSort.get(a.fruit_id) ?? a.fruit_id) - (illustratedSort.get(b.fruit_id) ?? b.fruit_id)).map((entry: any) => {
             const item = itemDto({ id: entry.fruit_id, count: 1 });
             const giantId = giantProducts.get(item.id);
@@ -180,27 +186,32 @@ async function clearGiantBookNew(canContinue: () => boolean): Promise<{ cleared:
             writeError = cause as Error;
         }
         const updated = await readNormalBook().catch((cause: Error) => {
-            throw error('RANCH_RESULT_UNKNOWN', `巨大图鉴已读结果未确认，回读失败：${cause.message}，请刷新核对`);
+            throw error('RANCH_RESULT_UNKNOWN', `巨大图鉴已读结果未确认，回读失败：${cause.message}`);
         });
         const cleared = updated.list.filter((entry: any) => unread.has(entry.fruit_id) && entry.giant?.is_new === false)
             .map((entry: any) => entry.fruit_id);
         if (!cleared.length) throw writeError || error('RANCH_RESULT_UNKNOWN', '未能从服务端确认巨大图鉴已读，请刷新图鉴');
         const notice = `已读 ${cleared.length} 条巨大图鉴`;
         if (cleared.length === unread.size) return { cleared, notice };
-        return { cleared, notice: `${notice}，其余 ${unread.size - cleared.length} 条未确认${writeError ? `（${writeError.message}）` : ''}，请刷新核对` };
+        return { cleared, notice: `${notice}，其余 ${unread.size - cleared.length} 条未确认${writeError ? `（${writeError.message}）` : ''}` };
     });
 }
 
 // 可领状态以图鉴列表为准。等级列表缺少可领标记时，先显示列表奖励，实际领取以一键回包为准。
-async function prepareNormalClaim(book?: any): Promise<any> {
+function rewardLevelDto(level: any) {
+    return { id: level.level, score: quantity(level.point_condition), claimed: level.claimed,
+        canClaim: level.can_claim && !level.claimed, rewards: sumItems(level.rewards) };
+}
+
+async function prepareNormalClaim(book?: any, rewardLevels?: any[]): Promise<any> {
     const normal = book || await readNormalBook();
     if (!normal.has_claimable_reward) return { kind: 'normal', ids: [], count: 0, rewards: [] };
-    const { level_list } = await rpc('bookLevels', { type: 101 });
-    const levels = level_list.filter((level: any) => level.can_claim && !level.claimed)
+    const levelList = rewardLevels ?? (await rpc('bookLevels', { type: 101 })).level_list;
+    const levels = levelList.filter((level: any) => level.can_claim && !level.claimed)
         .sort((a: any, b: any) => a.level - b.level);
     if (!levels.length) return { kind: 'normal', ids: [], count: 1, rewards: normal.total_rewards.map(itemDto) };
     return { kind: 'normal', ids: levels.map((level: any) => level.level), count: levels.length,
-        rewards: sumItems(levels.flatMap((level: any) => level.rewards)) };
+        rewards: sumItems(levels.flatMap((level: any) => level.rewards)), rewardLevels: levels.map(rewardLevelDto) };
 }
 
 async function prepareShinyClaim(book?: any): Promise<any> {
@@ -214,7 +225,7 @@ async function prepareShinyClaim(book?: any): Promise<any> {
     } catch {}
     if (!levels.length) return { kind: 'shiny', ids: [], count: 1, rewards: (shiny.total_rewards || []).map(itemDto) };
     return { kind: 'shiny', ids: levels.map((level: any) => level.level), count: levels.length,
-        rewards: sumItems(levels.flatMap((level: any) => level.rewards)) };
+        rewards: sumItems(levels.flatMap((level: any) => level.rewards)), rewardLevels: levels.map(rewardLevelDto) };
 }
 
 async function prepareBookClaim(kind: string): Promise<any> {
@@ -224,7 +235,7 @@ async function prepareBookClaim(kind: string): Promise<any> {
     const weight = await rpc('weightBook');
     const levels = (weight.levels as any[]).map(weightLevelDto).filter(level => level.canClaim);
     return { kind, ids: levels.map(level => level.id), count: levels.length,
-        rewards: sumItems(levels.flatMap(level => level.rewards)), levels };
+        rewards: sumItems(levels.flatMap(level => level.rewards)), levels, rewardLevels: levels };
 }
 
 async function claimBook(plan: any): Promise<{ rewards: any[]; completed: number }> {
@@ -239,7 +250,7 @@ async function claimBook(plan: any): Promise<{ rewards: any[]; completed: number
             || !rewards.length || rewards.some((item: any) => BigInt(quantity(item.id)) <= 0n || BigInt(quantity(item.count)) <= 0n)
             || (knownLevels && completed !== plan.count)
             || ((knownLevels || completed === 1) && signature(rewards) !== signature(plan.rewards))) {
-            throw error('RANCH_RESULT_UNKNOWN', '图鉴领奖数量或奖励不匹配，请刷新核对');
+            throw error('RANCH_RESULT_UNKNOWN', '图鉴领奖数量或奖励不匹配');
         }
         // 回包中的奖励 ID 与显示等级不同（1 级实包返回 ID 2）。先按图鉴列表的可领标记确认，仍可领时再按等级核对。
         const unconfirmed = (cause: Error) => {
@@ -247,10 +258,10 @@ async function claimBook(plan: any): Promise<{ rewards: any[]; completed: number
         };
         const after = await readNormalBook().catch(unconfirmed);
         if (after.has_claimable_reward) {
-            if (!knownLevels) throw error('RANCH_RESULT_UNKNOWN', '图鉴仍有可领奖励，请刷新核对');
+            if (!knownLevels) throw error('RANCH_RESULT_UNKNOWN', '图鉴仍有可领奖励');
             const { level_list } = await rpc('bookLevels', { type: 101 }).catch(unconfirmed);
             const claimed = new Set(level_list.filter((level: any) => level.claimed).map((level: any) => level.level));
-            if (!plan.ids.every((id: number) => claimed.has(id))) throw error('RANCH_RESULT_UNKNOWN', '图鉴等级尚未确认已领取，请刷新核对');
+            if (!plan.ids.every((id: number) => claimed.has(id))) throw error('RANCH_RESULT_UNKNOWN', '图鉴等级尚未确认已领取');
         }
         return { rewards, completed };
     }
@@ -264,25 +275,25 @@ async function claimBook(plan: any): Promise<{ rewards: any[]; completed: number
             || !rewards.length || rewards.some((item: any) => BigInt(quantity(item.id)) <= 0n || BigInt(quantity(item.count)) <= 0n)
             || (knownLevels && completed !== plan.count)
             || ((knownLevels || completed === 1) && signature(rewards) !== signature(plan.rewards))) {
-            throw error('RANCH_RESULT_UNKNOWN', '闪耀图鉴领奖数量或奖励不匹配，请刷新核对');
+            throw error('RANCH_RESULT_UNKNOWN', '闪耀图鉴领奖数量或奖励不匹配');
         }
         const after = await readShinyBook().catch((cause: Error) => {
             throw error('RANCH_RESULT_UNKNOWN', `闪耀图鉴奖励已提交，未能读取领取后的状态：${cause.message}`);
         });
         if (after.has_claimable_reward) {
-            if (!knownLevels) throw error('RANCH_RESULT_UNKNOWN', '闪耀图鉴仍有可领奖励，请刷新核对');
+            if (!knownLevels) throw error('RANCH_RESULT_UNKNOWN', '闪耀图鉴仍有可领奖励');
             const replyLevels = await rpc('bookLevels', { type: 102 }).catch((cause: Error) => {
                 throw error('RANCH_RESULT_UNKNOWN', `闪耀图鉴奖励已提交，未能读取等级状态：${cause.message}`);
             });
             const claimed = new Set((replyLevels.level_list || []).filter((level: any) => level.claimed).map((level: any) => level.level));
-            if (!plan.ids.every((id: number) => claimed.has(id))) throw error('RANCH_RESULT_UNKNOWN', '闪耀图鉴等级尚未确认已领取，请刷新核对');
+            if (!plan.ids.every((id: number) => claimed.has(id))) throw error('RANCH_RESULT_UNKNOWN', '闪耀图鉴等级尚未确认已领取');
         }
         return { rewards, completed };
     }
     const rewards: any[] = [];
     for (const level of plan.levels) {
         const reply = await rpc('claimWeight', { id: level.id }, true);
-        if (!reply.claimed_ids.includes(level.id) || signature(reply.rewards) !== signature(level.rewards)) throw error('RANCH_RESULT_UNKNOWN', '巨大图鉴奖励回包未能确认，请刷新核对');
+        if (!reply.claimed_ids.includes(level.id) || signature(reply.rewards) !== signature(level.rewards)) throw error('RANCH_RESULT_UNKNOWN', '巨大图鉴奖励回包未能确认');
         rewards.push(...reply.rewards);
     }
     const after = await rpc('weightBook').catch((cause: Error) => {
@@ -290,7 +301,7 @@ async function claimBook(plan: any): Promise<{ rewards: any[]; completed: number
     });
     const claimed = new Set(after.levels.filter((level: any) => level.claimed).map((level: any) => level.id));
     if (!plan.ids.every((id: number) => claimed.has(id))) {
-        throw error('RANCH_RESULT_UNKNOWN', '巨大图鉴等级尚未确认已领取，请刷新核对');
+        throw error('RANCH_RESULT_UNKNOWN', '巨大图鉴等级尚未确认已领取');
     }
     return { rewards, completed: plan.count };
 }

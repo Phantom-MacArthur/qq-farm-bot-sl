@@ -5,7 +5,7 @@ import { NButton } from 'naive-ui/es/button'
 import { NCheckbox } from 'naive-ui/es/checkbox'
 import { NDropdown } from 'naive-ui/es/dropdown'
 import { NInput } from 'naive-ui/es/input'
-import { NSelect } from 'naive-ui/es/select'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import { NSwitch } from 'naive-ui/es/switch'
 import { computed, onMounted, ref, watch } from 'vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
@@ -472,7 +472,7 @@ onMounted(() => {
       <div class="tea-panel__bar">
         <label class="tea-inline-field">
           <span>雇佣时长</span>
-          <NSelect :value="durationId" :options="durationOptions" :disabled="busy" size="small" class="tea-inline-field__select" @update:value="changeDuration" />
+          <BaseSelect :model-value="durationId" :options="durationOptions" :disabled="busy" size="small" class="tea-inline-field__select" @change="changeDuration(Number($event))" />
         </label>
         <span class="tea-cost"><img :src="itemImage(1041)" alt="奶茶券">工资 <b>{{ state.hire.wage_total }}</b></span>
       </div>

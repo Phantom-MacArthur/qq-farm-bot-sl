@@ -21,7 +21,7 @@ export function mountTravelActivityRoutes({ app, ctx, withAccount, mountGet }: A
         ctx.provider.claimTravelPass(accountId)
     )));
     // 出发：foodId / toyId / dogId 缺省用配置默认值，foodCount 可多份（每份叠加时长）。
-    // 同游出发时再带 companionUid + inviteCode（抓包 field 4/5/6）。
+    // 同游出发时带 companionUid、companionTripNumber 和 inviteCode（field 4/5/6）。
     app.post('/api/activity-center/travel/place', withAccount((accountId: string, req: Request) => (
         ctx.provider.placeTravelItem(accountId, {
             foodId: req.body?.foodId,
@@ -30,6 +30,7 @@ export function mountTravelActivityRoutes({ app, ctx, withAccount, mountGet }: A
             toyCount: req.body?.toyCount,
             dogId: req.body?.dogId,
             companionUid: req.body?.companionUid,
+            companionTripNumber: req.body?.companionTripNumber,
             inviteCode: req.body?.inviteCode,
         })
     )));

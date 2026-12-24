@@ -9,6 +9,7 @@ import { useRanchStore } from '@/stores/ranch'
 import { useToastStore } from '@/stores/toast'
 
 export const RANCH_IMAGE = (id: number | string) => `/game-config/seed_images_named/seed_images/${id}.png`
+export const RANCH_RELEASE_MESSAGE = '放生后动物将离开栏舍，已产出的产物会保留。'
 /** 罐头桶在背包里按秒计量，展示时用对应罐头的图标。 */
 export const BUCKETS = [
   { id: 7003, name: '普罐', image: RANCH_IMAGE(80021) },
@@ -80,7 +81,7 @@ export function provideRanchActions(): RanchActions {
     if (!result || !actionsMounted || sessionVersion !== ranch.ranchAccountSessionVersion || accountId !== String(currentAccountId.value || ''))
       return
     if (result.sceneRestored === false) {
-      toast.error(result.notice || '牧场场景恢复未确认，请刷新核对操作结果')
+      toast.error(result.notice || '牧场场景恢复未确认，请刷新页面')
       return
     }
     if (result.status === 'skipped') {

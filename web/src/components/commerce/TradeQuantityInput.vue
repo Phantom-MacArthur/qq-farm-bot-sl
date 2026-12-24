@@ -13,7 +13,7 @@ const emit = defineEmits<{ change: [number] }>()
     </NButton>
     <BaseInput
       type="number" size="small" :model-value="count" :min="1" :max="max || 1" :precision="0"
-      :input-props="{ inputmode: 'numeric' }" :aria-label="label"
+      :input-props="{ inputmode: 'numeric', style: { textAlign: 'right' } }" :aria-label="label"
       :disabled="disabled || max < 1" @update:model-value="emit('change', Number($event))"
     />
     <NButton class="trade-quantity__limit" size="small" secondary :disabled="disabled || max < 1 || count >= max" @click="emit('change', max)">

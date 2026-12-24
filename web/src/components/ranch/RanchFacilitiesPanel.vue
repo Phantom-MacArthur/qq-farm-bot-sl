@@ -4,7 +4,9 @@ import { NPopover } from 'naive-ui/es/popover'
 import { storeToRefs } from 'pinia'
 import { computed, ref } from 'vue'
 import { formatCount, formatDuration, RANCH_IMAGE, sortFacilities, useRanchActions, useRanchClock, useRanchLoader } from '@/components/ranch/ranch-shared'
-import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
+import TradeQuantityInput from '@/components/commerce/TradeQuantityInput.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useRanchStore } from '@/stores/ranch'
@@ -17,7 +19,18 @@ const { serverNow, remainingSeconds } = useRanchClock()
 const facilities = computed<any[]>(() => sortFacilities(state.value?.facilities || []))
 const grass = computed(() => Number(state.value?.grass) || 0)
 const hourglass = computed(() => Number(state.value?.hourglassSeconds) || 0)
-const grassTarget = ref<any>(null)
+const labWeeklyTotal = 6
+const labRemaining = computed(() => {
+  const lab = state.value?.lab
+  return lab?.active ? Math.max(0, labWeeklyTotal - Number(lab.freeUsed) - Number(lab.paidUsed)) : null
+})
+const grassTargetId = ref<string | null>(null)
+const grassTarget = computed(() => facilities.value.find(facility => String(facility.id) === grassTargetId.value))
+const grassCount = ref(1)
+const grassMax = computed(() => {
+  const target = grassTarget.value
+  return target?.feed ? Math.max(0, Math.floor(Math.min(grass.value, target.capacity - target.feed.count, 2147483647))) : 0
+})
 const refreshing = ref(false)
 
 async function refreshManually() {
@@ -54,14 +67,25 @@ function accelerate(f: any) {
     void request('speedUpUpgrade', { facilityId: f.id, seconds })
 }
 
-function submitGrass(count: number) {
-  const f = grassTarget.value
-  grassTarget.value = null
-  if (f)
-    void request('addGrass', { facilityId: f.id, count }, {
-      costItems: [{ id: 7001, count: String(count) }],
-      rewards: [],
-    })
+function openGrassDialog(facilityId: string) {
+  grassCount.value = 1
+  grassTargetId.value = String(facilityId)
+}
+
+function setGrassCount(count: number) {
+  grassCount.value = Math.max(1, Math.min(grassMax.value, Math.trunc(count) || 1))
+}
+
+function submitGrass() {
+  const facility = grassTarget.value
+  const count = grassCount.value
+  if (!facility || disabled.value || count > grassMax.value)
+    return
+  grassTargetId.value = null
+  void request('addGrass', { facilityId: facility.id, count }, {
+    costItems: [{ id: 7001, count: String(count) }],
+    rewards: [],
+  })
 }
 </script>
 
@@ -82,12 +106,25 @@ function submitGrass(count: number) {
             <span class="facility__icon" aria-hidden="true"><span :class="facilityIcon(f)" /></span>
             <div class="min-w-0 flex-1">
               <h3>{{ f.name }}</h3>
-              <small class="facility__level">(Lv.{{ f.active ? f.level : 0 }})</small>
+              <small v-if="f.moduleType !== 10" class="facility__level">(Lv.{{ f.active ? f.level : 0 }})</small>
             </div>
             <span v-if="f.active && f.upgradeState" class="facility__badge is-busy">升级中</span>
           </header>
 
-          <div v-if="f.active" class="facility__meter">
+          <div v-if="f.moduleType === 10" class="facility__meter">
+            <template v-if="f.active">
+              <div class="facility__meter-labels">
+                <span>本周剩余培育次数</span><b>{{ labRemaining ?? '—' }}/{{ labWeeklyTotal }}</b>
+              </div>
+              <div class="facility__track ui-progress-track" aria-hidden="true">
+                <i :style="{ width: `${(labRemaining ?? 0) / labWeeklyTotal * 100}%` }" />
+              </div>
+            </template>
+            <p v-else class="facility__note">
+              {{ f.canActivate ? '待巡查自动解锁' : `牧场 ${state?.lab?.requiredLevel ?? 26} 级后，设施就绪时自动解锁` }}
+            </p>
+          </div>
+          <div v-else-if="f.active" class="facility__meter">
             <div class="facility__meter-labels">
               <span>{{ meter(f).label }}</span><b>{{ meter(f).value }}</b>
             </div>
@@ -107,24 +144,14 @@ function submitGrass(count: number) {
             </p>
           </div>
 
-          <footer v-if="!f.active" class="facility__foot">
-            <NPopover trigger="hover" placement="top" :flip="true">
-              <template #trigger>
-                <span class="facility__trigger" tabindex="0">
-                  <NButton size="small" :type="f.canActivate ? 'primary' : 'default'" :disabled="disabled || !f.canActivate" @click="request(f.moduleType === 10 ? 'activateFacility' : 'activateShed', { facilityId: f.id })">
-                    <span class="inline-flex items-center gap-0.5"><span class="i-carbon-upgrade" aria-hidden="true" />解锁</span>
-                  </NButton>
-                </span>
-              </template>
-              <div class="facility__hint">
-                <b>解锁{{ f.name }}</b>
-                <span v-if="f.moduleType === 7" :class="{ 'is-unmet': Number(state?.level) < 21 }">当前 (Lv.{{ state?.level }}) / 需要 (Lv.21)</span>
-                <span v-else>等待牧场开放</span>
-              </div>
-            </NPopover>
-          </footer>
-          <footer v-else-if="f.active" class="facility__foot">
-            <NButton v-if="f.feed" size="small" secondary :disabled="disabled || f.feed.count >= f.capacity || grass < 1" @click="grassTarget = f">
+          <div v-else class="facility__meter">
+            <p class="facility__note">
+              {{ f.moduleType === 7 ? (f.canActivate ? '待巡查自动解锁' : '牧场 21 级后，设施就绪时自动解锁') : '等待牧场开放' }}
+            </p>
+          </div>
+
+          <footer v-if="f.moduleType !== 10 && f.active" class="facility__foot">
+            <NButton v-if="f.feed" size="small" secondary :disabled="disabled || f.feed.count >= f.capacity || grass < 1" @click="openGrassDialog(f.id)">
               <span class="inline-flex items-center gap-0.5"><span class="i-carbon-add" aria-hidden="true" />补充牧草</span>
             </NButton>
             <NButton v-if="f.upgradeState && !upgradeDone(f)" size="small" secondary :disabled="disabled || hourglass < 1" @click="accelerate(f)">
@@ -155,22 +182,53 @@ function submitGrass(count: number) {
       </RanchGate>
     </div>
 
-    <RanchAmountDialog
+    <ActionConfirmDialog
       :show="!!grassTarget"
       :title="`为${grassTarget?.name || ''}补充牧草`"
-      compact
-      name="牧草"
-      submit-text="确定"
-      :image="RANCH_IMAGE(7001)"
-      :caption="`库存 ${formatCount(grass)}`"
-      :max="grassTarget ? Math.min(grass, grassTarget.capacity - grassTarget.feed.count) : 1"
-      @close="grassTarget = null"
-      @submit="submitGrass"
-    />
+      :disabled="disabled || grassCount > grassMax"
+      @cancel="grassTargetId = null"
+      @confirm="submitGrass"
+    >
+      <div class="grass-preview">
+        <CommerceItemImage :src="RANCH_IMAGE(7001)" alt="牧草" size="sm" />
+      </div>
+      <div class="grass-quantity">
+        <span>数量</span>
+        <TradeQuantityInput
+          :count="grassCount"
+          :max="grassMax"
+          :disabled="disabled"
+          label="牧草数量"
+          @change="setGrassCount"
+        />
+      </div>
+    </ActionConfirmDialog>
   </span></div>
 </template>
 
 <style scoped>
+.grass-preview,
+.grass-quantity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+.grass-preview {
+  justify-content: center;
+}
+
+.grass-preview :deep(.item-image) {
+  width: 42px;
+  height: 42px;
+  border: 0;
+}
+
+.grass-quantity {
+  justify-content: space-between;
+}
+
 .facility-panel {
   --inset-top: 0; --inset-right: 0; --inset-bottom: 0; --inset-left: 0;
   overflow: clip;

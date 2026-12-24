@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { createRequire } = require('node:module');
 const HOUR_MS = 60 * 60_000;
 
-function harness() {
+function harness(labState = 1, shedState = 1) {
     const clock = { now: 1_000_000, sceneEntries: 0 };
     const auto = { ranch_illustrated: true, ranch_check_minutes: 30 };
     const quotes = [];
@@ -15,15 +15,35 @@ function harness() {
     const checks = new Map();
     const growthChecks = [];
     const dailyChecks = [];
-    const raw = { cells: { facilities: [] }, bag: {} };
+    const facility = { module_type: 10, facility_id: 8001001, state: labState, instance_id: 123 };
+    const shed = { module_type: 7, facility_id: 6002001, state: shedState, instance_id: 456 };
+    const raw = { cells: { facilities: [facility, shed] }, bag: {} };
+    const shedWrites = [];
+    const labWrites = [];
     const filename = require.resolve('../dist/services/ranch/automation');
     const realRequire = createRequire(filename);
     const modules = {
         '../../models/store': { getAutomation: () => auto },
         './transport': { isUnlocked: () => true, inScene: fn => { clock.sceneEntries++; return fn({}); } },
-        './state': { loadRaw: async () => raw, snapshot: () => ({ facilities: [], serverTime: clock.now }), inventory: () => [] },
+        './state': {
+            loadRaw: async () => raw, snapshot: () => ({ facilities: [], serverTime: clock.now }),
+            inventory: () => [], isPendingLab: row => row.state === 3,
+            isPendingShed: row => row.module_type === 7 && row.state === 3,
+            shedAwaitingActivation: () => shed.state === 3 && (clock.shedLevel ?? 21) >= 21 ? shed : undefined,
+            balance: () => ({ total: clock.labLevel ?? 26 }),
+        },
+        './model': { ...realRequire('./model'), levelInfo: level => ({ level }) },
+        './lab': {
+            ...realRequire('./lab'),
+            getLabInfo: async () => ({ active: facility.state === 1, remaining: 1, freeTotal: 1, animals: [{ id: 60002, shineItemId: 70002 }] }),
+            buildLabAutoPlan: animals => animals,
+        },
         './actions': {
             prepareAction: async (action, input) => {
+                if (action === 'activateFacility' || action === 'research')
+                    return { label: action, expected: {}, costItems: [], rewards: [{ id: 70002 }] };
+                if (action === 'activateShed')
+                    return { label: action, expected: {}, costItems: clock.shedCosts || [], rewards: [] };
                 if (action !== 'claimIllustrated') {
                     ownQuotes.push(action);
                     return { label: action, skipped: true };
@@ -33,7 +53,17 @@ function harness() {
                 if (clock.disableDuringQuote) auto.ranch_illustrated = false;
                 return { expected: {}, label: '图鉴', costItems: [], skipped: !!clock.emptyBooks };
             },
-            operate: async (_action, input) => {
+            operate: async (action, input) => {
+                if (action === 'activateShed') {
+                    shedWrites.push(input.facilityId);
+                    shed.state = 1;
+                    return { status: 'confirmed' };
+                }
+                if (action === 'activateFacility' || action === 'research') {
+                    labWrites.push(action);
+                    if (action === 'activateFacility') facility.state = 1;
+                    return { status: 'confirmed' };
+                }
                 // Model the existing persistent action guard: subsequent quotes must not resend.
                 if (clock.pending) throw Object.assign(new Error('pending'), { code: 'PENDING_CONFIRMATION' });
                 writes.push(input.kind);
@@ -63,8 +93,23 @@ function harness() {
         Date: class extends Date { static now() { return clock.now; } },
         require: key => Object.hasOwn(modules, key) ? modules[key] : realRequire(key),
     }, { filename });
-    return { clock, auto, quotes, ownQuotes, writes, errors, growthChecks, dailyChecks, routine: module.exports };
+    module.exports.noteRanchFacilities([facility, shed]);
+    return { clock, auto, quotes, ownQuotes, writes, labWrites, shedWrites, facility, shed, errors, growthChecks, dailyChecks, routine: module.exports };
 }
+
+test('pasture patrol automatically unlocks a pending shed at level 21 with facility automation off', async () => {
+    const h = harness(1, 3);
+    Object.assign(h.auto, { ranch_illustrated: false, ranch_facilities_enabled: false, ranch_activate_shed: false });
+    h.clock.shedLevel = 20;
+    await h.routine.run();
+    assert.deepEqual(h.shedWrites, []);
+
+    h.clock.now = h.routine.getRoutineState().nextCheckAt;
+    h.clock.shedLevel = 21;
+    await h.routine.run();
+    assert.equal(h.shedWrites.length, 1);
+    assert.equal(h.routine.getRoutineState().nextCheckAt, Infinity);
+});
 
 test('disabled task rewards do not run during normal patrols or book checks', async () => {
     const h = harness();
@@ -120,6 +165,7 @@ test('checks all ranch books on startup and hourly even after a claim', async ()
     assert.equal(h.errors.some(args => args[2]?.result === 'error'), false);
     h.clock.now += HOUR_MS - 1;
     h.routine.resetSchedule();
+    h.routine.noteRanchFacilities([h.facility, h.shed]);
     assert.equal(h.routine.getRoutineState().doneToday, true);
     assert.equal(h.routine.getRoutineState().nextCheckAt, h.clock.now + 1);
     await h.routine.run();
@@ -128,6 +174,21 @@ test('checks all ranch books on startup and hourly even after a claim', async ()
     assert.equal(h.routine.getRoutineState().doneToday, false);
     await h.routine.run();
     assert.deepEqual(h.writes, ['normal', 'giant', 'shiny', 'normal', 'giant', 'shiny']);
+});
+
+test('free lab activation runs at level 26 independently of the cultivation switch', async () => {
+    for (const cultivationEnabled of [false, true]) {
+        const h = harness(3);
+        h.auto.ranch_illustrated = false;
+        h.auto.ranch_lab_auto = cultivationEnabled;
+        h.clock.labLevel = 25;
+        await h.routine.run();
+        assert.deepEqual(h.labWrites, []);
+        h.clock.labLevel = 26;
+        h.clock.now = h.routine.getRoutineState().nextCheckAt;
+        await h.routine.run();
+        assert.deepEqual(h.labWrites, cultivationEnabled ? ['activateFacility', 'research'] : ['activateFacility']);
+    }
 });
 
 test('an hourly book check leaves the thirty-minute own patrol schedule intact', async () => {

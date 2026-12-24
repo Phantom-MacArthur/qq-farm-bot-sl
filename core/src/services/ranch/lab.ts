@@ -82,6 +82,26 @@ function labAnimals(info: any, level: number): any[] {
         });
 }
 
+function buildLabAutoPlan(animals: any[]): any[] {
+    const unlocked = (animals || []).filter((animal: any) => animal?.available);
+    if (!unlocked.length) return [];
+    const groups = new Map<number, any[]>();
+    for (const animal of unlocked) {
+        const layer = Number(animal.layer || 0);
+        const bucket = groups.get(layer) || [];
+        bucket.push(animal);
+        groups.set(layer, bucket);
+    }
+    const layers = [...groups.keys()].sort((a, b) => b - a);
+    const pick = (rows: any[]) => [...rows].sort((a, b) => (Number(b.requiredLevel || 0) - Number(a.requiredLevel || 0))
+        || (Number(b.id) - Number(a.id)))[0];
+    const highest = layers[0];
+    const top = pick(groups.get(highest)!);
+    const plan = [top, top, top];
+    for (const layer of layers.slice(1)) plan.push(pick(groups.get(layer)!));
+    return plan;
+}
+
 async function getLabInfo(raw: any, level: number): Promise<any> {
     const facility = labFacility(raw);
     const metadata = facilityMap.get(8001001);
@@ -95,7 +115,7 @@ async function getLabInfo(raw: any, level: number): Promise<any> {
         available: !!facility,
         active,
         facilityId: facility ? quantity(facility.instance_id) : '',
-        facilityName: metadata?.name || '动物培育所',
+        facilityName: '动物培育',
         description: metadata?.description || '',
         requiredLevel: LAB_REQUIRED_LEVEL,
         refreshWeekdays: LAB_REFRESH_WEEKDAYS,
@@ -118,7 +138,7 @@ async function prepareResearch(raw: any, animalIdInput: any): Promise<any> {
     const animal = [...animalMap.values()].find((row: any) => Number(row.id) === animalId && Number(row.shine_item_id) > 0);
     if (!animal) throw error('INVALID_ARGUMENT', '请选择可培育的闪耀动物');
     const facility = labFacility(raw);
-    if (!facility || facility.state !== 1) throw error('RANCH_LAB_LOCKED', '动物培育所尚未解锁或未就绪');
+    if (!facility || facility.state !== 1) throw error('RANCH_LAB_LOCKED', '动物培育尚未解锁或未就绪');
     const reply = await rpc('lab', {});
     const info = parseLabInfo(Array.isArray(reply?.info) ? reply.info[0] : null);
     if (info.remaining <= 0) throw error('RANCH_LAB_EXHAUSTED', '本周培育次数已用完');
@@ -139,4 +159,4 @@ async function prepareResearch(raw: any, animalIdInput: any): Promise<any> {
     };
 }
 
-module.exports = { getLabInfo, prepareResearch, parseLabInfo, labFacility, LAB_REQUIRED_LEVEL };
+module.exports = { getLabInfo, prepareResearch, parseLabInfo, labFacility, labAnimals, researchCostItems, buildLabAutoPlan, LAB_REQUIRED_LEVEL, LAB_REFRESH_WEEKDAYS };

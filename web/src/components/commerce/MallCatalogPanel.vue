@@ -244,6 +244,10 @@ onMounted(load)
   padding: 12px;
 }
 
+.mall-body:has(> :is(.empty-state, .offline-state):only-child) {
+  padding-block: 0;
+}
+
 .shop-loading {
   display: grid;
   min-height: 240px;

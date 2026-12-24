@@ -759,21 +759,37 @@ test('信件：TravelData.field 9 解出 dog/奖励（抓包 20 金豆豆），C
 
 test('同行名单：TravelData.field 11 是 repeated 好友，人数 = 列表长度', async () => {
     const types = await loadTypes();
-    const data = types.TravelTravelData.encode(types.TravelTravelData.fromObject({
+    const encodeTrip = (endTime, dogState) => Buffer.from(types.TravelGetTravelInfoReply.encode(
+        types.TravelGetTravelInfoReply.fromObject({ data: {
+        status: 1,
+        trip: {
+            begin_time: 1796959800,
+            end_time: endTime,
+            dog_states: [{ dog_id: 90031, state: dogState }],
+        },
+        invite_code: 'last-trip-code',
         companions: [
             { uid: 1224669173, nickname: '非仙', avatar: 'https://example.test/f.png', flag: 1 },
         ],
-    })).finish();
-    const replyHex = Buffer.concat([Buffer.from([0x0a, data.length]), Buffer.from(data)]).toString('hex');
+        } }),
+    ).finish()).toString('hex');
     const { service } = buildHarness(types, {
         ...replies,
-        GetTravelInfo: replyHex,
+        GetTravelInfo: encodeTrip(1796960300, 2),
     });
     const dto = await service.getTravelActivity();
     assert.equal(dto.invites.companions.length, 1);
     assert.equal(dto.invites.companions[0].nickname, '非仙');
     assert.equal(dto.invites.companionCount, 1);
     assert.equal(dto.invites.alreadyCompanion, true);
+
+    const returned = buildHarness(types, { ...replies, GetTravelInfo: encodeTrip(1796959900, 0) });
+    const idle = await returned.service.getTravelActivity();
+    assert.deepEqual(idle.invites.companions, []);
+    assert.equal(idle.invites.alreadyCompanion, false);
+    assert.equal(idle.invites.inviteCode, '');
+    assert.equal(idle.invites.inviteOpen, false);
+    assert.equal((await returned.service.getCurrentTravelTrip()).invites.alreadyCompanion, false);
 });
 
 test('行囊购买：BuyGoodsRequest {goods_id:30001,num:1} 与抓包字节一致', async () => {

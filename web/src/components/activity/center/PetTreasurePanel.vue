@@ -433,9 +433,8 @@ defineExpose({ open })
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
-  height: 56px;
-  padding: 0 12px 0 14px;
+  gap: 12px;
+  padding: 12px;
   border-bottom: 1px solid var(--pet-line-soft);
   background: var(--pet-paper);
 }
@@ -478,11 +477,11 @@ defineExpose({ open })
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 12px 18px 20px;
+  padding: 12px;
 }
 
 .escort-feedback {

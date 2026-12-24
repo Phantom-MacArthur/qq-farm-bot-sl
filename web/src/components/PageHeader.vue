@@ -1,9 +1,6 @@
 <script setup lang="ts">
-import { useRoute } from 'vue-router'
 import GameSpaceSwitch from '@/components/GameSpaceSwitch.vue'
 import TopAccountMenu from '@/components/TopAccountMenu.vue'
-
-const route = useRoute()
 </script>
 
 <template>
@@ -22,7 +19,7 @@ const route = useRoute()
 
     <!-- 右侧：空间和账号 -->
     <div class="flex shrink-0 items-center gap-2">
-      <GameSpaceSwitch v-if="route.name !== 'dashboard'" />
+      <GameSpaceSwitch />
       <TopAccountMenu />
     </div>
   </header>

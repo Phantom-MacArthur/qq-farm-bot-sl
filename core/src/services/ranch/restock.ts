@@ -91,7 +91,7 @@ async function restock(): Promise<any> {
                 const nextPen = after.facilities.find((f: any) => f.id === pen.id);
                 const added = Number(nextPen?.ranch?.count) - Number(pen.ranch.count);
                 if (!(added > 0)) {
-                    messages.push(pen.name + '：空位未减少，请刷新核对');
+                    messages.push(pen.name + '：空位未减少');
                     break;
                 }
                 completed += added;

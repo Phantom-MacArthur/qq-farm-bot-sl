@@ -86,8 +86,8 @@ onBeforeUnmount(() => {
 <template>
   <Transition name="career-fade">
     <div v-if="show" class="fixed inset-0 z-[10020] flex items-center justify-center bg-black/45 p-3 backdrop-blur-sm" @click.self="emit('close')">
-      <section ref="modalSurface" role="dialog" aria-modal="true" :aria-labelledby="`${modalId}-title`" tabindex="-1" class="career-panel max-h-[min(76vh,680px)] max-w-md w-full flex flex-col overflow-hidden rounded-3xl bg-[var(--ui-surface-strong)] shadow-2xl">
-        <header class="relative flex shrink-0 items-start gap-[15px] px-[15px] pt-[15px]">
+      <section ref="modalSurface" role="dialog" aria-modal="true" :aria-labelledby="`${modalId}-title`" tabindex="-1" class="career-panel max-h-[min(76vh,680px)] max-w-md w-full flex flex-col gap-3 overflow-hidden rounded-3xl p-3 bg-[var(--ui-surface-strong)] shadow-2xl">
+        <header class="relative flex shrink-0 items-start gap-3">
           <div class="h-16 w-16 flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--ui-surface-soft)] ring-2 ring-[var(--ui-border)]">
             <img v-if="avatar" :src="avatar" :alt="name" class="h-full w-full object-cover">
             <span v-else class="ui-text-large-20 text-amber-700 dark:text-amber-300 font-bold">{{ name.slice(0, 1) }}</span>
@@ -118,7 +118,7 @@ onBeforeUnmount(() => {
           </BaseButton>
         </header>
 
-        <div class="min-h-0 flex flex-col px-[15px]" :class="{ 'py-[15px]': !isOffline }">
+        <div class="min-h-0 flex flex-col gap-3">
           <OfflineState v-if="isOffline" />
           <div v-else-if="loading" class="h-56 flex flex-col items-center justify-center gap-3 text-[var(--ui-muted)]">
             <div class="ui-loading-ring" />
@@ -157,7 +157,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <div v-if="!isRanchCareer && topItems.length" class="grid grid-cols-3 gap-2.5 pt-[15px]">
+            <div v-if="!isRanchCareer && topItems.length" class="grid grid-cols-3 gap-3">
               <div v-for="(item, index) in topItems" :key="item.seedId" class="relative grid rounded-xl bg-[var(--ui-surface-soft)] p-2 text-center shadow-sm" :title="`收获数: ${formatNumber(Number(item.harvestCount))}`">
                 <span class="absolute left-1.5 top-2 h-5 w-5 flex items-center justify-center rounded-full ui-text-tiny-12 text-white font-bold" :class="index === 0 ? 'bg-amber-400' : index === 1 ? 'bg-slate-400' : 'bg-orange-400'">
                   {{ index + 1 }}
@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
             </div>
 
             <template v-if="!isRanchCareer">
-              <div class="flex shrink-0 items-baseline gap-2.5 pb-3 pt-[15px]">
+              <div class="flex shrink-0 items-baseline gap-3">
                 <h3 :id="`${modalId}-harvest`" class="ui-text-medium-14 text-[var(--ui-ink)] font-normal">
                   收获明细
                 </h3>

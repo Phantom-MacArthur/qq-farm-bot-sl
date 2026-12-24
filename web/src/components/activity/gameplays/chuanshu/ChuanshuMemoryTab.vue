@@ -7,6 +7,7 @@ import TravelItemIcon from './TravelItemIcon.vue'
 import type { TravelActivityDto, TravelCardDto, TravelCardHolderDto, TravelCollectionDto, TravelDiaryDto } from '@/stores/travel'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { travelAsset } from './assets'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const LOCK_ICON = travelAsset('img_petTravelMap_locking1')
 
@@ -506,16 +507,14 @@ function stars(count: number) {
                   filterable
                   :aria-label="socialMode === 'gift' ? '选择赠送好友' : '选择索要好友'"
                 />
-                <div class="postcard-social__actions">
-                  <BaseButton size="sm" :disabled="!socialUid || socialPending" @click="submitSocial(socialUid)">确定</BaseButton>
-                  <BaseButton size="sm" variant="outline" @click="socialMode = null">取消</BaseButton>
-              </div>
+                <TradeDialogActions flush :loading="socialPending" :disabled="!socialUid"
+                  @confirm="submitSocial(socialUid)" @cancel="socialMode = null" />
               </div>
             </div>
           </div>
         </div>
 
-        <div v-else-if="pickedCollection" class="sview__card sview__card--card" role="dialog" aria-modal="true" :aria-label="pickedCollection.name">
+        <div v-else-if="pickedCollection" class="sview__card sview__card--card sview__card--collection" role="dialog" aria-modal="true" :aria-label="pickedCollection.name">
           <div
             class="sview__art"
             :style="pickedCollection.rarityColor ? { '--collect-tone': `#${pickedCollection.rarityColor}` } : null"
@@ -542,7 +541,7 @@ function stars(count: number) {
             </p>
             <div v-if="pickedCollection.nextStarCosts?.length" class="sview__collection-materials">
               <strong>{{ pickedCollection.activated ? '升至下一星需要' : '激活需要' }}</strong>
-              <CollectionMaterialList :costs="pickedCollection.nextStarCosts" />
+              <CollectionMaterialList :costs="pickedCollection.nextStarCosts" icon-only compact-gold />
             </div>
           </div>
         </div>
@@ -610,7 +609,6 @@ function stars(count: number) {
 .postcard-actions > * { grid-area: 1 / 1; align-self: start; }
 .postcard-actions__hidden { visibility: hidden; }
 .postcard-social { display: grid; min-width: 0; gap: 6px; }
-.postcard-social__actions { display: flex; justify-content: flex-end; gap: 6px; }
 .memory {
   --chuanshu-sand: #c9a36a;
   --chuanshu-jade: #5f9a86;
@@ -1072,10 +1070,10 @@ function stars(count: number) {
 .sview__body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   flex: 1;
   min-width: 0;
-  padding: 22px 22px 20px;
+  padding: 12px;
   overflow-y: auto;
 }
 .sview__body h3 {
@@ -1126,6 +1124,15 @@ function stars(count: number) {
 .sview__card--card .sview__art {
   width: 128px;
   min-height: min(176px, calc(100dvh - 40px));
+}
+
+.sview__card--collection .sview__art {
+  min-height: 0;
+}
+
+.sview__card--collection .sview__art img {
+  position: absolute;
+  inset: 8%;
 }
 .sview__card--card .sview__body {
   gap: 8px;

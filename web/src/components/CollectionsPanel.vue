@@ -6,7 +6,8 @@ import { NModal } from 'naive-ui/es/modal'
 import { NPopover } from 'naive-ui/es/popover'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import ConfirmModal from '@/components/ConfirmModal.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import BookOverview from '@/components/illustrated/BookOverview.vue'
 import BookTile from '@/components/illustrated/BookTile.vue'
 import BookToolbar from '@/components/illustrated/BookToolbar.vue'
@@ -20,7 +21,7 @@ import { vLazySrc } from '@/directives/lazy-src'
 import { useAccountStore } from '@/stores/account'
 import { useCollectionsStore } from '@/stores/collections'
 import { useToastStore } from '@/stores/toast'
-import { formatNumber, formatRewardAmount } from '@/utils/format-number'
+import { formatNumber } from '@/utils/format-number'
 
 const { currentAccountId } = storeToRefs(useAccountStore())
 const presence = useAccountPanelPresence()
@@ -209,10 +210,10 @@ onBeforeUnmount(() => store.reset())
             icon="i-carbon-trophy"
             :badge-value="isOffline ? 0 : data?.activatedCount ?? 0"
             :badge-label="isOffline ? '等级' : '已激活'"
-            :caption="isOffline ? '总评分 0' : `共 ${data?.totalCount} 款 · 总评分 ${data?.score.toLocaleString()}`"
-            :progress-text="isOffline ? '经验 0' : data?.nextRewardScore == null ? '' : `${data.score.toLocaleString()} / ${data.nextRewardScore.toLocaleString()}`"
+            :caption="isOffline ? '已收藏 0/0' : `已收藏 ${data?.activatedCount ?? 0}/${data?.totalCount ?? 0}`"
+            :progress-text="isOffline || data?.nextRewardScore == null ? '' : `${data.score.toLocaleString()}/${data.nextRewardScore.toLocaleString()}`"
             :percent="isOffline ? 0 : progress"
-            :hint="isOffline ? '' : data?.nextRewardScore === null ? '评分奖励已全部领取' : '距下一档评分奖励'"
+            :hint="isOffline || !data ? '' : data.nextRewardScore == null ? '评分奖励已全部领取' : `距下一级还差 ${Math.max(0, data.nextRewardScore - data.score).toLocaleString()} 评分`"
           >
             <template #actions>
               <NButton secondary :disabled="isOffline" @click="rewardsOpen = true">
@@ -287,7 +288,7 @@ onBeforeUnmount(() => store.reset())
                   <div class="collection-upgrade-info">
                     <div v-for="tier in selectedStarCosts" :key="tier.starLevel" class="collection-upgrade-info__tier">
                       <strong>{{ tier.starLevel === 1 ? '激活至 1 星' : `升至 ${tier.starLevel} 星` }}</strong>
-                      <CollectionMaterialList :costs="tier.costs" compact-gold />
+                      <CollectionMaterialList :costs="tier.costs" compact-gold icon-only />
                     </div>
                     <p v-if="!selectedStarCosts.length">{{ selected.starLevel >= selected.maxStarLevel ? '已达最高星级' : '暂无升星材料数据' }}</p>
                     <ul v-if="!selected.activated && selected.requirements.length" class="collection-upgrade-info__requirements">
@@ -329,41 +330,88 @@ onBeforeUnmount(() => store.reset())
       </NCard>
     </NModal>
 
-    <NModal v-model:show="rewardsOpen">
-      <NCard class="max-w-xl w-[calc(100vw-32px)]" title="藏品评分奖励" closable @close="rewardsOpen = false">
-        <div class="milestone-list dialog-scroll custom-scrollbar">
-          <div v-for="milestone in data?.milestones" :key="milestone.level" class="milestone" :class="{ 'is-claimed': milestone.claimed, 'is-reached': milestone.reached && !milestone.claimed }">
-            <div class="milestone__score">
-              <b>{{ milestone.score.toLocaleString() }}</b><small>评分</small>
-            </div>
-            <div class="milestone__rewards">
-              <span v-for="buff in milestone.buffs" :key="buff.id" class="milestone__buff">{{ buff.description }}</span>
-              <span v-for="reward in milestone.rewards" :key="reward.itemId">
-                <img v-if="reward.image" v-lazy-src="reward.image" alt="" loading="lazy" decoding="async">{{ reward.name }} ×{{ reward.count }}
-              </span>
-            </div>
-            <NButton v-if="milestone.reached && !milestone.claimed" size="small" type="primary" :loading="pending === 'claim'" :disabled="!!pending || loading" title="领取全部已达标奖励" @click="operate('claim', {}, '已领取全部达标评分奖励')">
-              领取
-            </NButton>
-            <span v-else class="milestone__state">
-              <span v-if="milestone.claimed" class="i-carbon-checkmark" aria-hidden="true" />{{ milestone.claimed ? '已领取' : milestone.reached ? '可领取' : '未达成' }}
+    <ActionConfirmDialog
+      :show="rewardsOpen"
+      title="藏品评分奖励"
+      :width="460"
+      flush-body
+      :loading="pending === 'claim'"
+      @confirm="rewardsOpen = false"
+      @cancel="rewardsOpen = false"
+    >
+      <div class="milestone-list" role="region" aria-label="评分奖励列表" tabindex="0">
+        <div v-for="milestone in data?.milestones" :key="milestone.level" class="milestone" :class="{ 'is-claimed': milestone.claimed, 'is-reached': milestone.reached && !milestone.claimed }">
+          <div class="milestone__score">
+            <b>{{ milestone.score.toLocaleString() }}</b><small>评分</small>
+          </div>
+          <div class="milestone__rewards">
+            <span v-for="buff in milestone.buffs" :key="buff.id" class="milestone__buff">{{ buff.description }}</span>
+            <span v-for="reward in milestone.rewards" :key="reward.itemId" :title="reward.name">
+              <img v-if="reward.image" v-lazy-src="reward.image" :alt="reward.name" loading="lazy" decoding="async"><span v-else>{{ reward.name }}</span>{{ reward.count }}
             </span>
           </div>
+          <NButton v-if="milestone.reached && !milestone.claimed" size="small" type="primary" :loading="pending === 'claim'" :disabled="!!pending || loading" title="领取全部已达标奖励" @click="operate('claim', {}, '已领取全部达标评分奖励')">
+            领取
+          </NButton>
+          <span v-else class="milestone__state">
+            <span v-if="milestone.claimed" class="i-carbon-checkmark" aria-hidden="true" />{{ milestone.claimed ? '已领取' : milestone.reached ? '可领取' : '未达成' }}
+          </span>
         </div>
-      </NCard>
-    </NModal>
-    <ConfirmModal
+      </div>
+    </ActionConfirmDialog>
+    <ActionConfirmDialog
       :show="!!upgradeConfirmation"
-      :title="upgradeConfirmation?.activated ? '确认升星' : '确认激活'"
-      :message="upgradeConfirmation ? `${upgradeConfirmation.name} → ${upgradeConfirmation.starLevel + 1} 星\n消耗：${upgradeConfirmation.nextStarCosts.map(cost => `${cost.name} ×${cost.itemId === 1001 ? formatRewardAmount(cost.itemId, cost.count) : formatNumber(cost.count)}`).join('、')}` : ''"
+      :title="upgradeConfirmation ? `${upgradeConfirmation.activated ? '升星' : '激活'}“${upgradeConfirmation.name}”` : '藏品操作'"
       :loading="pending === 'upgrade'"
       @confirm="upgrade"
       @cancel="upgradeConfirmation = null"
-    />
+    >
+      <template v-if="upgradeConfirmation">
+        <CommerceItemImage
+          v-if="upgradeConfirmation.image"
+          class="collection-confirm-preview"
+          :src="upgradeConfirmation.image"
+          :alt="upgradeConfirmation.name"
+          size="sm"
+        />
+        <div class="collection-confirm-row">
+          <span>目标星级</span>
+          <span>{{ upgradeConfirmation.starLevel + 1 }} 星</span>
+        </div>
+        <div v-if="upgradeConfirmation.nextStarCosts.length" class="collection-confirm-cost">
+          <span>消耗</span>
+          <CollectionMaterialList :costs="upgradeConfirmation.nextStarCosts" compact-gold />
+        </div>
+      </template>
+    </ActionConfirmDialog>
   </div>
 </template>
 
 <style scoped>
+.collection-confirm-preview.item-image {
+  align-self: center;
+  width: 42px;
+  height: 42px;
+  border: 0;
+}
+
+.collection-confirm-row,
+.collection-confirm-cost {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+.collection-confirm-cost > span {
+  flex: none;
+}
+
+.collection-confirm-cost :deep(.collection-materials) {
+  justify-content: flex-end;
+}
+
 .book-page {
   display: flex;
   min-width: 0;
@@ -583,8 +631,11 @@ onBeforeUnmount(() => store.reset())
   display: flex;
   max-height: 65vh;
   flex-direction: column;
-  gap: 6px;
+  gap: 12px;
+  padding-inline: 12px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-muted) transparent;
 }
 
 .milestone {
@@ -604,16 +655,19 @@ onBeforeUnmount(() => store.reset())
 }
 
 .milestone.is-claimed {
-  opacity: 0.55;
+  border-color: color-mix(in srgb, var(--ui-primary) 40%, var(--ui-border));
+  background: var(--ui-primary-soft);
 }
 
 .milestone__score {
   display: flex;
-  flex-direction: column;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
 }
 
 .milestone__score b {
-  font-size: var(--ui-font-size-medium-14);
+  font-size: var(--ui-font-size-small-13);
   font-variant-numeric: tabular-nums;
 }
 
@@ -637,8 +691,8 @@ onBeforeUnmount(() => store.reset())
 }
 
 .milestone__rewards img {
-  width: 22px;
-  height: 22px;
+  width: 25px;
+  height: 25px;
   object-fit: contain;
 }
 

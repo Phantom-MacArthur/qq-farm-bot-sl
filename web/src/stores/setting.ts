@@ -38,6 +38,9 @@ export interface AutomationConfig {
   ranch_share?: boolean
   ranch_daily_benefit?: boolean
   ranch_coupon_gift_buy?: boolean
+  ranch_lab_auto?: boolean
+  ranch_decor_place?: boolean
+  ranch_decor_gift?: boolean
   ranch_check_minutes?: number
   ranch_check_min_seconds?: number
   ranch_check_max_seconds?: number

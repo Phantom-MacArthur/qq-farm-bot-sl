@@ -4,8 +4,10 @@ import SaleDialog from '@/components/commerce/SaleDialog.vue'
 import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { formatCount, formatDuration, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
-import RanchAmountDialog from '@/components/ranch/RanchAmountDialog.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
+import TradeQuantityInput from '@/components/commerce/TradeQuantityInput.vue'
+import { formatCount, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import BagItemCard from '@/components/ui/BagItemCard.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
@@ -87,11 +89,11 @@ const filtered = computed(() => sorted.value.filter(item =>
   && String(item.name || '').toLowerCase().includes(keyword.value.trim().toLowerCase()),
 ))
 const batchActions = [
-  { key: 'useCan', label: '使用', submit: '使用选中' },
-  { key: 'place', label: '放养', submit: '放养选中' },
-  { key: 'lockBag', label: '锁定', submit: '锁定选中' },
-  { key: 'unlockBag', label: '解锁', submit: '解锁选中' },
-  { key: 'sell', label: '出售', submit: '出售选中' },
+  { key: 'use', label: '使用' },
+  { key: 'place', label: '放养' },
+  { key: 'lockBag', label: '锁定' },
+  { key: 'unlockBag', label: '解锁' },
+  { key: 'sell', label: '出售' },
 ] as const
 type BatchAction = typeof batchActions[number]['key']
 const batchAction = ref<BatchAction | null>(null)
@@ -99,14 +101,26 @@ const selected = ref<string[]>([])
 function eligible(item: any) {
   if (batchAction.value === 'unlockBag') return !!item.locked
   if (item.locked) return false
-  if (batchAction.value === 'useCan') return !!item.can
+  if (batchAction.value === 'use') return !!(item.can || item.canUse)
   if (batchAction.value === 'place') return !!item.animalId
   if (batchAction.value === 'sell') return !!item.canSell
   return batchAction.value === 'lockBag'
 }
 const eligibleUids = computed(() => filtered.value.filter(eligible).map(item => String(item.uid)))
-watch([category, keyword, batchAction], () => { selected.value = [] })
+watch([category, keyword], () => { selected.value = [] }, { flush: 'sync' })
+watch(batchAction, action => {
+  if (action)
+    selectAllEligible()
+  else
+    selected.value = []
+}, { flush: 'sync' })
 watch(eligibleUids, ids => { selected.value = selected.value.filter(id => ids.includes(id)) })
+function selectAllEligible() {
+  selected.value = eligibleUids.value.slice(0, 50)
+}
+function toggleBatchSelection() {
+  batchAction.value = batchAction.value ? null : 'use'
+}
 function toggleItem(item: any) {
   if (!batchAction.value || !eligible(item) || disabled.value) return
   const uid = String(item.uid)
@@ -119,7 +133,7 @@ function submitBatch() {
 }
 
 interface BagAction {
-  key: 'useCan' | 'place' | 'sell'
+  key: 'useCan' | 'useItem' | 'place' | 'sell'
   label: string
   title: string
   submit: string
@@ -131,24 +145,31 @@ function actionsFor(item: any): BagAction[] {
     return []
   const actions: BagAction[] = []
   if (item.can)
-    actions.push({ key: 'useCan', label: '添加', title: '添加到罐头桶', submit: '添加到罐头桶', primary: true })
+    actions.push({ key: 'useCan', label: '使用', title: `使用“${item.name}”`, submit: '确认', primary: true })
   else if (item.animalId)
     actions.push({ key: 'place', label: '放养', title: `放养${item.name}`, submit: '放养', primary: true })
+  else if (item.canUse)
+    actions.push({ key: 'useItem', label: '使用', title: `使用“${item.name}”`, submit: '使用', primary: true })
   if (item.canSell)
     actions.push({ key: 'sell', label: '出售', title: `出售“${item.name}”`, submit: '确认' })
   return actions
 }
 
 const active = ref<{ item: any, action: BagAction } | null>(null)
+const amountCount = ref(1)
+watch(active, () => { amountCount.value = 1 })
 watch(currentAccountId, () => {
   batchAction.value = null
   selected.value = []
   active.value = null
 })
-const destination = ref<string>('')
 const salePending = ref(false)
 const activeAction = computed(() => active.value?.action)
 const activeItem = computed(() => active.value?.item)
+const destination = computed(() => pens.value.find(facility =>
+  (!activeItem.value?.husbandryType || Number(facility.moduleType) === PEN_TYPE[activeItem.value.husbandryType])
+  && facility.ranch.count < facility.ranch.capacity,
+))
 const activeMax = computed(() => {
   const item = activeItem.value
   if (!item)
@@ -156,25 +177,31 @@ const activeMax = computed(() => {
   const owned = Math.min(2147483647, Number(item.count) || 1)
   if (activeAction.value?.key !== 'place')
     return owned
-  const pen = pens.value.find(f => f.id === destination.value)
-  return pen ? Math.max(1, Math.min(owned, pen.ranch.capacity - pen.ranch.count)) : owned
+  const pen = destination.value
+  return pen ? Math.min(owned, pen.ranch.capacity - pen.ranch.count) : 0
 })
-const penOptions = computed(() => pens.value.filter(f => !activeItem.value?.husbandryType || Number(f.moduleType) === PEN_TYPE[activeItem.value.husbandryType]).map(f => ({
-  label: `${f.name}（${f.ranch.count} / ${f.ranch.capacity}）`,
-  value: f.id,
-  disabled: f.ranch.count >= f.ranch.capacity,
-})))
+
+function setAmountCount(value: number) {
+  amountCount.value = Math.max(1, Math.min(activeMax.value, Math.trunc(value) || 1))
+}
+
+watch(activeMax, () => setAmountCount(amountCount.value))
 
 function open(item: any, action: BagAction) {
   active.value = { item, action }
-  destination.value = penOptions.value.find(option => !option.disabled)?.value || ''
 }
 function submit(count: number) {
   const selection = active.value
+  const ranchId = selection?.action.key === 'place' ? destination.value?.id : undefined
+  if (count > activeMax.value || (selection?.action.key === 'place' && !ranchId))
+    return
   active.value = null
   if (selection) {
     const { item, action } = selection
-    void request(action.key, { uid: item.uid, itemId: item.id, ranchId: action.key === 'place' ? destination.value : undefined, count })
+    const confirmedUse = action.key === 'useItem'
+      ? { costItems: [{ id: item.id, count: String(count) }], rewards: [] }
+      : undefined
+    void request(action.key, { uid: item.uid, itemId: item.id, ranchId, count }, confirmedUse)
   }
 }
 async function submitSale(count: number) {
@@ -203,14 +230,6 @@ async function submitSale(count: number) {
   }
 }
 
-function caption(item: any) {
-  if (!item)
-    return ''
-  if (item.can?.speed_up_secs)
-    return `每个可加速 ${formatDuration(item.can.speed_up_secs)} · 库存 ${formatCount(item.count)}`
-  const prices = item.sellPrices?.map((price: RanchItem) => `${formatCount(price.count)} ${price.name}`).join(' + ')
-  return prices ? `单价 ${prices} · 库存 ${formatCount(item.count)}` : `库存 ${formatCount(item.count)}`
-}
 watch(category, () => {
   failed.value = {}
 })
@@ -232,7 +251,7 @@ watch(category, () => {
               :aria-label="batchAction ? '取消' : '多选'"
               :title="batchAction ? '取消' : '多选'"
               :disabled="disabled"
-              @click="batchAction = batchAction ? null : 'useCan'"
+              @click="toggleBatchSelection"
             >
               <span class="i-carbon-checkbox-checked" aria-hidden="true" />
               <span class="panel-multiselect-toggle__label">{{ batchAction ? '取消' : '多选' }}</span>
@@ -249,15 +268,20 @@ watch(category, () => {
                 {{ action.label }}
               </button>
             </div>
-            <div class="farm-selectbar">
-              <span aria-live="polite">已选 {{ selected.length }}/{{ eligibleUids.length }}</span>
-              <span v-if="batchAction === 'useCan' || batchAction === 'place'">每个选中批次处理 1 件</span>
-              <span class="farm-selectbar__links">
-                <button type="button" @click="selected = eligibleUids.slice(0, 50)">全选</button>
-                <button type="button" @click="selected = []">清空</button>
-              </span>
-              <NButton v-if="selected.length" :type="batchAction === 'sell' ? 'error' : 'primary'" :disabled="disabled" @click="submitBatch">
-                {{ batchActions.find(action => action.key === batchAction)?.submit }}
+            <div class="farm-selectbar" role="toolbar" aria-label="所选物品操作">
+              <div class="farm-selectbar__info" role="status" aria-live="polite">
+                <span class="ui-text-tiny-12">已选 <b>{{ selected.length }}/{{ eligibleUids.length }}</b></span>
+                <span class="farm-selectbar__links">
+                  <button type="button" @click="selectAllEligible">全选</button>
+                  <button type="button" @click="selected = []">清空</button>
+                </span>
+              </div>
+              <NButton
+                :type="batchAction === 'sell' ? 'error' : 'primary'"
+                :disabled="disabled || selected.length === 0"
+                @click="submitBatch"
+              >
+                {{ batchActions.find(action => action.key === batchAction)?.label }}
               </NButton>
             </div>
           </div>
@@ -306,28 +330,65 @@ watch(category, () => {
       @close="active = null"
       @confirm="submitSale"
     />
-    <RanchAmountDialog
+    <ActionConfirmDialog
       v-else
       :show="!!active"
-      :title="activeAction?.title || ''"
-      :name="activeItem?.name || ''"
-      :image="activeItem?.image"
-      :caption="caption(activeItem)"
-      :max="activeMax"
-      :ready="activeAction?.key !== 'place' || !!destination"
-      :submit-text="activeAction?.submit"
-      @close="active = null"
-      @submit="submit"
+      :title="activeAction?.key === 'place' ? `放养“${activeItem?.name || ''}”` : activeAction?.title || ''"
+      :disabled="activeMax < 1"
+      @cancel="active = null"
+      @confirm="submit(amountCount)"
     >
-      <BaseSelect v-if="activeAction?.key === 'place'" v-model="destination" label="放养到" :options="penOptions" placeholder="选择窝或棚" />
-      <p v-if="activeAction?.key === 'place' && !penOptions.some(option => !option.disabled)" class="bag-hint">
+      <div v-if="activeItem" class="bag-amount-item">
+        <CommerceItemImage :src="activeItem.image" :alt="activeItem.name" size="sm" />
+      </div>
+      <p v-if="activeAction?.key === 'place' && !destination" class="bag-hint">
         {{ activeItem?.husbandryType || '窝和棚' }}已住满，先收获或升级设施。
       </p>
-    </RanchAmountDialog>
+      <div class="bag-amount-row">
+        <span class="bag-amount-label">数量</span>
+        <TradeQuantityInput
+          class="bag-amount-control"
+          :count="amountCount"
+          :max="activeMax"
+          label="数量"
+          @change="setAmountCount"
+        />
+      </div>
+    </ActionConfirmDialog>
   </section>
 </template>
 
 <style scoped>
+.bag-amount-item,
+.bag-amount-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--ui-font-size-small-13);
+}
+
+.bag-amount-item {
+  justify-content: center;
+}
+
+.bag-amount-item :deep(.item-image) {
+  width: 42px;
+  height: 42px;
+  border: 0;
+}
+
+.bag-amount-row {
+  justify-content: space-between;
+}
+
+.bag-amount-control {
+  flex: 0 1 168px;
+}
+
+.bag-amount-label {
+  font-size: var(--ui-font-size-tiny-12);
+}
+
 .ranch-bag {
   overflow: clip;
 }
@@ -372,6 +433,7 @@ watch(category, () => {
 }
 
 .bag-hint {
+  text-align: center;
   margin: 0;
   color: var(--ui-warning);
   font-size: var(--ui-font-size-tiny-12);

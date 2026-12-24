@@ -622,6 +622,10 @@ function createTravelService(deps: any) {
         return true;
     }
 
+    function currentTripRunning(trip: { endTime: number; remainingSec: number }, dogBusy: boolean): boolean {
+        return trip.endTime > 0 ? trip.remainingSec > 0 : dogBusy;
+    }
+
     function tripDto(data: any) {
         const trip = data?.trip || {};
         const placement = data?.placement || {};
@@ -839,6 +843,7 @@ function createTravelService(deps: any) {
         return data;
     }
 
+    const expiredInvites = new Map<string, string>();
     const pendingInviteLists = new Map<string, Promise<any>>();
     const inviteListsCache = new Map<string, { expiresAt: number; reply: any }>();
     const inviteCacheTtl = deps.invitesCacheTtlMs ?? INVITES_CACHE_TTL_MS;
@@ -896,7 +901,8 @@ function createTravelService(deps: any) {
         const degraded = (which !== 'received' && !sentRead) || (which !== 'sent' && !receivedRead);
         // 注意两份回包结构不同：sent 是 {friend, state, begin, end}，received 是扁平字段。
         const sentList = (sentReply?.invites || []).map(inviteDto);
-        const receivedList = (receivedReply?.invites || []).map(receivedDto);
+        const receivedList = (receivedReply?.invites || []).map(receivedDto)
+            .filter((row: any) => expiredInvites.get(row.uid) !== row.inviteCode);
         // 顺手把昵称记进缓存：明信片选人面板只有 uid，全靠这里补名字。
         for (const row of sentList) rememberFriendName(row.uid, row.nickname);
         for (const row of receivedList) rememberFriendName(row.uid, row.nickname);
@@ -996,7 +1002,8 @@ function createTravelService(deps: any) {
          * 不能拿 ListSentInvites 的 state=6 行兜底——那是好友列表里的持久结伴标记，
          * 单人出行时会把历史结伴好友误展示成本次同行者（2026-12-12 用户实测踩坑）。
          */
-        const companions = (data?.companions || [])
+        const traveling = currentTripRunning(trip, [...dogStateMap.values()].some(state => state === 2));
+        const companions = (traveling ? data?.companions || [] : [])
             .map((row: any) => ({
                 uid: str(row.uid),
                 nickname: String(row.nickname || ''),
@@ -1010,7 +1017,7 @@ function createTravelService(deps: any) {
         const exp = Math.max(0, num(data?.basic?.exp) || 0);
         const nextLevel = levelRows.find((row: any) => Number(row.level) === level);
         const nextLevelExp = nextLevel ? Number(nextLevel.exp) || 0 : 0;
-        const inviteDeadline = trip.beginTime > 0 ? trip.beginTime + INVITE_WINDOW_SEC : 0;
+        const inviteDeadline = traveling && trip.beginTime > 0 ? trip.beginTime + INVITE_WINDOW_SEC : 0;
         return {
             activityId: ACTIVITY_ID,
             groupId: ACTIVITY_GROUP_ID,
@@ -1174,16 +1181,14 @@ function createTravelService(deps: any) {
                 ...invites,
                 /** 正在同游的好友（只认 GetTravelInfo 实时下发的 TravelData.field 11） */
                 companions,
-                inviteCode: String(data?.invite_code || ''),
+                inviteCode: traveling ? String(data?.invite_code || '') : '',
                 companionCount,
                 alreadyCompanion: companionCount > 0,
                 inviteWindowSec: INVITE_WINDOW_SEC,
                 inviteDeadline,
                 // TravelData.status 是行程序号（第 2 次出发=2），不能拿来判「旅行中」；
                 // 用出发/结束时刻判：正在旅行且出发未超 1 小时窗口才可邀请。
-                inviteOpen: trip.beginTime > 0
-                    && (trip.endTime <= 0 || now < trip.endTime)
-                    && inviteDeadline > now,
+                inviteOpen: inviteDeadline > now,
             },
             capabilities: {
                 place: true,
@@ -1221,11 +1226,14 @@ function createTravelService(deps: any) {
         const picking = normalizePlaceInput(input);
         // 守护中的狗不能出游：界面会先调 WithdrawDog 收回（DogService），
         // 这里不再额外读一次 DogInfo，避免每次出发多一发 RPC。
-        // 同游出发：field 4/5/6 分别是邀请人 uid、标志位 1、邀请码（2026-12-11 实测 68B 报文）。
+        // 同游出发：field 4/5/6 分别是邀请人 uid、邀请行程序号、接收方名单中的邀请码。
         // 注意 str(undefined) 会给出 '0'，这里必须显式判空，否则单人出发会被当成 uid 非法。
         const rawCompanion = input?.companionUid == null ? '' : String(input.companionUid).trim();
         const companionUid = rawCompanion === '0' ? '' : rawCompanion;
         const inviteCode = companionUid ? String(input?.inviteCode || '') : '';
+        const companionTripNumber = companionUid ? Number(input?.companionTripNumber ?? 1) : 0;
+        if (companionUid && (!Number.isSafeInteger(companionTripNumber) || companionTripNumber < 1))
+            fail('同游行程序号无效，请重新选择邀请', 'TRAVEL_INPUT_INVALID');
         if (companionUid && !/^[1-9]\d{4,19}$/.test(companionUid))
             fail('同游好友 uid 无效', 'TRAVEL_INPUT_INVALID');
         if (companionUid && !inviteCode)
@@ -1237,8 +1245,14 @@ function createTravelService(deps: any) {
             toy: picking.toyId ? { id: picking.toyId, count: picking.toyCount } : undefined,
             dog_id: picking.dogId,
             companion_uid: companionUid || 0,
-            companion_flag: companionUid ? 1 : 0,
+            companion_flag: companionTripNumber,
             invite_code: companionUid ? inviteCode : '',
+        }).catch((error: any) => {
+            const message = String(error?.message || '');
+            if (!companionUid || !/\b1049018\b/.test(message)) throw error;
+            expiredInvites.set(companionUid, inviteCode);
+            invalidateInviteLists();
+            fail('当前同游邀请已失效，请等待好友重新邀请（code=1049018）', 'TRAVEL_INVITE_EXPIRED');
         });
         return serializeMutation(async () => {
             let reply: any;
@@ -2068,12 +2082,12 @@ function createTravelService(deps: any) {
             const dogs = (data?.trip?.dog_states || []).map((dog: any) => ({ busy: num(dog.state) === 2 }));
             const trip = tripDto(data);
             const now = getServerTimeSec();
+            const traveling = currentTripRunning(trip, dogs.some(dog => dog.busy));
             return {
                 trip, dogs,
                 invites: {
-                    inviteOpen: trip.beginTime > 0 && trip.beginTime + INVITE_WINDOW_SEC > now
-                        && (trip.endTime <= 0 || now < trip.endTime),
-                    alreadyCompanion: (data?.companions || []).some((row: any) => str(row.uid) !== '0'),
+                    inviteOpen: traveling && trip.beginTime > 0 && trip.beginTime + INVITE_WINDOW_SEC > now,
+                    alreadyCompanion: traveling && (data?.companions || []).some((row: any) => str(row.uid) !== '0'),
                 },
             };
         },

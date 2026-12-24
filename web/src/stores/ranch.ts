@@ -16,6 +16,7 @@ export interface RanchQuote {
   skipped: boolean
   count: number
   message?: string
+  rewardLevels?: { id: number, score: string, rewards: RanchItem[] }[]
 }
 
 export interface RanchOperationResult {

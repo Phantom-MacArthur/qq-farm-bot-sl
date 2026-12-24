@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import type { ActivityTab } from '@/components/activity/BottomNav.vue'
 import type { ShopGoodsDto } from '@/stores/activity-center'
 import { storeToRefs } from 'pinia'
@@ -70,9 +71,7 @@ useReconnectRefresh(() => {
   <ActivityShell :theme="theme">
     <div class="activity-center">
       <ActivityHeader :title="pageTitle" :remaining="remainingText" :balance="balanceVisible ? (shop?.balanceKnown ? (shop.balance ?? '0') : '--') : undefined" :currency-image="shop?.currency.image" :currency-name="shop?.currency.name" :loading="loading" :show-refresh="activeTab !== 'constellation'" @back="emit('back')" @refresh="refreshActivity" />
-      <div v-if="!currentAccountId" class="activity-state">
-        <strong>请先选择账号</strong><span>活动数据按当前账号加载</span>
-      </div>
+      <EmptyState v-if="!currentAccountId" class="activity-state" bare title="请先选择账号" description="活动数据按当前账号加载" icon="i-carbon-user-avatar" />
       <div v-else-if="loading && !season && !shop && !solarTerms && !constellation" class="activity-state">
         <div class="ui-loading-ring" /><strong>正在加载活动</strong>
       </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import type { ActivityTab } from '@/components/activity/BottomNav.vue'
 import type { ActivityDirectoryItemDto, ActivityGameplayKey } from '@/stores/activity-center'
 import { useNow } from '@vueuse/core'
@@ -9,7 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { resolveActivityGameplay } from '@/components/activity/gameplays'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
-import { useAccountOffline, useReconnectRefresh } from '@/composables/useReconnectRefresh'
+import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useActivityCenterStore } from '@/stores/activity-center'
 import { useAppStore } from '@/stores/app'
@@ -48,7 +49,8 @@ const selectedActivityName = ref('')
 const selectedActivityEnd = ref<number | null>(null)
 const clock = useNow({ interval: 1000 })
 const activityNow = computed(() => clock.value.getTime() + activityStore.serverClockOffset)
-const isOffline = useAccountOffline()
+const presence = useAccountPanelPresence()
+const isOffline = computed(() => presence.value === 'offline')
 const canReadAccountDetails = computed(() => !!currentAccountId.value && !isOffline.value)
 const appStore = useAppStore()
 watch([selectedActivity, canReadAccountDetails], ([activity, canRead]) => {
@@ -155,7 +157,7 @@ watch([notice, actionError], ([successMessage, failureMessage]) => {
   activityStore.clearActionMessages()
 })
 
-useReconnectRefresh(loadSelectedActivity)
+useReconnectRefresh(loadSelectedActivity, presence)
 onBeforeUnmount(() => {
   appStore.activityUsesCustomLayout = false
 })
@@ -177,7 +179,8 @@ onBeforeUnmount(() => {
       <strong>{{ selectedActivityName || '活动详情' }}</strong>
     </div></header>
     <div class="panel-scroll-body">
-      <OfflineState :title="currentAccountId ? undefined : '请先选择账号'" />
+      <EmptyState v-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
+      <OfflineState v-else />
     </div>
   </section>
   <MugePage v-else-if="selectedActivity === 'muge'" @back="goBack" />
@@ -286,17 +289,13 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 12px;
   color: var(--ui-ink);
+  font-size: var(--ui-font-size-tiny-12);
   text-align: center;
 }
 
-.activity-state strong {
-  padding-block-start: 12px;
-  font-size: var(--ui-font-size-large-15);
-}
-
 .activity-state span {
-  padding-block-start: 4px;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-tiny-12);
 }

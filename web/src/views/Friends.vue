@@ -2,9 +2,7 @@
 import type { FriendInteractionItemDto, FriendInteractionResultDto } from '@/stores/friend'
 import { useIntervalFn } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
-import { NCard } from 'naive-ui/es/card'
 import { NDropdown } from 'naive-ui/es/dropdown'
-import { NModal } from 'naive-ui/es/modal'
 import { NPagination } from 'naive-ui/es/pagination'
 import { NTab } from 'naive-ui/es/tabs'
 import { NTooltip } from 'naive-ui/es/tooltip'
@@ -13,7 +11,7 @@ import { computed, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import CareerHarvestSteal from '@/components/CareerHarvestSteal.vue'
 import CloseFriendPanel from '@/components/CloseFriendPanel.vue'
-import ConfirmModal from '@/components/ConfirmModal.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import LandCard from '@/components/farm/FarmLandCard.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import { usePathTab } from '@/router/usePathTab'
@@ -146,7 +144,6 @@ const TABS = [
 type TabKey = typeof TABS[number]['key']
 
 const activeTab = usePathTab<TabKey>('friends')
-const isRecordTab = computed(() => activeTab.value === 'blacklist' || activeTab.value === 'visitors')
 const firstReadRetry = computed(() => {
   if (activeTab.value === 'visitors')
     return interactError.value && !interactLoaded.value ? refreshInteractRecords : undefined
@@ -1092,9 +1089,9 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
       </span></header>
 
       <div class="panel-scroll-body panel-scroll-body--bleed friend-list-body panel-end-space">
-      <EmptyState v-if="!currentAccountId && !isRecordTab" class="friends-empty" title="请先选择账号" description="添加并选择账号后查看好友" icon="i-carbon-user-avatar" />
+      <EmptyState v-if="!currentAccountId" class="friends-empty" title="请先选择账号" description="添加并选择账号后查看好友" icon="i-carbon-user-avatar" />
 
-      <OfflineState v-else-if="isOffline || !currentAccountId" :disable-reload="isRecordTab" />
+      <OfflineState v-else-if="isOffline" />
 
       <div v-else-if="loading || interactLoading || presence === 'unknown'" class="flex justify-center py-12">
         <span class="ui-loading-ring" aria-hidden="true" />
@@ -1476,7 +1473,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
       </div>
     </span></section>
 
-    <ConfirmModal
+    <ActionConfirmDialog
       :show="showConfirm"
       :loading="confirmLoading"
       title="确认操作"
@@ -1485,87 +1482,83 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
       @cancel="!confirmLoading && (showConfirm = false)"
     />
 
-    <NModal :show="showBatchAddGidModal" @update:show="showBatchAddGidModal = $event">
-      <NCard class="gid-entry-card" title="批量导入好友" :bordered="false" closable @close="showBatchAddGidModal = false">
-        <p class="pb-3 ui-text-medium-14 text-gray-500 dark:text-gray-400">
-          支持一行一个或用逗号、空格分隔，提交时自动去重。
-        </p>
-        <BaseTextarea
-          v-model="batchGidInput"
-          :rows="8"
-          placeholder="每行一条好友记录，或用逗号、空格分隔"
-        />
-        <template #footer>
-          <div class="flex justify-end gap-2">
-            <BaseButton
-              variant="primary"
-              :loading="knownFriendSettingsSaving"
-              :disabled="!batchGidInput.trim()"
-              @click="handleBatchAddKnownFriendGids"
-            >
-              确认添加
-            </BaseButton>
-            <BaseButton variant="secondary" @click="showBatchAddGidModal = false">
-              取消
-            </BaseButton>
-          </div>
-        </template>
-      </NCard>
-    </NModal>
+    <ActionConfirmDialog
+      :show="showBatchAddGidModal"
+      title="批量导入好友"
+      :width="460"
+      message="支持一行一个或用逗号、空格分隔，提交时自动去重。"
+      :loading="knownFriendSettingsSaving"
+      :disabled="!batchGidInput.trim()"
+      @confirm="handleBatchAddKnownFriendGids"
+      @cancel="showBatchAddGidModal = false"
+    >
+      <BaseTextarea
+        v-model="batchGidInput"
+        :rows="8"
+        aria-label="好友导入数据"
+        placeholder="每行一条好友记录，或用逗号、空格分隔"
+      />
+    </ActionConfirmDialog>
 
-    <NModal :show="showGidListModal" @update:show="showGidListModal = $event">
-      <NCard class="gid-list-card" title="已导入的好友" :bordered="false" closable @close="showGidListModal = false">
-        <p class="ui-text-medium-14 text-gray-500 dark:text-gray-400">
-          共 {{ knownFriendGidCount }} 个，已同步 {{ syncedGidCount }} 个，未同步 {{ unsyncedGidCount }} 个。
-        </p>
-        <div class="flex gap-2 pb-3">
-          <BaseInput v-model="gidSearchKeyword" placeholder="搜索好友昵称" clearable class="flex-1" />
-          <BaseButton
-            variant="danger"
-            :loading="knownFriendSettingsSaving"
-            :disabled="!canRemoveUnsynced || unsyncedGidCount === 0"
-            @click="handleRemoveUnsyncedGids"
+    <ActionConfirmDialog
+      :show="showGidListModal"
+      title="已导入的好友"
+      :width="680"
+      flush-body
+      :loading="knownFriendSettingsSaving"
+      @confirm="showGidListModal = false"
+      @cancel="showGidListModal = false"
+    >
+      <p class="gid-list-summary ui-text-tiny-12 text-[var(--ui-muted)]">
+        共 {{ knownFriendGidCount }} 个，已同步 {{ syncedGidCount }} 个，未同步 {{ unsyncedGidCount }} 个。
+      </p>
+      <div class="gid-list-toolbar">
+        <BaseInput v-model="gidSearchKeyword" placeholder="搜索好友昵称" aria-label="搜索好友昵称" clearable />
+        <BaseButton
+          variant="danger"
+          :loading="knownFriendSettingsSaving"
+          :disabled="!canRemoveUnsynced || unsyncedGidCount === 0"
+          @click="handleRemoveUnsyncedGids"
+        >
+          删除未同步（{{ unsyncedGidCount }}）
+        </BaseButton>
+      </div>
+      <div class="gid-list-scroll" role="region" aria-label="导入好友列表" tabindex="0">
+        <div v-if="filteredKnownFriendGids.length === 0" class="py-8 text-center text-gray-500 dark:text-gray-400">
+          暂无数据
+        </div>
+        <div v-else class="gid-list-grid">
+          <div
+            v-for="item in filteredKnownFriendGids"
+            :key="item.gid"
+            class="flex items-center justify-between border rounded-lg p-2"
+            :class="item.synced
+              ? 'border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-900/20'
+              : 'border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-900/20'"
           >
-            删除未同步（{{ unsyncedGidCount }}）
-          </BaseButton>
-        </div>
-        <div class="gid-list-scroll dialog-scroll">
-          <div v-if="filteredKnownFriendGids.length === 0" class="py-8 text-center text-gray-500 dark:text-gray-400">
-            暂无数据
-          </div>
-          <div v-else class="grid grid-cols-3 gap-2">
-            <div
-              v-for="item in filteredKnownFriendGids"
-              :key="item.gid"
-              class="flex items-center justify-between border rounded-lg p-2"
-              :class="item.synced
-                ? 'border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-900/20'
-                : 'border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-900/20'"
-            >
-              <div class="min-w-0">
-                <div class="truncate ui-text-medium-14 font-mono">
-                  {{ item.name }}
-                </div>
-                <div class="ui-text-tiny-12" :class="item.synced ? 'text-green-600' : 'text-red-600'">
-                  {{ item.synced ? '已同步' : '未同步' }}
-                </div>
+            <div class="min-w-0">
+              <div class="truncate ui-text-medium-14 font-mono">
+                {{ item.name }}
               </div>
-              <NButton
-                quaternary
-                circle
-                type="error"
-                size="small"
-                :disabled="knownFriendSettingsSaving"
-                aria-label="删除好友记录"
-                @click="handleRemoveGidFromList(item.gid)"
-              >
-                <span class="i-carbon-trash-can" />
-              </NButton>
+              <div class="ui-text-tiny-12" :class="item.synced ? 'text-green-600' : 'text-red-600'">
+                {{ item.synced ? '已同步' : '未同步' }}
+              </div>
             </div>
+            <NButton
+              quaternary
+              circle
+              type="error"
+              size="small"
+              :disabled="knownFriendSettingsSaving"
+              aria-label="删除好友记录"
+              @click="handleRemoveGidFromList(item.gid)"
+            >
+              <span class="i-carbon-trash-can" />
+            </NButton>
           </div>
         </div>
-      </NCard>
-    </NModal>
+      </div>
+    </ActionConfirmDialog>
   </div>
 </template>
 
@@ -1849,16 +1842,38 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
   text-align: right;
 }
 
-.gid-entry-card {
-  width: min(520px, calc(100vw - 32px));
+.gid-list-summary,
+.gid-list-toolbar,
+.gid-list-scroll {
+  padding-inline: 12px;
 }
 
-.gid-list-card {
-  width: min(760px, calc(100vw - 32px));
+.gid-list-summary {
+  text-align: center;
+}
+
+.gid-list-toolbar {
+  display: grid;
+  grid-template-columns: minmax(min(100%, 160px), 1fr) auto;
+  gap: 12px;
 }
 
 .gid-list-scroll {
   max-height: min(56vh, 520px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-muted) transparent;
+}
+
+.gid-list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 420px) {
+  .gid-list-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

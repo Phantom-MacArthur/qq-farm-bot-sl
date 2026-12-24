@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import { NButton } from 'naive-ui/es/button'
 import type { AutomationConfig, SettingsSavePayload } from '@/stores/setting'
 import type { BagPreferenceModule, FeatureModuleKey } from '@/utils/account-feature-modules'
@@ -11,7 +12,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePathTab } from '@/router/usePathTab'
 import api, { getApiErrorMessage } from '@/api'
 import AccountModal from '@/components/AccountModal.vue'
-import ConfirmModal from '@/components/ConfirmModal.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import AccountFeatureSettings from '@/components/settings/AccountFeatureSettings.vue'
 import FarmSeedPriorityDialog from '@/components/settings/FarmSeedPriorityDialog.vue'
@@ -1497,16 +1498,12 @@ async function confirmDefaultPlanOperation() {
           </template>
 
           <template #body>
-            <div v-if="accountsLoading && accounts.length === 0" class="account-placeholder gap-2 text-gray-500">
+            <div v-if="accountsLoading && accounts.length === 0" class="account-placeholder text-gray-500">
               <span class="ui-loading-ring" />
               <div>加载中...</div>
             </div>
 
-            <div v-else-if="accounts.length === 0" class="account-placeholder gap-3">
-              <span class="i-carbon-user-avatar inline-block ui-text-large-36 text-gray-400" />
-              <p class="text-gray-500">
-                暂无账号
-              </p>
+            <EmptyState v-else-if="accounts.length === 0" bare title="暂无账号" icon="i-carbon-user-avatar">
               <BaseButton
                 variant="text"
                 size="sm"
@@ -1514,7 +1511,7 @@ async function confirmDefaultPlanOperation() {
               >
                 立即添加
               </BaseButton>
-            </div>
+            </EmptyState>
 
             <div v-else class="account-grid">
               <!-- 序号 0 固定是一张与账号卡同尺寸的“添加账号”占位卡，多选态也保留在同一个位置 -->
@@ -1642,26 +1639,22 @@ async function confirmDefaultPlanOperation() {
               @saved="handleSaved"
             />
 
-            <ConfirmModal
+            <ActionConfirmDialog
               :show="showDeleteConfirm"
               :loading="deleteLoading"
-              title="删除账号"
-              :message="accountToDelete ? `确定要删除账号 ${accountToDelete.name || accountToDelete.id} 吗?` : ''"
-              confirm-text="删除"
-              type="danger"
-              @close="!deleteLoading && (showDeleteConfirm = false)"
+              :title="accountToDelete ? `删除账号“${accountToDelete.name || accountToDelete.nick || accountToDelete.id}”` : '删除账号'"
+              message="删除后无法恢复。"
+              danger
               @cancel="!deleteLoading && (showDeleteConfirm = false)"
               @confirm="confirmDelete"
             />
 
-            <ConfirmModal
+            <ActionConfirmDialog
               :show="showClearStoppedConfirm"
               :loading="clearStoppedLoading"
-              title="清理账号"
-              :message="`确定要清理 ${pendingCleanupIds.length} 个账号吗？运行中的账号会先停止，此操作不可恢复！`"
-              confirm-text="确认清理"
-              type="danger"
-              @close="!clearStoppedLoading && (showClearStoppedConfirm = false)"
+              :title="`清理 ${pendingCleanupIds.length} 个账号`"
+              message="运行中的账号会先停止。清理后无法恢复。"
+              danger
               @cancel="!clearStoppedLoading && (showClearStoppedConfirm = false)"
               @confirm="confirmClearStopped"
             />
@@ -1703,15 +1696,12 @@ async function confirmDefaultPlanOperation() {
             </BaseButton>
 
             <template #body>
-              <div v-if="settingsLoading && loadedAccountId !== currentAccountId" class="account-placeholder gap-2 text-gray-500">
+              <div v-if="settingsLoading && loadedAccountId !== currentAccountId" class="account-placeholder text-gray-500">
                 <span class="ui-loading-ring" />
                 <p>加载中...</p>
               </div>
 
-              <div v-else-if="!currentAccountId" class="account-placeholder gap-2">
-                <div class="i-carbon-settings ui-text-large-30 text-gray-400" />
-                <p>请先选择账号</p>
-              </div>
+              <EmptyState v-else-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-settings" />
               <OfflineState v-else-if="loadedAccountId !== currentAccountId" :retry="() => loadStrategyData()" />
 
               <AccountFeatureSettings
@@ -1871,14 +1861,12 @@ async function confirmDefaultPlanOperation() {
       </div>
     </div>
 
-    <ConfirmModal
+    <ActionConfirmDialog
       :show="defaultPlanConfirmationVisible"
       :title="defaultPlanConfirmationTitle"
       :message="defaultPlanConfirmationMessage"
-      :type="defaultPlanConfirmation?.action === 'reset' ? 'danger' : 'primary'"
-      :is-alert="false"
+      :danger="defaultPlanConfirmation?.action === 'reset'"
       :loading="defaultPlanSaving !== ''"
-      confirm-text="确认"
       @confirm="confirmDefaultPlanOperation"
       @cancel="closeDefaultPlanConfirmation"
     />
@@ -1984,7 +1972,9 @@ async function confirmDefaultPlanOperation() {
 .account-placeholder {
   display: grid;
   justify-items: center;
-  padding: 12px 12px 0;
+  gap: 12px;
+  font-size: var(--ui-font-size-tiny-12);
+  padding: 12px;
   text-align: center;
 }
 .account-card__layout {

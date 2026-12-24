@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import type { CommerceItemDto } from '@/stores/commerce'
 import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
@@ -200,11 +201,7 @@ onUnmounted(() => {
       />
 
       <main class="autumn-scroll">
-        <div v-if="!currentAccountId" class="autumn-state">
-          <span class="autumn-state__icon i-carbon-user-avatar" />
-          <strong>请先选择账号</strong>
-          <small>活动数据按当前账号加载</small>
-        </div>
+        <EmptyState v-if="!currentAccountId" class="autumn-state" bare title="请先选择账号" description="活动数据按当前账号加载" icon="i-carbon-user-avatar" />
         <div v-else-if="!state" class="autumn-state">
           <div v-if="busy" class="ui-loading-ring" />
           <span v-else class="autumn-state__icon i-carbon-cloud-offline" />
@@ -559,8 +556,9 @@ summary:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 24px;
+  gap: 12px;
+  padding: 12px;
+  font-size: var(--ui-font-size-tiny-12);
   text-align: center;
 }
 .autumn-state__icon {
@@ -568,19 +566,12 @@ summary:focus-visible {
   font-size: var(--ui-font-size-large-15);
   opacity: 0.6;
 }
-.autumn-state strong {
-  font-size: var(--ui-font-size-large-15);
-}
 .autumn-state small {
   color: var(--muted);
-  font-size: var(--ui-font-size-small-13);
-}
-.autumn-state__action {
-  display: grid;
-  grid-template-rows: 8px auto;
+  font-size: inherit;
 }
 .autumn-state__action > button {
-  grid-row: 2;
+  font-size: var(--ui-font-size-tiny-12);
 }
 /* 头图 */
 .hero {

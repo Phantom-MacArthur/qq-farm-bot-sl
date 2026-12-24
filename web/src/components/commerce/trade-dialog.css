@@ -10,8 +10,7 @@
 }
 
 .purchase-dialog {
-  width: 300px;
-  max-width: calc(100% - 24px);
+  width: var(--ui-trade-dialog-width);
   max-height: min(680px, calc(100dvh - 24px));
   display: flex;
   flex-direction: column;
@@ -171,23 +170,4 @@
   flex-shrink: 0;
   color: var(--ui-danger);
   font-size: var(--ui-font-size-tiny-12);
-}
-
-.purchase-foot {
-  display: grid;
-  flex-shrink: 0;
-  grid-template-columns: 12px minmax(0, 1fr) 10px minmax(0, 1fr) 12px;
-  grid-template-rows: 12px auto 12px;
-}
-
-.purchase-foot > :first-child {
-  grid-area: 2 / 2;
-}
-
-.purchase-foot > :last-child {
-  grid-area: 2 / 4;
-}
-
-.purchase-foot :deep(.n-button) {
-  height: var(--ui-content-item-control-height-30);
 }

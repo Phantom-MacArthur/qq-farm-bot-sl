@@ -30,10 +30,10 @@ async function claim(): Promise<any> {
     }
     const state = getState();
     if (state.claimed) return { skipped: true, rewards: [] };
-    if (!state.shared) throw error('RANCH_RESULT_UNKNOWN', '分享上报未能确认，请刷新核对，勿重复提交');
+    if (!state.shared) throw error('RANCH_RESULT_UNKNOWN', '分享上报未能确认，本次操作已结束');
     const reply = await rpc('claimShare', { share_id: SHARE_ID }, true);
     network.applyShareInfos(reply.share_infos);
-    if (!getState().claimed || signature(reply.rewards) !== signature(state.rewards)) throw error('RANCH_RESULT_UNKNOWN', '每日分享奖励回包未能确认，请刷新核对，勿重复提交');
+    if (!getState().claimed || signature(reply.rewards) !== signature(state.rewards)) throw error('RANCH_RESULT_UNKNOWN', '每日分享奖励回包未能确认，本次操作已结束');
     recordDailyMark(check, 'completed');
     return { skipped: false, rewards: reply.rewards };
 }

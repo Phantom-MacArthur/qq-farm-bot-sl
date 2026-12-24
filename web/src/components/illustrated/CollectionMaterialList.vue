@@ -2,13 +2,16 @@
 import type { CollectionReward } from '@/stores/collections'
 import { formatNumber, formatRewardAmount } from '@/utils/format-number'
 
-defineProps<{ costs: CollectionReward[], compactGold?: boolean }>()
+defineProps<{ costs: CollectionReward[], compactGold?: boolean, iconOnly?: boolean }>()
 </script>
 
 <template>
   <div class="collection-materials">
-    <span v-for="cost in costs" :key="cost.itemId">
-      <img v-if="cost.image" :src="cost.image" alt="">{{ cost.name }}<b>×{{ compactGold && cost.itemId === 1001 ? formatRewardAmount(cost.itemId, cost.count) : formatNumber(cost.count) }}</b>
+    <span v-for="cost in costs" :key="cost.itemId" :title="iconOnly ? cost.name : undefined">
+      <img v-if="cost.image" :src="cost.image" :alt="iconOnly ? cost.name : ''">
+      <span v-if="!iconOnly">{{ cost.name }}</span>
+      <span v-else-if="!cost.image" class="sr-only">{{ cost.name }}</span>
+      <b>{{ iconOnly ? '' : '×' }}{{ compactGold && cost.itemId === 1001 ? formatRewardAmount(cost.itemId, cost.count) : formatNumber(cost.count) }}</b>
     </span>
   </div>
 </template>

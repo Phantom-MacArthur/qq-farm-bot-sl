@@ -1,12 +1,12 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import springIcon from '@/assets/season-tabs/spring.svg?raw'
 import summerIcon from '@/assets/season-tabs/summer.svg?raw'
 import autumnIcon from '@/assets/season-tabs/autumn.svg?raw'
 import winterIcon from '@/assets/season-tabs/winter.svg?raw'
 import { useIntervalFn } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
-import { NCard } from 'naive-ui/es/card'
-import { NModal } from 'naive-ui/es/modal'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, onUnmounted, ref, watch } from 'vue'
@@ -266,11 +266,7 @@ onUnmounted(() => sequence++)
       </NTab>
     </PageTabs>
 
-    <div v-if="!currentAccountId" class="solar-empty panel-scroll-body">
-      <span class="i-carbon-calendar" />
-      <strong>请先选择账号</strong>
-      <small>节令进度按当前账号读取</small>
-    </div>
+    <EmptyState v-if="!currentAccountId" title="请先选择账号" description="节令进度按当前账号读取" icon="i-carbon-calendar" />
     <div v-else-if="!showOffline && !calendarData" class="solar-empty panel-scroll-body">
       <span :class="busy ? 'ui-loading-ring' : 'i-carbon-calendar'" />
       <strong>{{ error || (busy ? '正在读取节令日历' : '暂未获取到节令日历') }}</strong>
@@ -374,33 +370,32 @@ onUnmounted(() => sequence++)
 
     </span></section>
 
-    <NModal v-if="!isOffline && question" :show="true" :mask-closable="!busy" :close-on-esc="!busy" @update:show="!busy && (questionId = 0)">
-      <NCard :title="`${question.name} · 节令问答`" :closable="!busy" class="solar-question" role="dialog" aria-modal="true" :aria-label="question.name" @close="questionId = 0">
-        <div class="question-scroll dialog-scroll">
-          <p class="question-text">
-            {{ question.question }}
-          </p>
-          <div class="answer-options" role="radiogroup" aria-label="答案">
-            <label
-              v-for="(option, index) in question.options"
-              :key="index"
-              :class="{ selected: answer === index, correct: question.answerIndex === index, wrong: question.wrongOptions.includes(index) }"
-            >
-              <input v-model="answer" type="radio" name="solar-answer" :value="index" :disabled="busy || question.wrongOptions.includes(index)">
-              <b class="answer-options__letter">{{ optionParts(option, index).letter }}</b>
-              <span class="answer-options__text">{{ optionParts(option, index).text }}</span>
-              <small v-if="question.answerIndex === index" class="answer-options__correct">正确答案</small>
-              <small v-else-if="question.wrongOptions.includes(index)">已答错</small>
-            </label>
-          </div>
-        </div>
-        <template #footer>
-          <NButton block type="primary" :loading="busy" :disabled="answer === null || !available(question, true)" @click="request('answer', { id: question.id, optionIndex: answer, expectedQuestion: question.question })">
-            提交答案
-          </NButton>
-        </template>
-      </NCard>
-    </NModal>
+    <ActionConfirmDialog
+      v-if="!isOffline && question"
+      :show="true"
+      :title="`${question.name} · 节令问答`"
+      :loading="busy"
+      :disabled="answer === null || !available(question, true)"
+      @confirm="request('answer', { id: question.id, optionIndex: answer, expectedQuestion: question.question })"
+      @cancel="questionId = 0"
+    >
+      <p class="question-text">
+        {{ question.question }}
+      </p>
+      <div class="answer-options" role="radiogroup" aria-label="答案">
+        <label
+          v-for="(option, index) in question.options"
+          :key="index"
+          :class="{ selected: answer === index, correct: question.answerIndex === index, wrong: question.wrongOptions.includes(index) }"
+        >
+          <input v-model="answer" type="radio" name="solar-answer" :value="index" :disabled="busy || question.wrongOptions.includes(index)">
+          <b class="answer-options__letter">{{ optionParts(option, index).letter }}.</b>
+          <span class="answer-options__text">{{ optionParts(option, index).text }}</span>
+          <small v-if="question.answerIndex === index" class="answer-options__correct">正确答案</small>
+          <small v-else-if="question.wrongOptions.includes(index)">已答错</small>
+        </label>
+      </div>
+    </ActionConfirmDialog>
   </div>
 </template>
 
@@ -422,8 +417,9 @@ onUnmounted(() => sequence++)
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 56px 20px;
+  gap: 12px;
+  padding: 12px 20px;
+  font-size: var(--ui-font-size-tiny-12);
   border: 1px dashed var(--ui-border-strong);
   border-radius: var(--ui-radius-card);
   color: var(--ui-muted);
@@ -439,7 +435,6 @@ onUnmounted(() => sequence++)
 }
 .solar-empty strong {
   color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
 }
 
 /* 季节面板：与账号管理同构的 page-card-surface，内部靠分隔线而不是卡片堆叠。
@@ -500,6 +495,7 @@ onUnmounted(() => sequence++)
 
 /* 刷新键：走全局 .panel-refresh 模板（primary 实底 + 图标 + 文案），靠右对齐 */
 .solar-empty .solar-refresh {
+  --n-font-size: var(--ui-font-size-tiny-12) !important;
   align-self: flex-end;
 }
 
@@ -662,8 +658,8 @@ onUnmounted(() => sequence++)
   font-variant-numeric: tabular-nums;
 }
 .chip :deep(.item-image) {
-  width: 30px;
-  height: 30px;
+  width: 25px;
+  height: 25px;
   border-radius: 7px;
 }
 .reward-line :deep(.n-button) {
@@ -730,27 +726,6 @@ onUnmounted(() => sequence++)
 }
 
 /* 问答弹窗 */
-.solar-question {
-  display: flex;
-  flex-direction: column;
-  width: min(520px, calc(100vw - 24px));
-  max-height: calc(100dvh - 32px);
-  border-radius: 12px;
-}
-.solar-question :deep(.n-card-content) {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-}
-.question-scroll {
-  min-height: 0;
-  overflow-y: auto;
-}
-.solar-question :deep(.n-card-header),
-.solar-question :deep(.n-card__footer) {
-  flex-shrink: 0;
-}
 .question-text {
   margin: 0;
   color: var(--ui-ink);
@@ -760,14 +735,13 @@ onUnmounted(() => sequence++)
 }
 .answer-options {
   display: grid;
-  gap: 10px;
-  padding-block-start: 12px;
+  gap: 12px;
 }
 .answer-options label {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 12px;
   border: 1px solid var(--ui-border-strong);
   border-radius: 10px;
   cursor: pointer;
@@ -784,13 +758,7 @@ onUnmounted(() => sequence++)
   pointer-events: none;
 }
 .answer-options__letter {
-  width: 26px;
-  height: 26px;
-  display: grid;
   flex: none;
-  place-items: center;
-  border: 1.5px solid var(--ui-border-strong);
-  border-radius: 50%;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
 }
@@ -806,9 +774,7 @@ onUnmounted(() => sequence++)
   overflow-wrap: anywhere;
 }
 .answer-options label.selected .answer-options__letter {
-  border-color: var(--ui-primary);
-  color: #fff;
-  background: var(--ui-primary-fill);
+  color: var(--ui-primary);
 }
 .answer-options label:has(input:focus-visible) {
   outline: 2px solid var(--ui-primary);

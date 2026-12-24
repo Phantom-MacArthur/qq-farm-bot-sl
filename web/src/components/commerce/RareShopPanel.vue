@@ -9,7 +9,10 @@ import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
+import { isAccountOfflineCode } from '@/api'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import OfflineState from '@/components/ui/OfflineState.vue'
+import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
 import { useToastStore } from '@/stores/toast'
@@ -19,6 +22,9 @@ const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const { currentAccountId } = storeToRefs(accountStore)
 const { rare, rareLoading, rareRefreshing, rarePurchasingIndex, error } = storeToRefs(commerceStore)
+
+const presence = useAccountPanelPresence()
+const isOffline = computed(() => presence.value === 'offline' || isAccountOfflineCode(error.value))
 
 const selected = ref<RareShopSlotDto | null>(null)
 const count = ref(1)
@@ -90,11 +96,11 @@ const maxCount = computed(() => {
 })
 
 function load() {
-  commerceStore.fetchRare(String(currentAccountId.value || ''))
+  return commerceStore.fetchRare(String(currentAccountId.value || ''))
 }
 
 function canBuy(slot: RareShopSlotDto) {
-  return slot.available && slot.affordable === true && !soldOut(slot) && rarePurchasingIndex.value === null
+  return !isOffline.value && slot.available && slot.affordable === true && !soldOut(slot) && rarePurchasingIndex.value === null
 }
 function choose(slot: RareShopSlotDto) {
   if (!canBuy(slot))
@@ -104,7 +110,7 @@ function choose(slot: RareShopSlotDto) {
 }
 
 async function confirmRefresh() {
-  if (rareRefreshing.value || !currentAccountId.value)
+  if (isOffline.value || rareRefreshing.value || !currentAccountId.value)
     return
   const ok = await commerceStore.refreshRare(String(currentAccountId.value || ''))
   if (ok)
@@ -115,7 +121,7 @@ async function confirmRefresh() {
 
 async function confirmPurchase(quantity: number) {
   const slot = selected.value
-  if (!slot)
+  if (isOffline.value || !slot)
     return
   const ok = await commerceStore.purchaseRare(String(currentAccountId.value || ''), slot, quantity)
   if (ok) {
@@ -131,6 +137,11 @@ watch(currentAccountId, () => {
   selected.value = null
   load()
 })
+watch(isOffline, (offline) => {
+  if (offline)
+    selected.value = null
+})
+useReconnectRefresh(load, presence)
 watch(rare, () => {
   loadedAt.value = Date.now()
   tick.value = Date.now()
@@ -154,7 +165,7 @@ onBeforeUnmount(() => {
       status-icon="i-carbon-flash"
       :currencies="currencies"
       :loading="rareLoading"
-      :disabled="!currentAccountId"
+      :disabled="!currentAccountId || isOffline"
       refresh-label="重新读取稀有商店"
       @refresh="load"
     >
@@ -175,7 +186,7 @@ onBeforeUnmount(() => {
         class="button-has-icon"
         type="primary"
         size="small"
-        :disabled="!currentAccountId || !rare || adRemaining <= 0 || rareRefreshing || rarePurchasingIndex !== null"
+        :disabled="!currentAccountId || isOffline || !rare || adRemaining <= 0 || rareRefreshing || rarePurchasingIndex !== null"
         :loading="rareRefreshing"
         @click="confirmRefresh"
       >
@@ -194,6 +205,7 @@ onBeforeUnmount(() => {
 
 
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="稀有货架与余额按当前账号读取" icon="i-carbon-user-avatar" />
+    <OfflineState v-else-if="isOffline" />
     <div v-else-if="rareLoading && !rare" class="shop-loading">
       <span class="ui-loading-ring" />
     </div>
@@ -234,7 +246,7 @@ onBeforeUnmount(() => {
 
 
     <PurchaseDialog
-      :open="!!selected"
+      :open="!isOffline && !!selected"
       :goods="selected ? {
         id: selected.index,
         name: selected.reward.name,

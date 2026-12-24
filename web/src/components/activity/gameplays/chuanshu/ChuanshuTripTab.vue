@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import TravelItemIcon from './TravelItemIcon.vue'
 import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useCopyFeedback } from '@/composables/useCopyFeedback'
 import { useToastStore } from '@/stores/toast'
 import type { TravelActivityDto, TravelDogDto, TravelFoodDto, TravelInviteDto, TravelLetterLogDto, TravelToyDto } from '@/stores/travel'
@@ -19,16 +21,17 @@ const props = defineProps<{
   checkDepartureStatus: () => Promise<TravelActivityDto | null | undefined>
   pending?: Record<string, boolean>
   /** 接受邀请后待出发的同游伙伴，出发时原样带给服务端 */
-  companion?: { uid: string, inviteCode: string, nickname: string } | null
+  companion?: { uid: string, tripNumber: number, inviteCode: string, nickname: string } | null
   /** 已领取的信件记录（服务端领完即删，本地留档） */
   letterLog?: TravelLetterLogDto[]
   /** main = 出行准备；coop = 拆出来的同游页（结构共用，样式不必复制） */
   section?: 'main' | 'coop'
+  coopRefreshing?: boolean
 }>()
 const emit = defineEmits<{
-  'place': [{ foodId: string, foodCount: number, toyId: string, dogId: string, companionUid?: string, inviteCode?: string }]
+  'place': [{ foodId: string, foodCount: number, toyId: string, dogId: string, companionUid?: string, companionTripNumber?: number, inviteCode?: string }]
   /** 先收回看家的狗再出发（守护与旅行互斥） */
-  'recall-place': [{ foodId: string, foodCount: number, toyId: string, dogId: string, companionUid?: string, inviteCode?: string }]
+  'recall-place': [{ foodId: string, foodCount: number, toyId: string, dogId: string, companionUid?: string, companionTripNumber?: number, inviteCode?: string }]
   'withdraw-dog': []
   'deploy-dog': [string]
   'claim-letter': []
@@ -37,8 +40,9 @@ const emit = defineEmits<{
   /** 行囊食物库存为 0 时，点卡片打开购买弹层，确认后带 goods_id + 份数购买 */
   'buy-food': [{ goodsId: string, count: number }]
   'invite': [uid: string]
-  'join': [{ uid: string, inviteCode: string, nickname: string }]
+  'join': [{ uid: string, tripNumber: number, inviteCode: string, nickname: string }]
   'unjoin': []
+  'refresh-coop': []
 }>()
 
 const foodId = ref('')
@@ -62,11 +66,12 @@ const toys = computed(() => props.activity?.toys ?? [])
 const dogs = computed(() => props.activity?.dogs ?? [])
 const trip = computed(() => props.activity?.trip ?? null)
 /**
- * 是否真的在旅行：只看 dog_states 的 state=2（服务层映射为 busy）。
- * status 是行程序号（第 1 次=1、第 2 次=2，领完结算=0），不是状态枚举：
- * 归家待结算时 status 仍是上一次的序号，混进 running 会让领取按钮永远出不来。
+ * 有归家时间时按倒计时判断，未返回归家时间时用狗的旅行状态。
+ * status 是行程序号，归家后也可能保留。
  */
-const running = computed(() => dogs.value.some(dog => dog.busy) || (trip.value?.remainingSec ?? 0) > tickSinceLoad.value)
+const running = computed(() => (trip.value?.endTime ?? 0) > 0
+  ? (trip.value?.remainingSec ?? 0) > tickSinceLoad.value
+  : dogs.value.some(dog => dog.busy))
 /** 归家后弹出的「游历结算」待领：结算单 cities 非空且无已领标记（服务端算好下发） */
 const settlePending = computed(() => !running.value && props.activity?.settlePending === true)
 /** 本次出行的宠物犬（用它的头像替代文字占位） */
@@ -75,7 +80,7 @@ const runningDog = computed(() => dogs.value.find(dog => dog.busy) || dogs.value
 const restingDog = computed(() => dogs.value.find(dog => isResting(dog) && !dog.busy) || null)
 /** 出行中的狗名：优先用配置名（牧羊犬），回退到后端 dogName，最后才是占位 */
 const runningDogName = computed(() => runningDog.value?.name || trip.value?.dogName || '宠物')
-const mates = computed(() => props.activity?.invites?.companions ?? [])
+const mates = computed(() => running.value ? props.activity?.invites?.companions ?? [] : [])
 const heroDog = computed(() => running.value ? runningDog.value : restingDog.value || guardDog.value)
 const tripItems = computed(() => [
   { item: trip.value?.food, catalog: foods.value },
@@ -160,7 +165,7 @@ function dogBlocked(dog?: TravelDogDto | null): { value: boolean, reason: string
 
 /** 服务端给的是加载时刻的服务器时间，这里用本地时钟往前推，保证倒计时不掉线。 */
 const loadedAt = ref(Date.now())
-watch(() => props.activity, () => {
+watch(trip, () => {
   loadedAt.value = Date.now()
 }, { immediate: true })
 const tickSinceLoad = computed(() => Math.max(0, Math.floor((nowTick.value - loadedAt.value) / 1000)))
@@ -381,7 +386,7 @@ function countClock(total: number) {
 }
 const restClockText = computed(() => restingDog.value ? countClock(restLeft(restingDog.value)) : '')
 const received = computed<TravelInviteDto[]>(() => props.activity?.invites.received ?? [])
-const inviteCode = computed(() => props.activity?.invites.inviteCode ?? '')
+const inviteCode = computed(() => running.value ? props.activity?.invites.inviteCode ?? '' : '')
 const busy = computed(() => props.pending ?? {})
 
 const friendKeyword = ref('')
@@ -449,8 +454,8 @@ const inviteLeft = computed(() => {
   return Math.max(0, deadline - ((props.activity?.serverTime ?? 0) + tickSinceLoad.value))
 })
 
-const inviteOpen = computed(() => (props.activity?.invites.inviteOpen ?? false) && inviteLeft.value > 0)
-const alreadyCompanion = computed(() => props.activity?.invites.alreadyCompanion ?? false)
+const inviteOpen = computed(() => running.value && (props.activity?.invites.inviteOpen ?? false) && inviteLeft.value > 0)
+const alreadyCompanion = computed(() => mates.value.length > 0)
 
 const friends = computed<TravelInviteDto[]>(() => props.activity?.invites.sent ?? [])
 const filteredRows = computed<TravelInviteDto[]>(() => {
@@ -653,6 +658,7 @@ function placePayload() {
     toyId: toyId.value,
     dogId: dogId.value,
     companionUid: props.companion?.uid,
+    companionTripNumber: props.companion?.tripNumber,
     inviteCode: props.companion?.inviteCode,
   }
 }
@@ -985,12 +991,15 @@ function cancelRecall() {
           {{ invitationStatus }}
           <span v-if="inviteOpen && !alreadyCompanion" class="company__clock">{{ countClock(inviteLeft) }}</span>
         </span>
-        <BaseButton
-          v-if="inviteCode" size="sm" variant="outline"
-          @click="copyInviteCode"
-        >
-          {{ inviteCodeCopied ? '已复制' : '复制邀请码' }}
-        </BaseButton>
+        <div class="company__toolbar-actions">
+          <BaseButton v-if="inviteCode" size="sm" variant="outline" @click="copyInviteCode">
+            {{ inviteCodeCopied ? '已复制' : '复制邀请码' }}
+          </BaseButton>
+          <RefreshButton
+            title="刷新同游状态" :loading="coopRefreshing" :disabled="coopRefreshing"
+            @click="emit('refresh-coop')"
+          />
+        </div>
       </header>
 
 
@@ -1044,8 +1053,8 @@ function cancelRecall() {
               </div>
               <div class="person__actions">
                 <BaseButton
-                  size="sm" variant="primary" :disabled="running || !row.inviteCode"
-                  @click="emit('join', { uid: String(row.uid), inviteCode: row.inviteCode, nickname: row.nickname || String(row.uid) })"
+                  size="sm" variant="primary" :disabled="running || row.state <= 0 || !row.inviteCode"
+                  @click="emit('join', { uid: String(row.uid), tripNumber: row.state, inviteCode: row.inviteCode, nickname: row.nickname || String(row.uid) })"
                 >
                   去准备
                 </BaseButton>
@@ -1068,22 +1077,13 @@ function cancelRecall() {
     />
 
     <!-- 出发前有狗在看家：先确认收回（守护与旅行互斥） -->
-    <Teleport to="body">
-      <div v-if="recallAsk" class="ask" @click.self="cancelRecall">
-        <div class="ask__card" role="dialog" aria-modal="true" aria-label="收回看家的狗狗">
-          <h3>提示</h3>
-          <p>是否收回当前看家的狗狗？</p>
-          <div class="ask__foot">
-            <button type="button" class="ask__cancel" @click="cancelRecall">
-              取消
-            </button>
-            <button type="button" class="ask__ok" @click="confirmRecall">
-              确认
-            </button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
+    <ActionConfirmDialog
+      :show="recallAsk"
+      title="收回看家的狗狗"
+      message="是否收回当前看家的狗狗？"
+      @cancel="cancelRecall"
+      @confirm="confirmRecall"
+    />
   </div>
 </template>
 
@@ -1538,6 +1538,7 @@ function cancelRecall() {
   border-bottom: 1px solid var(--ui-border);
 }
 .company__status,
+.company__toolbar-actions,
 .person__actions {
   display: flex;
   align-items: center;
@@ -1651,61 +1652,6 @@ function cancelRecall() {
   padding: 12px;
   text-align: center;
 }
-/* 收回确认弹窗：Teleport 到 body，用固定色 */
-.ask {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: 18px;
-  background: rgb(28 20 12 / 52%);
-  backdrop-filter: blur(2px);
-}
-.ask__card {
-  width: min(340px, 100%);
-  padding: 18px 20px 16px;
-  border: 1px solid #e6d0ab;
-  border-radius: 16px;
-  background: linear-gradient(180deg, #fffdf6, #fbf1dd);
-  box-shadow: 0 20px 52px rgb(40 26 10 / 32%);
-  text-align: center;
-}
-.ask__card h3 {
-  padding-bottom: 9px;
-  border-bottom: 1px dashed #e3cfae;
-  font-size: var(--ui-font-size-medium-14);
-  font-weight: 400;
-  color: #7a5230;
-}
-.ask__card p {
-  padding-block: 10px 16px;
-  font-size: var(--ui-font-size-small-13);
-  color: #5b4a33;
-}
-.ask__foot {
-  display: flex;
-  gap: 10px;
-}
-.ask__foot button {
-  flex: 1;
-  padding: 8px 0;
-  border-radius: 999px;
-  font-size: var(--ui-font-size-small-13);
-  font-weight: 400;
-  cursor: pointer;
-}
-.ask__cancel {
-  border: 1px solid #dcc6a2;
-  color: #7a5230;
-  background: #fffaf0;
-}
-.ask__ok {
-  border: 1px solid #6fae4f;
-  color: #fff;
-  background: linear-gradient(180deg, #8ecb62, #66a844);
-}
-
 b, strong, h2, h3, h4, h5, dt, button { font-weight: 400; }
 .travel-rewards { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; }
 
@@ -1838,11 +1784,11 @@ b, strong, h2, h3, h4, h5, dt, button { font-weight: 400; }
   position: fixed;
   z-index: 2200;
   display: grid;
-  gap: 8px;
+  gap: 12px;
   width: min(300px, calc(100vw - 24px));
   max-height: 280px;
   overflow: auto;
-  padding: 8px;
+  padding: 12px;
   border: 1px solid var(--ui-border);
   border-radius: 10px;
   background: var(--ui-surface-solid);

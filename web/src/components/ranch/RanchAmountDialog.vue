@@ -3,6 +3,7 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import { NButton } from 'naive-ui/es/button'
 import { NModal } from 'naive-ui/es/modal'
 import { computed, ref, useId, watch } from 'vue'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 /** 牧场操作共用的数量弹窗，可在数量下展示结算信息。 */
 const props = withDefaults(defineProps<{
@@ -14,10 +15,9 @@ const props = withDefaults(defineProps<{
   caption?: string
   stockLabel?: string
   max: number
-  submitText?: string
   /** 额外条件未满足时（如未选设施）禁止下一步。 */
   ready?: boolean
-}>(), { image: '', caption: '', submitText: '下一步', ready: true })
+}>(), { image: '', caption: '', ready: true })
 
 const emit = defineEmits<{ submit: [count: number], close: [] }>()
 const quantityId = useId()
@@ -38,6 +38,7 @@ watch(limit, (maximum) => {
 <template>
   <NModal
     preset="card"
+    class="ui-dialog-card"
     style="width: 400px; max-width: calc(100% - 32px)"
     :show="show"
     :title="compact ? undefined : title"
@@ -76,12 +77,8 @@ watch(limit, (maximum) => {
             <img v-if="image" :src="image" :alt="name">
             {{ caption }}
           </span>
-          <NButton type="primary" :disabled="!ready || quantity === null" @click="quantity !== null && emit('submit', quantity)">
-            {{ submitText }}
-          </NButton>
-          <NButton secondary @click="emit('close')">
-            取消
-          </NButton>
+          <TradeDialogActions flush class="w-full" :disabled="!ready || quantity === null"
+            @confirm="quantity !== null && emit('submit', quantity)" @cancel="emit('close')" />
         </div>
       </div>
     </template>
@@ -92,7 +89,7 @@ watch(limit, (maximum) => {
 .amount {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .amount__item {
@@ -138,7 +135,6 @@ watch(limit, (maximum) => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-top: 12px;
   border-top: 1px solid var(--ui-border);
   font-size: var(--ui-font-size-small-13);
 }
@@ -146,7 +142,7 @@ watch(limit, (maximum) => {
 .amount__stepper {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 
 .amount--compact .amount__max {
@@ -178,9 +174,8 @@ watch(limit, (maximum) => {
 .amount__actions {
   display: flex;
   grid-column: 2;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .amount__stock {

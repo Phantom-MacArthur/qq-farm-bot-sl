@@ -33,12 +33,11 @@ function handleShowChange(show: boolean) {
     @update:show="handleShowChange"
   >
     <NCard
-      class="activity-rules-dialog"
+      class="activity-rules-dialog ui-dialog-card"
       :class="{ 'activity-rules-dialog--compact': compact }"
       role="dialog"
       aria-modal="true"
       :bordered="false"
-      :theme-overrides="compact ? { paddingMedium: '12px' } : undefined"
       :title="title || rules?.title || '活动说明'"
       :closable="true"
       :aria-label="closeLabel"
@@ -81,10 +80,14 @@ function handleShowChange(show: boolean) {
 .activity-rules-copy {
   display: grid;
   gap: 12px;
-  padding-block-end: 12px;
   color: var(--ui-ink, var(--n-text-color));
   font-size: var(--ui-font-size-medium-14);
   line-height: 1.7;
+}
+
+.activity-rules-paper {
+  display: grid;
+  gap: 12px;
 }
 
 .activity-rules-copy p {
@@ -96,9 +99,6 @@ function handleShowChange(show: boolean) {
   font-weight: var(--fw-600);
 }
 
-.activity-rules-dialog--compact .activity-rules-copy {
-  padding-block-end: 0;
-}
 
 .activity-rules-empty {
   margin: 0;

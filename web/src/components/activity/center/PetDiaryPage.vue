@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import type { PetItem } from '@/stores/pet-diary'
 import { storeToRefs } from 'pinia'
@@ -12,6 +13,7 @@ import PetMascot from './PetMascot.vue'
 import PetPaw from './PetPaw.vue'
 import PetSolarScene from './PetSolarScene.vue'
 import PetTreasurePanel from './PetTreasurePanel.vue'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const emit = defineEmits<{ back: [] }>()
 const accountStore = useAccountStore()
@@ -255,9 +257,7 @@ watch(pet, (value) => {
 
       <div ref="scrollViewport" class="pet-body" tabindex="0" :aria-label="`${tabs.find(entry => entry.id === tab)?.label}内容`">
         <div class="pet-content">
-          <div v-if="!accountId()" class="pet-empty pet-empty--tall">
-            请先选择账号
-          </div>
+          <EmptyState v-if="!accountId()" bare title="请先选择账号" icon="i-carbon-user-avatar" />
           <div v-else-if="pending === 'load' && !pet" class="pet-empty pet-empty--tall" role="status">
             <span class="ui-loading-ring" />
             <strong>正在加载萌宠成长日记</strong>
@@ -589,9 +589,8 @@ watch(pet, (value) => {
           <p v-if="error" class="pet-message pet-message--error" role="alert">
             {{ error }}
           </p>
-          <button type="button" class="pet-button pet-button--primary pet-button--block" :disabled="!canExchange" @click="submitExchange">
-            {{ pending === 'exchange' ? '兑换中…' : '兑换' }}
-          </button>
+          <TradeDialogActions flush :loading="pending === 'exchange'" :disabled="!canExchange"
+            @confirm="submitExchange" @cancel="exchangeDialog?.close()" />
         </div>
       </dialog>
 
@@ -1105,9 +1104,8 @@ watch(pet, (value) => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  margin: 0;
-  padding: 14px;
+  gap: 12px;
+  padding: 12px;
   border: 1px dashed var(--pet-line-strong);
   border-radius: 12px;
   color: var(--pet-muted);
@@ -1125,7 +1123,6 @@ watch(pet, (value) => {
   flex-direction: column;
   min-height: 240px;
   border-color: transparent;
-  font-size: var(--ui-font-size-small-13);
 }
 
 .pet-empty--tall strong {
@@ -1973,9 +1970,8 @@ watch(pet, (value) => {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
-  height: 54px;
-  padding: 0 12px 0 18px;
+  gap: 12px;
+  padding: 12px;
   border-bottom: 1px solid var(--pet-line-soft);
   background: var(--pet-paper);
 }
@@ -2020,7 +2016,7 @@ watch(pet, (value) => {
   gap: 12px;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 18px 20px;
+  padding: 12px;
 }
 
 .pet-dialog__product {

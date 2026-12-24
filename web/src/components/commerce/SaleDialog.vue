@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { useEventListener } from '@vueuse/core'
-import { NButton } from 'naive-ui/es/button'
 import { computed, ref, watch } from 'vue'
 import CommerceItemImage from './CommerceItemImage.vue'
 import TradeQuantityInput from './TradeQuantityInput.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 
 type SaleItem = { id: string | number, name: string, image?: string, count: number | string }
 
@@ -42,96 +41,72 @@ watch(() => props.open, (open) => {
 }, { immediate: true })
 watch(() => props.max, () => setCount(count.value))
 
-function close() {
-  if (!props.pending)
-    emit('close')
-}
-
-useEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && props.open && !props.pending) {
-    event.preventDefault()
-    close()
-  }
-})
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="open" class="purchase-mask" @click.self="close">
-      <section class="purchase-dialog mall-typography sale-dialog" role="dialog" aria-modal="true" :aria-label="title">
-        <div class="purchase-body">
-          <p class="purchase-intro">{{ title }}</p>
-          <ul class="purchase-rewards dialog-scroll" :style="{ gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, items.length))}, minmax(0, 1fr))` }">
-            <li v-for="(item, index) in items" :key="`${item.id}:${index}`" :title="item.name">
-              <CommerceItemImage :src="item.image || ''" :alt="item.name" size="sm" fit-visible-pixels />
-            </li>
-          </ul>
+  <ActionConfirmDialog
+    :show="open"
+    :title="title"
+    :loading="pending"
+    :disabled="!canConfirm"
+    :confirm-text="pending ? '出售中' : confirmText"
+    @confirm="emit('confirm', count)"
+    @cancel="emit('close')"
+  >
+    <ul class="purchase-rewards dialog-scroll" :style="{ gridTemplateColumns: `repeat(${Math.min(3, Math.max(1, items.length))}, minmax(0, 1fr))` }">
+      <li v-for="(item, index) in items" :key="`${item.id}:${index}`" :title="item.name">
+        <CommerceItemImage :src="item.image || ''" :alt="item.name" size="sm" />
+      </li>
+    </ul>
 
-          <div class="purchase-row">
-            <div><span class="purchase-row__label">出售数量</span></div>
-            <TradeQuantityInput v-if="adjustable" :count="count" :max="max ?? 0" label="出售数量" :disabled="pending" @change="setCount" />
-            <strong v-else class="purchase-row__label">{{ fixedCount.toLocaleString() }}</strong>
-          </div>
-
-          <div class="purchase-row purchase-row--total">
-            <div><span class="purchase-row__label">预计获得</span></div>
-            <div class="sale-proceeds">
-              <strong v-for="(item, index) in proceeds" :key="`${item.id}:${index}`" class="purchase-total">
-                <CommerceItemImage v-if="item.image" :src="item.image" :alt="item.name" size="sm" />
-                <span>{{ (amount(item.count) * BigInt(adjustable ? count : 1)).toLocaleString() }} {{ item.name }}</span>
-              </strong>
-              <small v-if="!proceeds.length">以实际到账为准</small>
-            </div>
-          </div>
-
-          <p v-if="message" class="purchase-intro">{{ message }}</p>
-        </div>
-        <footer class="purchase-foot">
-          <NButton type="primary" :loading="pending" :disabled="!canConfirm" @click="emit('confirm', count)">
-            {{ pending ? '出售中' : (confirmText || '确认') }}
-          </NButton>
-          <NButton :disabled="pending" @click="close">取消</NButton>
-        </footer>
-      </section>
+    <div class="purchase-row">
+      <div><span class="purchase-row__label">数量</span></div>
+      <TradeQuantityInput
+        v-if="adjustable"
+        class="sale-quantity"
+        :count="count"
+        :max="max ?? 0"
+        label="数量"
+        :disabled="pending"
+        @change="setCount"
+      />
+      <strong v-else class="purchase-row__label">{{ fixedCount.toLocaleString() }}</strong>
     </div>
-  </Teleport>
+
+    <div class="purchase-row">
+      <div><span class="purchase-row__label">预计获得</span></div>
+      <div class="sale-proceeds">
+        <strong v-for="(item, index) in proceeds" :key="`${item.id}:${index}`" class="purchase-total">
+          <CommerceItemImage v-if="item.image" :src="item.image" :alt="item.name" size="sm" />
+          <span v-else class="sr-only">{{ item.name }}</span>
+          <span>{{ (amount(item.count) * BigInt(adjustable ? count : 1)).toLocaleString() }}</span>
+        </strong>
+        <small v-if="!proceeds.length">以实际到账为准</small>
+      </div>
+    </div>
+
+    <p v-if="message" class="purchase-intro">{{ message }}</p>
+  </ActionConfirmDialog>
 </template>
 
 <style scoped src="./trade-dialog.css" />
 <style scoped>
-/* 物品预览紧贴标题和数量行，其余区块保留 12px 分隔。 */
-.sale-dialog .purchase-body {
-  --sale-spacing: 12px;
-  display: flex;
-  flex-direction: column;
-  padding: var(--sale-spacing) var(--sale-spacing) 0;
-}
-.sale-dialog .purchase-body::before {
-  content: none;
-}
-.sale-dialog :is(.purchase-intro, .purchase-rewards) {
+.purchase-rewards {
+  grid-auto-rows: minmax(42px, auto);
   margin: 0;
 }
-.sale-dialog .purchase-rewards li :deep(.item-image--sm) {
+.purchase-rewards li :deep(.item-image--sm) {
   width: 42px;
   height: 42px;
 }
-.sale-dialog .purchase-body > .purchase-intro:not(:first-child),
-.sale-dialog .purchase-row--total {
-  padding-block-start: var(--sale-spacing);
+.purchase-rewards li :deep(img) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
-.sale-dialog .purchase-row--total {
-  position: relative;
-  display: flex;
-  gap: var(--sale-spacing);
-  border: 0;
-}
-.sale-dialog .purchase-row--total::before {
-  content: '';
-  position: absolute;
-  inset-inline: calc(-1 * var(--sale-spacing));
-  inset-block-start: calc(var(--sale-spacing) / 2);
-  border-top: 1px solid var(--ui-border);
+.sale-quantity {
+  flex: 0 1 168px;
+  justify-content: flex-end;
 }
 .sale-proceeds {
   display: grid;

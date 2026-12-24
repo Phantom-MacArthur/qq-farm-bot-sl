@@ -3,7 +3,7 @@ import { NSwitch } from 'naive-ui/es/switch'
 import SettingsPanel from '@/components/settings/SettingsPanel.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
-import ConfirmModal from '@/components/ConfirmModal.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import { useToastStore } from '@/stores/toast'
@@ -580,12 +580,11 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <ConfirmModal
+        <ActionConfirmDialog
           :show="confirmResetOpen"
           :loading="resetting"
-          title="恢复为内置资源？"
-          type="danger"
-          confirm-text="恢复内置"
+          title="恢复内置资源"
+          danger
           message="将删除运行目录中同步的官方配置与图标覆盖层，并立即热重载恢复为版本内置资源，不影响 Git 仓库与账号数据。"
           @confirm="handleConfirmReset"
           @cancel="confirmResetOpen = false"

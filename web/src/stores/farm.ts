@@ -386,8 +386,8 @@ export const useFarmStore = defineStore('farm', () => {
   /**
    * 在自己农场放置农场级道具（烟花桶 / 小兔子 / 发疯大葱），不需要选地块。
    */
-  async function useFarmPlacementItem(accountId: string, itemId: string) {
-    if (!accountId || !itemId)
+  async function useFarmPlacementItem(accountId: string, itemId: string, refreshAfterPlacement = true) {
+    if (!ownsFarmAccount(accountId) || !itemId)
       return false
     if (interactionUsePending.value)
       return false
@@ -406,10 +406,10 @@ export const useFarmStore = defineStore('farm', () => {
         return false
       }
       const result = res.data.data as FriendInteractionBatchDto
-      if (Array.isArray(result?.items))
+      if (ownsFarmAccount(accountId) && Array.isArray(result?.items))
         interactionItems.value = result.items
       // 放置或清理都会改变农场上的社交道具，刷新一次土地与事件快照。
-      if (Number(result?.successCount) > 0 || (result?.cleanedItemIds?.length ?? 0) > 0)
+      if (refreshAfterPlacement && (Number(result?.successCount) > 0 || (result?.cleanedItemIds?.length ?? 0) > 0))
         void fetchLands(accountId)
       return result
     }
@@ -515,10 +515,10 @@ export const useFarmStore = defineStore('farm', () => {
     })
   }
 
-  async function operate(accountId: string, opType: string, landId: number | number[] | null = null) {
+  async function operate(accountId: string, opType: string, landId: number | number[] | null = null, seedIds?: number[]) {
     return runFarmWrite(accountId, async (isCurrentFarmOperation) => {
       try {
-        const res = await api.post('/api/farm/operate', { opType, landId }, {
+        const res = await api.post('/api/farm/operate', { opType, landId, seedIds }, {
           headers: { 'x-account-id': accountId },
           timeout: opType === 'all' ? 605000 : 125000,
           skipErrorToast: true,

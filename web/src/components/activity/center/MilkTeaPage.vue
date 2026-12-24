@@ -13,6 +13,7 @@ import { useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useToastStore } from '@/stores/toast'
 import MilkTeaContent from './MilkTeaContent.vue'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 defineEmits<{ back: [] }>()
 const { currentAccountId } = storeToRefs(useAccountStore())
@@ -251,7 +252,7 @@ onUnmounted(() => sequence++)
 
     <NModal :show="!!panel" :mask-closable="!busy" :close-on-esc="!busy && !dialog" @update:show="!$event && closePanel()">
       <NCard
-        class="tea-modal"
+        class="tea-modal ui-dialog-card"
         :class="{ 'tea-modal--wide': panel && widePanels.includes(panel) }"
         :title="panel ? panelTitles[panel] : ''"
         :bordered="false"
@@ -281,7 +282,7 @@ onUnmounted(() => sequence++)
     </NModal>
 
     <NModal :show="!!dialog" :mask-closable="!busy" :close-on-esc="!busy" @update:show="!$event && closeDialog()">
-      <NCard class="tea-confirm" :title="dialog?.title" :bordered="false" :closable="!busy" role="dialog" aria-modal="true" @close="closeDialog">
+      <NCard class="tea-confirm ui-dialog-card" :title="dialog?.title" :bordered="false" :closable="!busy" role="dialog" aria-modal="true" @close="closeDialog">
         <div v-if="dialog" class="tea-confirm__body">
           <p v-if="dialog.description" class="tea-confirm__lead">
             {{ dialog.description }}
@@ -327,14 +328,7 @@ onUnmounted(() => sequence++)
           </p>
         </div>
         <template #footer>
-          <div class="tea-confirm__actions">
-            <NButton type="primary" :loading="busy" :disabled="busy || insufficient" @click="confirm">
-              确认
-            </NButton>
-            <NButton :disabled="busy" @click="closeDialog">
-              取消
-            </NButton>
-          </div>
+          <TradeDialogActions flush :loading="busy" :disabled="insufficient" @confirm="confirm" @cancel="closeDialog" />
         </template>
       </NCard>
     </NModal>
@@ -480,7 +474,7 @@ onUnmounted(() => sequence++)
 
 .tea-modal :deep(.n-card-header) {
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 12px;
 }
 
 .tea-modal :deep(.n-card-header__extra) {
@@ -524,7 +518,7 @@ onUnmounted(() => sequence++)
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -641,11 +635,6 @@ onUnmounted(() => sequence++)
   font-weight: var(--fw-600);
 }
 
-.tea-confirm__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
 
 @container tea-page (max-width: 600px) {
   .tea-toolbar__tabs {

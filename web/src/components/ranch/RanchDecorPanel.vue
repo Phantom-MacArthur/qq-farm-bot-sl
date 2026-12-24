@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
-import { useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
+import BookOverview from '@/components/illustrated/BookOverview.vue'
+import BookTile from '@/components/illustrated/BookTile.vue'
+import { formatDuration, useRanchActions, useRanchClock, useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchGate from '@/components/ranch/RanchGate.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useRanchStore } from '@/stores/ranch'
@@ -11,11 +13,19 @@ import { useRanchStore } from '@/stores/ranch'
 const { state, loading } = storeToRefs(useRanchStore())
 const { refresh } = useRanchLoader('decor')
 const { disabled, request } = useRanchActions()
+const { remainingSeconds } = useRanchClock()
 
 const decor = computed<any>(() => state.value?.decor || null)
 const placed = computed<any[]>(() => decor.value?.placed || [])
 const available = computed<any[]>(() => decor.value?.available || [])
 const full = computed(() => !!decor.value && decor.value.placedCount >= decor.value.limit)
+
+function nextDropText(entry: any) {
+  if (!entry?.nextDropAtMs)
+    return ''
+  const seconds = remainingSeconds(entry.nextDropAtMs)
+  return seconds > 0 ? `${formatDuration(seconds)}后掉落` : '即将掉落'
+}
 
 function formatPercent(value: number) {
   const percent = Number(value) || 0
@@ -37,327 +47,220 @@ function place(entry: any) {
     return
   void request('placeDecor', { uid: entry.uid })
 }
+
+function claimGift(entry: any) {
+  if (!entry?.slot || Number(entry.pendingGifts) <= 0)
+    return
+  void request('claimDecorReward', { slot: entry.slot })
+}
+
+function recall(entry: any) {
+  if (!entry?.slot)
+    return
+  void request('recallDecor', { slot: entry.slot })
+}
 </script>
 
 <template>
-  <div class="personal-panel">
-    <RanchGate @retry="refresh">
-      <div class="decor-bar">
-        <div class="decor-bar__title">
-          <span class="decor-bar__icon" aria-hidden="true"><span class="i-carbon-star" /></span>
-          <div>
-            <strong>牧场装扮 · 闪耀动物</strong>
-          </div>
-        </div>
-        <RefreshButton title="刷新装扮" :loading="loading" @click="refresh" />
-      </div>
+  <section class="page-card-surface panel-scroll-layout margin-shell" aria-label="牧场装扮">
+    <div class="margin-content">
+      <header class="panel-titlebar panel-titlebar--flush decor-toolbar">
+        <BookOverview
+          embedded
+          title="牧场装扮"
+          icon="i-carbon-star"
+          :badge-value="decor ? `${decor.placedCount}/${decor.limit}` : '—'"
+          badge-label="装扮位"
+          :caption="decor && full ? '装扮位已满' : undefined"
+        >
+          <template #actions>
+            <RefreshButton title="刷新牧场装扮" :loading="loading" @click="refresh" />
+          </template>
+          <template v-if="decor?.buffs?.length">
+            <span class="book-chip-label">光环加成</span>
+            <span v-for="buff in decor.buffs" :key="buff.colorId" class="book-chip" :title="buffTitle(buff)">
+              {{ buff.buffName }} {{ formatPercent(buff.percent) }}
+            </span>
+          </template>
+        </BookOverview>
+      </header>
 
-      <EmptyState
-        v-if="!decor && !loading"
-        title="暂无装扮信息"
-        description="请在牧场中解锁闪耀动物并刷新装扮"
-        icon="i-carbon-star"
-      />
-
-      <template v-else-if="decor">
-        <div class="decor-overview">
-          <div class="decor-overview__head">
-            <div>
-              <span>光环加成上限</span>
-              <strong>{{ decor.placedCount }}/{{ decor.limit }}</strong>
-            </div>
-            <div class="decor-overview__chips">
-              <span
-                v-for="buff in decor.buffs"
-                :key="buff.colorId"
-                class="decor-chip"
-                :class="{ 'is-active': buff.count > 0 || buff.percent > 0 }"
-                :title="buffTitle(buff)"
-              >
-                <b>{{ buff.colorName }}</b>
-                <span>{{ buff.buffName }}</span>
-                <em>{{ formatPercent(buff.percent) }}</em>
-                <small v-if="buff.count > 0">{{ buff.count }}/{{ decor.limit }}</small>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <section class="decor-section">
-          <header class="decor-section__head">
-            <div>
-              <span>当前装扮</span>
-              <strong>{{ placed.length }} / {{ decor.limit }}</strong>
-            </div>
-          </header>
-          <div v-if="placed.length" class="decor-grid">
-            <article v-for="entry in placed" :key="`placed-${entry.slot}-${entry.itemId}`" class="decor-card is-placed">
-              <div class="decor-card__head">
-                <img :src="entry.image" :alt="entry.name" loading="lazy">
-                <div class="min-w-0 flex-1">
-                  <h3>{{ entry.name }}</h3>
-                  <span>{{ titleOf(entry) }}</span>
-                </div>
-                <span class="decor-card__badge">当前</span>
-              </div>
-              <div class="decor-card__foot">
-                <span class="decor-card__slot">装扮位 #{{ entry.slot }}</span>
-              </div>
-            </article>
-          </div>
+      <div class="decor-body panel-scroll-body">
+        <RanchGate @retry="refresh">
           <EmptyState
-            v-else
+            v-if="!decor && !loading"
             bare
-            title="还没有放置闪耀动物"
-            description="从下方可放置列表选择一只闪耀动物放入装扮位"
+            title="暂无装扮信息"
+            description="请在牧场中解锁闪耀动物并刷新装扮"
             icon="i-carbon-star"
           />
-        </section>
-
-        <section class="decor-section">
-          <header class="decor-section__head">
-            <div>
-              <span>可放置闪耀动物</span>
-              <strong>{{ available.length }} 只</strong>
-            </div>
-          </header>
-          <div v-if="available.length" class="decor-grid">
-            <article v-for="entry in available" :key="`available-${entry.uid}`" class="decor-card">
-              <div class="decor-card__head">
-                <img :src="entry.image" :alt="entry.name" loading="lazy">
-                <div class="min-w-0 flex-1">
-                  <h3>{{ entry.name }}</h3>
-                  <span>{{ titleOf(entry) }}</span>
-                </div>
+          <template v-else-if="decor">
+            <section class="decor-section" aria-labelledby="decor-placed">
+              <h3 id="decor-placed">当前装扮</h3>
+              <div v-if="placed.length" class="decor-grid">
+                <BookTile
+                  v-for="entry in placed"
+                  :key="entry.slot"
+                  :name="entry.name"
+                  :image="entry.image"
+                  fit-visible-pixels
+                  class="decor-tile"
+                >
+                  <template #extra>
+                    <div class="decor-meta">{{ titleOf(entry) }}</div>
+                    <div v-if="entry.pendingGifts > 0 || entry.nextDropAtMs > 0" class="decor-meta">
+                      <template v-if="entry.pendingGifts > 0">闪耀礼包 ×{{ entry.pendingGifts }} 待领取</template>
+                      <template v-else>{{ nextDropText(entry) }}</template>
+                    </div>
+                    <div class="decor-actions">
+                      <BaseButton v-if="entry.pendingGifts > 0" variant="primary" :disabled="disabled" @click="claimGift(entry)">
+                        领取礼包
+                      </BaseButton>
+                      <BaseButton variant="secondary" :disabled="disabled" @click="recall(entry)">
+                        收回
+                      </BaseButton>
+                    </div>
+                  </template>
+                </BookTile>
               </div>
-              <div class="decor-card__foot">
-                <span class="decor-card__slot">{{ entry.colorName }}光环</span>
-                <NButton size="small" type="primary" :disabled="disabled || full" @click="place(entry)">
-                  {{ full ? '放置已满' : '放置' }}
-                </NButton>
-              </div>
-            </article>
-          </div>
-          <EmptyState
-            v-else
-            bare
-            title="没有可放置的闪耀动物"
-            description="培育闪耀幼崽，放养成熟收获后即可获得闪耀成体"
-            icon="i-carbon-chemistry"
-          />
-        </section>
+              <EmptyState v-else bare title="还没有放置闪耀动物" icon="i-carbon-star" />
+            </section>
 
-      </template>
-    </RanchGate>
-  </div>
+            <section class="decor-section" aria-labelledby="decor-available">
+              <h3 id="decor-available">可放置闪耀动物 <small>{{ available.length }} 只</small></h3>
+              <div v-if="available.length" class="decor-grid">
+                <BookTile
+                  v-for="entry in available"
+                  :key="entry.uid"
+                  :name="entry.name"
+                  :image="entry.image"
+                  fit-visible-pixels
+                  class="decor-tile"
+                >
+                  <template #extra>
+                    <div class="decor-meta">{{ titleOf(entry) }}</div>
+                    <div class="decor-actions">
+                      <BaseButton :variant="full ? 'secondary' : 'primary'" :disabled="disabled || full" @click="place(entry)">
+                        {{ full ? '放置已满' : '放置' }}
+                      </BaseButton>
+                    </div>
+                  </template>
+                </BookTile>
+              </div>
+              <EmptyState
+                v-else
+                bare
+                title="没有可放置的闪耀动物"
+                description="培育闪耀幼崽，放养成熟收获后即可获得闪耀成体"
+                icon="i-carbon-chemistry"
+              />
+            </section>
+          </template>
+        </RanchGate>
+      </div>
+    </div>
+  </section>
 </template>
 
 <style scoped>
-.decor-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.decor-bar__title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.decor-bar__icon {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  flex: none;
-  place-items: center;
-  border-radius: 12px;
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-  font-size: var(--ui-font-size-large-20);
-}
-
-.decor-bar__title strong {
+.decor-toolbar {
   display: block;
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
+  padding: 12px 0 6px;
 }
 
-.decor-bar__title small {
-  display: block;
-  margin-top: 2px;
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
+.decor-toolbar :deep(.book-overview--embedded) {
+  row-gap: 6px;
 }
 
-.decor-overview {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--ui-shadow-sm);
+.decor-toolbar :deep(.book-overview__extra) {
+  padding-block-start: 6px;
 }
 
-.decor-overview__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
+.decor-body {
+  --decor-inline-inset: 12px;
+  align-content: start;
+  padding: 12px var(--decor-inline-inset);
 }
 
-.decor-overview__head > div:first-child {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.decor-overview__head span {
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-.decor-overview__head strong {
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-22);
-  font-variant-numeric: tabular-nums;
-}
-
-.decor-overview__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.decor-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
-  border: 1px solid var(--ui-border);
-  border-radius: 999px;
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-.decor-chip.is-active {
-  color: var(--ui-ink);
-  border-color: color-mix(in srgb, var(--ui-primary) 40%, var(--ui-border));
-  background: var(--ui-primary-soft);
-}
-
-.decor-chip b {
-  font-weight: var(--fw-600);
-}
-
-.decor-chip em {
-  font-style: normal;
-  font-weight: var(--fw-600);
-  font-variant-numeric: tabular-nums;
-}
-
-.decor-chip small {
-  color: var(--ui-subtle);
-  font-size: inherit;
-  font-variant-numeric: tabular-nums;
-}
-
-.decor-note,
-.decor-footnote {
-  margin: 0;
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
+.decor-body,
 .decor-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  --decor-gap: 12px;
+  gap: var(--decor-gap);
 }
 
-.decor-section__head span {
-  display: block;
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
+.decor-section + .decor-section {
+  position: relative;
+  padding-block-start: calc(var(--decor-gap) + 1px);
 }
 
-.decor-section__head strong {
+.decor-section + .decor-section::before {
+  position: absolute;
+  inset-inline: calc(-1 * var(--decor-inline-inset));
+  inset-block-start: 0;
+  block-size: 1px;
+  background: var(--ui-border);
+  content: '';
+}
+
+.decor-body :deep(.empty-state--bare) {
+  padding-block: 0;
+}
+
+.decor-section h3 {
   color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
+  font-size: var(--ui-font-size-small-13);
+}
+
+.decor-section h3 small,
+.decor-meta {
+  color: var(--ui-muted);
+  font-size: var(--ui-font-size-small-13);
 }
 
 .decor-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  align-items: start;
+  gap: 12px;
 }
 
-.decor-card {
+.decor-tile > :deep(.margin-content) {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--ui-shadow-sm);
+  gap: 8px;
+  padding: 8px 12px;
 }
 
-.decor-card.is-placed {
-  border-color: color-mix(in srgb, var(--ui-primary) 35%, var(--ui-border));
+.decor-tile :deep(.book-tile__well-spacing) {
+  place-items: center;
+  padding: 0;
 }
 
-.decor-card__head {
+.decor-tile :deep(.book-tile__well) {
+  inline-size: 46px;
+  block-size: 46px;
+}
+
+.decor-tile :deep(.book-tile__fitted-image) {
+  width: 36px;
+  height: 36px;
+  border: 0;
+}
+
+.decor-section :deep(.empty-state__title),
+.decor-section :deep(.empty-state__description) {
+  font-size: var(--ui-font-size-small-13);
+}
+
+.decor-actions {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
-.decor-card__head img {
-  width: 56px;
-  height: 56px;
-  flex: none;
-  object-fit: contain;
-}
-
-.decor-card__head h3 {
-  margin: 0;
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
-}
-
-.decor-card__head span {
-  display: block;
-  margin-top: 2px;
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-.decor-card__badge {
-  flex: none;
-  padding: 2px 8px;
-  border-radius: 999px;
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-  font-size: var(--ui-font-size-tiny-11);
-  font-weight: var(--fw-600);
-}
-
-.decor-card__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: auto;
-}
-
-.decor-card__slot {
-  color: var(--ui-muted);
-  font-size: var(--ui-font-size-tiny-12);
+.decor-actions > * {
+  flex: 1 1 auto;
+  font-size: var(--ui-font-size-small-13);
 }
 </style>

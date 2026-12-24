@@ -51,9 +51,9 @@ const currentTab = usePathTab<BookTab>('seeds')
   overflow: hidden;
 }
 
-.illustrated-page > :is(.mutation-page, .collections-page),
+.illustrated-page > :is(.book-page--offline, .mutation-page, .collections-page),
 .illustrated-page > .seed-catalog,
-.illustrated-page :is(.mutation-page, .collections-page) > .book-card {
+.illustrated-page :is(.book-page--offline, .mutation-page, .collections-page) > .book-card {
   flex: 0 1 auto;
 }
 

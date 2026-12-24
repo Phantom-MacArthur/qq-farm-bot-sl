@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { NButton } from 'naive-ui/es/button'
-import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, ref, watch } from 'vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import BookOverview from '@/components/illustrated/BookOverview.vue'
 import BookTile from '@/components/illustrated/BookTile.vue'
 import BookToolbar from '@/components/illustrated/BookToolbar.vue'
@@ -45,6 +46,7 @@ watch(() => props.kind, () => {
   filter.value = 'all'
   query.value = ''
   selectedShiny.value = null
+  detailsOpen.value = false
 })
 watch(isOffline, (offline) => {
   if (offline)
@@ -68,7 +70,7 @@ const visible = computed(() => animals.value.filter((entry) => {
 }))
 
 /** 普通图鉴：按收集进度升级；巨大图鉴：按体重总分逐档领奖。 */
-const levels = computed<any[]>(() => book.value?.giant?.levels || [])
+const levels = computed<any[]>(() => book.value?.[props.kind]?.levels || [])
 const nextLevel = computed(() => levels.value.find(level => !level.claimed && !level.canClaim) || null)
 const claimable = computed(() => isShiny.value ? !!shinyBook.value?.canClaim : isGiant.value ? levels.value.some(level => level.canClaim) : !!book.value?.normal?.canClaim)
 const overview = computed(() => {
@@ -107,7 +109,7 @@ const overview = computed(() => {
     badgeLabel: '等级',
     progressText: `${progress} / ${next || '—'}`,
     percent: next ? Math.min(100, progress / next * 100) : 100,
-    hint: normal.canClaim ? '有可领取的收集奖励' : next > progress ? `距下一级还差 ${next - progress} 进度` : '已达到最高等级',
+    hint: normal.canClaim ? '有可领取的收集奖励' : next > progress ? `距下一级还差 ${formatCount(next - progress)} 分` : '已达到最高等级',
   }
 })
 
@@ -122,9 +124,10 @@ function tileMeta(entry: any) {
 }
 async function scrollToNext() {
   await nextTick()
-  const target = rewardList.value?.querySelector<HTMLElement>('[data-next="true"]')
-  if (target && rewardList.value)
-    rewardList.value.scrollTop = target.offsetTop - rewardList.value.offsetTop
+  const list = rewardList.value
+  const target = list?.querySelector<HTMLElement>('[data-next="true"]')
+  if (target && list)
+    list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top
 }
 </script>
 
@@ -136,6 +139,7 @@ async function scrollToNext() {
           <template #overview>
             <BookOverview
               embedded
+              hide-title
               :title="bookTitle"
               :icon="bookIcon"
               :badge-value="0"
@@ -144,7 +148,7 @@ async function scrollToNext() {
               progress-text="经验 0"
               :percent="0"
             >
-              <template v-if="isGiant" #actions>
+              <template #actions>
                 <NButton secondary disabled>奖励详情</NButton>
               </template>
             </BookOverview>
@@ -163,6 +167,7 @@ async function scrollToNext() {
           <template #overview>
             <BookOverview
               embedded
+              hide-title
               :title="bookTitle"
               :icon="bookIcon"
               :badge-value="overview.badge"
@@ -173,7 +178,7 @@ async function scrollToNext() {
               :hint="overview.hint"
             >
               <template #actions>
-                <NButton v-if="isGiant" secondary @click="detailsOpen = true">奖励详情</NButton>
+                <NButton secondary @click="detailsOpen = true">奖励详情</NButton>
                 <NButton v-if="claimable" type="primary" :disabled="disabled" @click="request('claimIllustrated', { kind })">领取奖励</NButton>
               </template>
               <template v-if="isGiant && book.mutations?.length">
@@ -218,60 +223,67 @@ async function scrollToNext() {
           </template>
         </BookToolbar>
 
-        <NModal :show="!!selectedShiny" @update:show="!$event && (selectedShiny = null)">
-          <div v-if="selectedShiny" class="book-rewards-modal" role="dialog" aria-modal="true" :aria-label="selectedShiny.name">
-            <div class="shiny-detail">
-              <div class="shiny-detail__head">
-                <img :src="selectedShiny.image" :alt="selectedShiny.name">
-                <strong>{{ selectedShiny.name }}</strong>
-              </div>
-              <div class="shiny-colors">
-                <div v-for="color in selectedShiny.colors" :key="color.colorId" class="shiny-color" :class="{ 'is-collected': color.collected }">
-                  <span class="shiny-color__dot" :class="`is-color-${color.colorId}`" />
-                  <b>{{ color.colorName }}</b>
-                  <span>{{ color.collected ? `${color.tierName} · 成色值 ${formatCount(color.score)}` : '未收集' }}</span>
-                </div>
-              </div>
-              <NButton secondary @click="selectedShiny = null">关闭</NButton>
+        <ActionConfirmDialog
+          :show="!!selectedShiny"
+          :title="selectedShiny?.name || '闪耀动物详情'"
+          :width="320"
+          hide-confirm
+          @cancel="selectedShiny = null"
+        >
+          <template v-if="selectedShiny">
+            <div class="shiny-detail__head">
+              <CommerceItemImage :src="selectedShiny.image" :alt="selectedShiny.name" size="sm" />
+              <span>已点亮 {{ selectedShiny.collectedColors }}/5 色</span>
             </div>
-          </div>
-        </NModal>
+            <div class="shiny-colors">
+              <div v-for="color in selectedShiny.colors" :key="color.colorId" class="shiny-color" :class="{ 'is-collected': color.collected }">
+                <span class="shiny-color__dot" :class="`is-color-${color.colorId}`" aria-hidden="true" />
+                <b>{{ color.colorName }}</b>
+                <span v-if="color.collected" class="shiny-color__status">
+                  {{ [color.tierName, `成色值 ${formatCount(color.score)}`, `${formatCount(color.count)} 只`].filter(Boolean).join(' · ') }}
+                </span>
+                <span v-else class="shiny-color__status">未收集</span>
+              </div>
+            </div>
+          </template>
+        </ActionConfirmDialog>
 
-        <NModal v-model:show="detailsOpen" @after-enter="scrollToNext">
-          <div
-            class="book-rewards-modal max-w-2xl w-[calc(100vw-24px)]"
-            role="dialog"
-            aria-modal="true"
-            aria-label="巨大图鉴体重奖励"
-          >
-            <div ref="rewardList" class="reward-list dialog-scroll custom-scrollbar" role="region" aria-label="体重奖励" tabindex="0">
-              <div
-                v-for="level in levels"
-                :key="level.id"
-                :data-next="level.id === nextLevel?.id"
-                class="reward-row"
-                :class="{ 'is-claimed': level.claimed, 'is-claimable': level.canClaim }"
-              >
-                <div class="reward-row__level">
-                  <b>{{ formatCount(level.score) }} 分</b><small>第 {{ level.id }} 档</small>
-                </div>
-                <div class="reward-row__items">
-                  <span v-for="reward in level.rewards" :key="reward.id" :title="reward.name">
-                    <img :src="reward.image" :alt="reward.name" loading="lazy">×{{ formatCount(reward.count) }}
-                  </span>
-                </div>
-                <span class="reward-row__state">
-                  <span v-if="level.claimed" class="i-carbon-checkmark" aria-hidden="true" />{{ level.claimed ? '已领取' : level.canClaim ? '可领取' : '未达成' }}
+        <ActionConfirmDialog
+          :show="detailsOpen"
+          :title="`${bookTitle}奖励`"
+          :width="360"
+          flush-body
+          @after-enter="scrollToNext"
+          @confirm="detailsOpen = false"
+          @cancel="detailsOpen = false"
+        >
+          <div v-if="levels.length" ref="rewardList" class="reward-list" role="region" aria-label="图鉴奖励" tabindex="0">
+            <div
+              v-for="level in levels"
+              :key="level.id"
+              :data-next="level.id === nextLevel?.id"
+              class="reward-row"
+              :class="{ 'is-claimed': level.claimed, 'is-claimable': level.canClaim }"
+            >
+              <b class="reward-row__level">{{ isGiant ? `第 ${level.id} 档` : `${level.id} 级` }}</b>
+              <small class="reward-row__progress">{{ formatCount(level.score) }} 评分</small>
+              <div class="reward-row__items">
+                <span v-for="reward in level.rewards" :key="reward.id" :title="reward.name">
+                  <img :src="reward.image" :alt="reward.name" loading="lazy">{{ formatCount(reward.count) }}
                 </span>
               </div>
-            </div>
-            <div v-if="claimable" class="book-rewards-footer">
-              <NButton block type="primary" :disabled="disabled" @click="detailsOpen = false; request('claimIllustrated', { kind })">
-                领取奖励
-              </NButton>
+              <span class="reward-row__state">
+                <span v-if="level.claimed" class="i-carbon-checkmark" aria-hidden="true" />{{ level.claimed ? '已领取' : level.canClaim ? '可领取' : '未达成' }}
+              </span>
             </div>
           </div>
-        </NModal>
+          <p v-else class="book-rewards-footer ui-text-small-13">暂未读取到奖励详情</p>
+          <div v-if="claimable" class="book-rewards-footer">
+            <NButton block type="primary" :disabled="disabled" @click="detailsOpen = false; request('claimIllustrated', { kind })">
+              领取奖励
+            </NButton>
+          </div>
+        </ActionConfirmDialog>
       </template>
     </RanchGate>
   </div>
@@ -291,48 +303,25 @@ async function scrollToNext() {
   gap: 10px;
 }
 
-.book-rewards-modal {
-  container-type: inline-size;
-  display: grid;
-  max-height: calc(100dvh - 24px);
-  grid-template-columns: 12px minmax(0, 1fr) 12px;
-  grid-template-rows: 12px minmax(0, auto) auto 12px;
-  overflow: hidden;
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface-solid);
-  box-shadow: var(--ui-shadow-sm);
-}
-
 .reward-list {
-  --ui-dialog-scroll-gap: 0px;
-  display: grid;
+  display: flex;
   max-height: 60vh;
   min-height: 0;
-  grid-row: 2;
-  grid-column: 1 / -1;
-  /* 以弹窗宽度计算条目宽度，滚动条占用右侧留白。 */
-  grid-template-columns: 12px minmax(0, calc(100cqw - 24px)) minmax(0, 1fr);
-  align-content: start;
-  row-gap: 6px;
+  flex-direction: column;
+  gap: 12px;
+  padding-inline: 12px;
   overflow-y: auto;
-  scrollbar-gutter: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-muted) transparent;
 }
 
 .book-rewards-footer {
-  display: grid;
-  grid-row: 3;
-  grid-column: 2;
-  grid-template-rows: 12px auto;
-}
-
-.book-rewards-footer > * {
-  grid-row: 2;
+  padding-inline: 12px;
 }
 
 .reward-row {
   display: grid;
-  grid-column: 2;
-  grid-template-columns: 76px minmax(0, 1fr) 64px;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
@@ -340,28 +329,23 @@ async function scrollToNext() {
   border-radius: 12px;
 }
 
-.reward-row.is-claimable {
+.reward-row.is-claimable,
+.reward-row.is-claimed {
   border-color: color-mix(in srgb, var(--ui-primary) 45%, var(--ui-border));
   background: var(--ui-primary-soft);
 }
 
-.reward-row.is-claimed {
-  opacity: 0.55;
-}
-
 .reward-row__level {
-  display: flex;
-  flex-direction: column;
-}
-
-.reward-row__level b {
-  font-size: var(--ui-font-size-medium-14);
+  font-size: var(--ui-font-size-small-13);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.reward-row__level small {
+.reward-row__progress {
   color: var(--ui-subtle);
   font-size: var(--ui-font-size-tiny-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .reward-row__items {
@@ -373,6 +357,7 @@ async function scrollToNext() {
 
 .reward-row__items > span {
   display: inline-flex;
+  white-space: nowrap;
   align-items: center;
   gap: 3px;
   color: var(--ui-muted);
@@ -382,8 +367,8 @@ async function scrollToNext() {
 }
 
 .reward-row__items img {
-  width: 28px;
-  height: 28px;
+  width: 25px;
+  height: 25px;
   object-fit: contain;
 }
 
@@ -400,48 +385,32 @@ async function scrollToNext() {
 }
 
 
-.shiny-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
 .shiny-detail__head {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 12px;
-}
-
-.shiny-detail__head img {
-  width: 64px;
-  height: 64px;
-  flex: none;
-  object-fit: contain;
-}
-
-.shiny-detail__head strong {
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
-}
-
-.shiny-detail__head p {
-  margin: 4px 0 0;
   color: var(--ui-muted);
-  font-size: var(--ui-font-size-tiny-12);
-  line-height: 1.6;
+  font-size: var(--ui-font-size-small-13);
+}
+
+.shiny-detail__head :deep(.item-image) {
+  width: 42px;
+  height: 42px;
+  border: 0;
 }
 
 .shiny-colors {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
 .shiny-color {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
+  gap: 12px;
+  padding: 12px;
   border: 1px solid var(--ui-border);
   border-radius: 10px;
   color: var(--ui-subtle);
@@ -454,8 +423,13 @@ async function scrollToNext() {
 }
 
 .shiny-color b {
-  min-width: 36px;
+  flex: none;
   font-weight: var(--fw-600);
+}
+
+.shiny-color__status {
+  flex: 1;
+  text-align: end;
 }
 
 .shiny-color__dot {
@@ -472,19 +446,13 @@ async function scrollToNext() {
 .shiny-color__dot.is-color-4 { background: #d9dde4; }
 .shiny-color__dot.is-color-5 { background: #3a3d45; }
 
-.shiny-detail__tip {
-  margin: 0;
-  color: var(--ui-muted);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-@media (max-width: 520px) {
+@media (max-width: 360px) {
   .reward-row {
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: auto auto minmax(0, 1fr);
   }
 
   .reward-row__state {
-    grid-column: 2;
+    grid-column: 1 / -1;
     text-align: left;
   }
 }

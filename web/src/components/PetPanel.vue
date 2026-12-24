@@ -2,16 +2,16 @@
 import { usePathTab } from '@/router/usePathTab'
 import PetShopPanel from '@/components/commerce/PetShopPanel.vue'
 import PetTravelPanel from '@/components/pet/PetTravelPanel.vue'
-import BaseInput from '@/components/ui/BaseInput.vue'
 import type { MallCatalogDto, MallGoodsDto } from '@/stores/commerce'
 import type { DogFoodInfo, PetInfo } from '@/stores/pet'
 import { NButton } from 'naive-ui/es/button'
-import { NModal } from 'naive-ui/es/modal'
 import { NTab } from 'naive-ui/es/tabs'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
+import TradeQuantityInput from '@/components/commerce/TradeQuantityInput.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
@@ -50,6 +50,10 @@ const {
 } = storeToRefs(petStore)
 
 const selectedFoodCounts = reactive<Record<number, number>>({})
+const selectedFoodId = ref<number | null>(null)
+const selectedFood = computed(() => foods.value.find(food => food.id === selectedFoodId.value)
+  ?? foods.value.find(food => maxUsableCount(food) > 0)
+  ?? foods.value[0])
 const activePetTab = usePathTab<'details' | 'travel' | 'protect-logs' | 'shop'>('details')
 const showFeedingModal = ref(false)
 /** 只有用户点击刷新才让图标转圈；页面/标签切换引起的自动加载不碰按钮，避免刷新图标闪烁。 */
@@ -132,16 +136,6 @@ function selectedCount(food: DogFoodInfo) {
 
 function canUseFood(food: DogFoodInfo) {
   return !!currentAccountId.value && !!activeDog.value && food.count > 0 && maxUsableCount(food) > 0 && !usingFood.value
-}
-
-function feedTitle(food: DogFoodInfo) {
-  if (!activeDog.value)
-    return '请先上场宠物'
-  if (food.count <= 0)
-    return '狗盆中没有该狗粮'
-  if (maxUsableCount(food) <= 0)
-    return '狗粮时长已接近上限'
-  return '从狗盆喂食'
 }
 
 const currencyIcons: Record<number, string> = {
@@ -372,12 +366,15 @@ async function handleClaimGifts() {
 async function handleUseFood(food: DogFoodInfo) {
   if (!canUseFood(food))
     return
+  const accountId = currentAccountId.value
   const count = selectedCount(food)
-  const result = await petStore.useDogFood(currentAccountId.value, food.id, count)
+  const result = await petStore.useDogFood(accountId, food.id, count)
+  if (currentAccountId.value !== accountId)
+    return
   if (result) {
     toastStore.success(`已从狗盆喂食 ${food.name} ×${count}`)
     if (isConnected.value)
-      await bagStore.fetchBag(currentAccountId.value)
+      await bagStore.fetchBag(accountId)
   }
   else {
     toastStore.error(error.value || '使用狗粮失败')
@@ -404,6 +401,7 @@ watch([activePetTab, snapshot], ([tab, petSnapshot]) => {
 })
 watch(currentAccountId, () => {
   showFeedingModal.value = false
+  selectedFoodId.value = null
   selectedOffer.value = null
   petOffers.value = []
   ++offerRequestVersion
@@ -588,52 +586,63 @@ watch([currentAccountId, presence, activePetTab], ([id, next, tab]) => {
       @confirm="purchasePet"
     />
 
-    <NModal v-model:show="showFeedingModal">
-      <section class="pet-bowl" role="dialog" aria-modal="true" aria-label="喂食">
-        <header class="pet-bowl__header">
-          <div v-if="activeDog" class="pet-bowl__label">
-            <span>狗粮剩余</span>
-            <span class="pet-bowl__duration">{{ formatDuration(protectDuration) }}</span>
-          </div>
-          <button type="button" class="ui-close-button pet-bowl__close" aria-label="关闭" @click="showFeedingModal = false">
-            <span class="i-carbon-close" aria-hidden="true" />
-          </button>
-        </header>
-        <div v-if="activeDog" class="pet-bowl__meter">
-          <div
-            class="pet-bowl__track ui-progress-track" :class="{ 'is-low': durationLow }" role="progressbar" aria-label="狗粮剩余时间"
-            aria-valuemin="0" aria-valuemax="100" :aria-valuenow="durationPercent"
-          >
-            <span :style="{ width: `${durationPercent}%` }" />
-          </div>
-          <small>上限 {{ formatFoodDuration(maxDuration) }} · 已存 {{ durationPercent }}%</small>
+    <ActionConfirmDialog
+      :show="showFeedingModal"
+      title="喂食"
+      :width="340"
+      :loading="usingFood"
+      :disabled="!selectedFood || !canUseFood(selectedFood)"
+      @confirm="selectedFood && handleUseFood(selectedFood)"
+      @cancel="showFeedingModal = false"
+    >
+      <div v-if="activeDog" class="pet-bowl__meter">
+        <div class="pet-bowl__label">
+          <span>狗粮剩余</span>
+          <span class="pet-bowl__duration">{{ formatDuration(protectDuration) }}</span>
         </div>
-        <p v-else class="pet-bowl__empty">
-          请先让一只宠物上场，再进行喂食
-        </p>
+        <div
+          class="pet-bowl__track ui-progress-track" :class="{ 'is-low': durationLow }" role="progressbar" aria-label="狗粮剩余时间"
+          aria-valuemin="0" aria-valuemax="100" :aria-valuenow="durationPercent"
+        >
+          <span :style="{ width: `${durationPercent}%` }" />
+        </div>
+        <small>上限 {{ formatFoodDuration(maxDuration) }} · 已存 {{ durationPercent }}%</small>
+      </div>
+      <p v-else class="pet-bowl__empty">请先让一只宠物上场，再进行喂食</p>
 
-        <ul v-if="foods.length" class="pet-foods" aria-label="狗盆里的狗粮">
-          <li v-for="food in foods" :key="food.id" class="pet-food">
-            <img :src="food.image" :alt="food.name" loading="lazy">
-            <div class="pet-food__copy">
-              <strong>{{ food.name }}</strong>
-              <span>每份 +{{ formatFoodDuration(food.duration) }} · 库存 {{ food.count }}</span>
-            </div>
-            <BaseInput type="number"
-              :model-value="selectedCount(food)" :min="1" :max="Math.max(1, maxUsableCount(food))" size="small"
-              :disabled="!canUseFood(food)" class="pet-food__count" :aria-label="`${food.name}喂食份数`"
-              @update:model-value="value => setUseCount(food, Number(value) || null)"
-            />
-            <NButton size="small" type="primary" :loading="usingFood" :disabled="!canUseFood(food)" :title="feedTitle(food)" @click="handleUseFood(food)">
-              喂食
-            </NButton>
-          </li>
-        </ul>
-        <p v-else class="pet-bowl__empty">
-          狗盆里暂无狗粮
-        </p>
-      </section>
-    </NModal>
+      <div v-if="foods.length" class="pet-foods" role="group" aria-label="选择狗粮">
+        <button
+          v-for="food in foods"
+          :key="food.id"
+          type="button"
+          class="pet-food"
+          :class="{ 'is-selected': food.id === selectedFood?.id }"
+          :aria-pressed="food.id === selectedFood?.id"
+          :disabled="usingFood"
+          @click="selectedFoodId = food.id"
+        >
+          <img :src="food.image" alt="" loading="lazy">
+          <strong class="pet-food__name">{{ food.name }}</strong>
+          <span class="pet-food__stock">库存 {{ food.count }}</span>
+        </button>
+      </div>
+      <p v-else class="pet-bowl__empty">狗盆里暂无狗粮</p>
+
+      <template v-if="selectedFood && activeDog">
+        <div class="pet-bowl__label">
+          <span>数量</span>
+          <TradeQuantityInput
+            class="pet-food__count"
+            :count="selectedCount(selectedFood)"
+            :max="maxUsableCount(selectedFood)"
+            :disabled="!canUseFood(selectedFood)"
+            label="喂食份数"
+            @change="setUseCount(selectedFood, $event)"
+          />
+        </div>
+        <p v-if="selectedFood.count > 0 && maxUsableCount(selectedFood) <= 0" class="pet-bowl__empty">狗粮时长已接近上限</p>
+      </template>
+    </ActionConfirmDialog>
     </template>
   </div></div>
 </template>
@@ -775,40 +784,17 @@ p {
   vertical-align: 1px;
 }
 
-.pet-bowl {
-  display: flex;
-  width: max-content;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - 24px);
-  min-width: 0;
-  flex-direction: column;
-  overflow: auto;
-  padding: 0;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface-strong);
-}
-
-.pet-bowl__header {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 12px 6px;
-}
-
 .pet-bowl__meter {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 0 12px 8px;
+  gap: 8px;
 }
 
 .pet-bowl__label {
   display: flex;
-  flex: 1;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-tiny-12);
 }
@@ -846,38 +832,36 @@ p {
 .pet-foods {
   display: flex;
   flex-direction: column;
-  padding-block-end: 4px;
-  border-top: 1px solid var(--ui-border);
-  list-style: none;
+  gap: 12px;
 }
 
 .pet-food {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface-soft);
+  text-align: start;
 }
 
-.pet-food + .pet-food {
-  border-top: 1px solid var(--ui-border);
+.pet-food.is-selected {
+  border-color: var(--ui-primary);
+  background: var(--ui-primary-soft);
 }
 
 .pet-food img {
-  width: 36px;
-  height: 36px;
+  width: 42px;
+  height: 42px;
   flex: none;
   object-fit: contain;
 }
 
-.pet-food__copy {
-  display: flex;
+.pet-food__name {
   min-width: 0;
   flex: 1;
-  flex-direction: column;
-}
-
-.pet-food__copy strong {
   overflow: hidden;
   font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-600);
@@ -885,18 +869,18 @@ p {
   white-space: nowrap;
 }
 
-.pet-food__copy span {
+.pet-food__stock {
+  flex: none;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
 }
 
 .pet-food__count {
-  flex: none;
+  flex: 0 1 168px;
 }
 
 .pet-bowl__empty {
-  padding: 0 12px 8px;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
 }
@@ -980,9 +964,6 @@ p {
 .pet-roster > *,
 .protect-log-panel > * {
   grid-column: 2;
-}
-.protect-log-empty :deep(.empty-state__title) {
-  font-size: var(--ui-font-size-small-13);
 }
 .pet-body > :is(.pet-roster, .protect-log-panel),
 .pet-roster > .panel-list,

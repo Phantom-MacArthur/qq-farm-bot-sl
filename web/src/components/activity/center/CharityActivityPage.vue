@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
 import ActivityHeader from '@/components/activity/ActivityHeader.vue'
@@ -41,9 +42,7 @@ useReconnectRefresh(refreshActivity)
         @back="emit('back')"
         @refresh="refreshActivity"
       />
-      <div v-if="!currentAccountId" class="activity-state detail-state">
-        <strong>请先选择账号</strong><span>活动数据按当前账号加载</span>
-      </div>
+      <EmptyState v-if="!currentAccountId" class="activity-state detail-state" bare title="请先选择账号" description="活动数据按当前账号加载" icon="i-carbon-user-avatar" />
       <div v-else-if="loading && !charity" class="activity-state detail-state">
         <div class="ui-loading-ring" /><strong>正在加载公益小红花活动</strong>
       </div>

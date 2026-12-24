@@ -31,7 +31,7 @@ function describeUnavailable(good: any, list: any[]): string {
     if (good.ad_only) return `商品「${good.name || quantity(good.goods_id)}」仅看广告领取(ad_only=true)`;
     if (good.share?.share_only) return `商品「${good.name || quantity(good.goods_id)}」仅分享领取(share_only=true)`;
     if (!(good.reward_items || []).length) return `商品「${good.name || quantity(good.goods_id)}」奖励列表为空`;
-    return '福利不可领（原因未归类，建议刷新核对）';
+    return '福利不可领（原因未归类）';
 }
 
 async function read(): Promise<any> {
@@ -69,7 +69,7 @@ async function claim(): Promise<any> {
             const reply = await rpc('buyCan', { goods_id: state.goodsId, count: 1 }, true);
             if (!reply.success || quantity(reply.goods_id) !== state.goodsId || signature(reply.reward_items) !== signature(state.rewards)
                 || reply.purchase_limit?.limit_type !== 1 || quantity(reply.purchase_limit.bought_count) !== '1') {
-                throw error('RANCH_RESULT_UNKNOWN', '每日福利领取回包未能确认，请刷新核对，勿重复提交');
+                throw error('RANCH_RESULT_UNKNOWN', '每日福利领取回包未能确认，本次操作已结束');
             }
             cached = { ...state, claimed: true, available: false };
             recordDailyMark(check, 'completed');

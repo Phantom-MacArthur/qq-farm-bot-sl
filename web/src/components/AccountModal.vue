@@ -2,15 +2,16 @@
 import { useIntervalFn } from '@vueuse/core'
 import { NCard } from 'naive-ui/es/card'
 import { NModal } from 'naive-ui/es/modal'
-import { NRadio, NRadioGroup } from 'naive-ui/es/radio'
+import { NCheckbox } from 'naive-ui/es/checkbox'
 import { NTab, NTabs } from 'naive-ui/es/tabs'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
+import LoginQrImage from '@/components/LoginQrImage.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
-import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
-import BaseTextarea from '@/components/ui/BaseTextarea.vue'
 import { runWxLoginStatusPoll } from '@/utils/wx-login-poll'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const props = defineProps<{
   show: boolean
@@ -47,9 +48,8 @@ interface WxScanChannel {
 // 渠道列表与顺序全部由后端注册表下发；这里只保留一份兜底，避免旧服务端接口缺失时无法扫码。
 const wxChannels = ref<WxScanChannel[]>([])
 const wxChannel = ref('appstore')
-const wxActiveChannelCanRefresh = ref(true)
 const wxChannelOptions = computed(() => wxChannels.value.map(item => ({
-  label: item.available ? item.label : `${item.label}(已失效)`,
+  label: (item.id === 'ldplayer' ? '雷电模拟器(掉线需重扫)' : item.label) + (item.available ? '' : '(已失效)'),
   value: item.id,
   disabled: !item.available,
 })))
@@ -57,7 +57,8 @@ const wxChannelDescription = computed(() => {
   const active = wxChannels.value.find(item => item.id === wxChannel.value)
   if (!active)
     return ''
-  return active.available ? active.description : `${active.description} · 该渠道已停用`
+  const description = ['appstore', 'gameassist', 'ldplayer'].includes(active.id) ? '' : active.description
+  return active.available ? description : [description, '该渠道已停用'].filter(Boolean).join(' · ')
 })
 
 async function loadWxChannels() {
@@ -78,9 +79,9 @@ async function loadWxChannels() {
   catch {
     if (!wxChannels.value.length) {
       wxChannels.value = [
-        { id: 'appstore', label: '应用宝', description: '微信扫码 · 需小游戏权限', can_refresh: true, available: true },
-        { id: 'gameassist', label: '腾讯手游助手', description: '微信扫码 · 支持自动连回', can_refresh: true, available: true },
-        { id: 'ldplayer', label: '雷电模拟器', description: '微信扫码 · 一次性票据，掉线需重扫', can_refresh: false, available: true },
+        { id: 'appstore', label: '应用宝', description: '', can_refresh: true, available: true },
+        { id: 'gameassist', label: '腾讯手游助手', description: '', can_refresh: true, available: true },
+        { id: 'ldplayer', label: '雷电模拟器', description: '', can_refresh: false, available: true },
       ]
     }
   }
@@ -338,6 +339,16 @@ async function copyCaptureValue(field: 'host' | 'port') {
 
 const wechatQrLoginEnabled = computed(() => loginSettingsLoaded.value && loginSettings.value.wechatQrLogin)
 const qqQrLoginEnabled = computed(() => loginSettingsLoaded.value && loginSettings.value.qqQrLogin)
+const qrLoginPlatform = ref<'wx_qr' | 'qq_qr'>('wx_qr')
+const qrLoginActive = computed(() => activeLoginTab.value === 'wx_qr' || activeLoginTab.value === 'qq_qr')
+
+function selectQrLogin(platform = qrLoginPlatform.value) {
+  if (!wechatQrLoginEnabled.value && !qqQrLoginEnabled.value)
+    return
+  const preferredAvailable = platform === 'qq_qr' ? qqQrLoginEnabled.value : wechatQrLoginEnabled.value
+  qrLoginPlatform.value = preferredAvailable ? platform : qqQrLoginEnabled.value ? 'qq_qr' : 'wx_qr'
+  activeLoginTab.value = qrLoginPlatform.value
+}
 
 // 表单数据
 const form = reactive({
@@ -349,7 +360,7 @@ const form = reactive({
 // 添加账号
 async function addAccount(data: any, isRelogin = false) {
   const name = String(data?.name || '').trim()
-  if (!isRelogin && !name) {
+  if (!isRelogin && !name && data?.loginType !== 'manual') {
     errorMessage.value = '请输入账号备注'
     return false
   }
@@ -493,11 +504,7 @@ async function loadLoginSettings() {
 // 手动提交
 async function submitManual() {
   errorMessage.value = ''
-  if (!props.editData && !form.name.trim()) {
-    errorMessage.value = '请输入账号备注'
-    return
-  }
-  if (!form.code) {
+  if (!form.code.trim()) {
     errorMessage.value = '请输入Code'
     return
   }
@@ -511,6 +518,7 @@ async function submitManual() {
   }
 
   const payload: any = {
+    ...(props.editData?.id ? { id: props.editData.id } : {}),
     name: form.name,
     code,
     platform: props.editData ? (props.editData.platform || 'qq') : form.platform,
@@ -683,7 +691,6 @@ async function startWxLogin() {
       wxError.value = '扫码渠道与当前选择不一致，请重新获取二维码'
       return
     }
-    wxActiveChannelCanRefresh.value = task?.can_refresh !== false
     const qrResponse = await api.get(task.qr_url, { responseType: 'blob' })
     if (!isWxFlowActive(taskId, flowVersion))
       return
@@ -988,75 +995,86 @@ onBeforeUnmount(() => {
       :content-style="{ padding: 0 }"
       :bordered="false"
     >
-      <div class="account-modal-content overflow-y-auto">
-        <!-- 错误信息 -->
-        <div v-if="errorMessage" class="rounded-xl p-3 ui-text-medium-14" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
-          {{ errorMessage }}
-        </div>
-
-        <NTabs v-if="loginSettingsLoaded" v-model:value="activeLoginTab" type="line">
+      <div class="account-modal-content overflow-y-auto" :class="{ 'account-modal-content--qr': qrLoginActive }">
+        <NTabs
+          v-if="loginSettingsLoaded"
+          class="page-tabs account-login-tabs"
+          type="line"
+          justify-content="space-between"
+          :value="qrLoginActive ? 'qr' : activeLoginTab"
+          aria-label="登录方式"
+          @update:value="value => value === 'qr' ? selectQrLogin() : (value === 'code' || value === 'capture') && (activeLoginTab = value)"
+        >
           <NTab name="code">
-            输入 Code 登录
+            code登录
           </NTab>
-          <NTab v-if="wechatQrLoginEnabled" name="wx_qr">
-            微信扫码登录
-          </NTab>
-          <NTab v-if="qqQrLoginEnabled" name="qq_qr">
-            QQ扫码登录
+          <NTab v-if="wechatQrLoginEnabled || qqQrLoginEnabled" name="qr">
+            扫码登录
           </NTab>
           <NTab v-if="captureEnabled" name="capture">
             抓包登录
           </NTab>
         </NTabs>
 
+        <div v-if="errorMessage" class="rounded-xl p-3 ui-text-medium-14" style="background: rgba(239, 68, 68, 0.1); color: #ef4444">
+          {{ errorMessage }}
+        </div>
+
+        <div v-if="qrLoginActive && wechatQrLoginEnabled && qqQrLoginEnabled" class="account-login-methods" role="group" aria-label="扫码平台">
+          <BaseButton :variant="activeLoginTab === 'wx_qr' ? 'primary' : 'outline'" :aria-pressed="activeLoginTab === 'wx_qr'" @click="selectQrLogin('wx_qr')">
+            微信
+          </BaseButton>
+          <BaseButton :variant="activeLoginTab === 'qq_qr' ? 'primary' : 'outline'" :aria-pressed="activeLoginTab === 'qq_qr'" @click="selectQrLogin('qq_qr')">
+            QQ
+          </BaseButton>
+        </div>
+
         <div v-if="activeLoginTab === 'code'" class="account-modal-stack">
-          <BaseInput
-            v-if="!editData"
-            v-model="form.name"
-            label="账号备注（必填）"
-            placeholder="请输入账号备注"
-            class="farm-input"
-          />
+          <label v-if="!editData" class="account-text-field">
+            <span class="base-field__label">账号备注</span>
+            <input
+              v-model="form.name"
+              placeholder="留空则显示游戏昵称"
+              class="account-text-input"
+              type="text"
+            >
+          </label>
 
-          <BaseTextarea
-            v-model="form.code"
-            label="Code"
-            placeholder="请输入登录 Code"
-            :rows="3"
+          <label class="account-text-field">
+            <span class="base-field__label">Code</span>
+            <input
+              v-model="form.code"
+              placeholder="请输入登录 Code"
+              class="account-text-input"
+              type="text"
+            >
+          </label>
 
-            class="farm-input"
-          />
-
-          <NRadioGroup v-if="!editData" v-model:value="form.platform" name="account-platform">
-            <div class="flex gap-5">
-              <NRadio value="qq">
-                QQ 小程序
-              </NRadio>
-              <NRadio value="wx">
-                微信小程序
-              </NRadio>
-            </div>
-          </NRadioGroup>
-
-          <div class="flex justify-end gap-3">
-            <BaseButton variant="primary" :loading="loading" @click="submitManual">
-              {{ editData ? '保存' : '添加' }}
-            </BaseButton>
-            <BaseButton variant="outline" @click="close">
-              取消
-            </BaseButton>
+          <div v-if="!editData" class="account-platform-options" role="group" aria-label="登录平台">
+            <NCheckbox size="small" :checked="form.platform === 'qq'" @update:checked="form.platform = 'qq'">
+              QQ 小程序
+            </NCheckbox>
+            <NCheckbox size="small" :checked="form.platform === 'wx'" @update:checked="form.platform = 'wx'">
+              微信小程序
+            </NCheckbox>
           </div>
+
+          <TradeDialogActions flush :loading="loading" @confirm="submitManual" @cancel="close" />
         </div>
         <div v-else-if="activeLoginTab === 'wx_qr'" class="account-modal-stack" role="tabpanel" aria-label="微信扫码登录">
-          <BaseInput
-            v-model="form.name"
-            label="账号备注（可留空）"
-            placeholder="留空时使用微信昵称"
-            class="farm-input"
-          />
+          <label class="account-text-field">
+            <span class="base-field__label">账号备注</span>
+            <input
+              v-model="form.name"
+              placeholder="留空时使用微信昵称"
+              class="account-text-input"
+              type="text"
+            >
+          </label>
           <div class="account-modal-stack">
             <BaseSelect
               v-model="wxChannel"
+              class="account-qr-channel"
               label="扫码渠道"
               placeholder="请选择扫码渠道"
               :options="wxChannelOptions"
@@ -1066,25 +1084,20 @@ onBeforeUnmount(() => {
             <p v-if="wxChannelDescription" class="ui-text-tiny-12" :style="{ color: 'var(--theme-text)', opacity: 0.65 }">
               {{ wxChannelDescription }}
             </p>
-            <p v-if="!wxActiveChannelCanRefresh" class="ui-text-tiny-12 text-amber-600">
-              当前渠道为一次性票据，掉线后需重新扫码
-            </p>
           </div>
-          <div class="min-h-64 flex flex-col items-center justify-center gap-3">
-            <div v-if="wxQrUrl" class="bg-white p-2">
-              <img :src="wxQrUrl" alt="微信登录二维码" class="h-52 w-52">
-            </div>
-            <div v-else class="h-52 w-52 flex items-center justify-center ui-text-medium-14 opacity-60">
+          <div class="flex flex-col items-center justify-center gap-3">
+            <LoginQrImage v-if="wxQrUrl" :src="wxQrUrl" alt="微信登录二维码" />
+            <div v-else class="account-qr-square flex items-center justify-center ui-text-tiny-12 opacity-60">
               {{ wxLoading ? '正在获取二维码...' : '二维码不可用' }}
             </div>
-            <p class="ui-text-medium-14" :style="{ color: 'var(--theme-text)' }">
+            <p class="ui-text-tiny-12" :style="{ color: 'var(--theme-text)' }">
               {{ wxStatus }}
             </p>
-            <p v-if="wxError" class="ui-text-medium-14 text-red-500">
+            <p v-if="wxError" class="ui-text-tiny-12 text-red-500">
               {{ wxError }}
             </p>
           </div>
-          <div class="flex justify-end" :class="editData ? 'gap-3' : 'gap-2'">
+          <div class="flex flex-wrap justify-end gap-3">
             <BaseButton variant="outline" @click="startWxLogin">
               刷新二维码
             </BaseButton>
@@ -1094,27 +1107,28 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div v-else-if="activeLoginTab === 'qq_qr'" class="account-modal-stack" role="tabpanel" aria-label="QQ扫码登录">
-          <BaseInput
-            v-model="form.name"
-            label="账号备注（可留空）"
-            placeholder="留空时使用 QQ 昵称"
-            class="farm-input"
-          />
-          <div class="min-h-64 flex flex-col items-center justify-center gap-3">
-            <div v-if="qqQrUrl" class="bg-white p-2">
-              <img :src="qqQrUrl" alt="QQ登录二维码" class="h-52 w-52">
-            </div>
-            <div v-else class="h-52 w-52 flex items-center justify-center ui-text-medium-14 opacity-60">
+          <label class="account-text-field">
+            <span class="base-field__label">账号备注</span>
+            <input
+              v-model="form.name"
+              placeholder="留空时使用 QQ 昵称"
+              class="account-text-input"
+              type="text"
+            >
+          </label>
+          <div class="flex flex-col items-center justify-center gap-3">
+            <LoginQrImage v-if="qqQrUrl" :src="qqQrUrl" alt="QQ登录二维码" />
+            <div v-else class="account-qr-square flex items-center justify-center ui-text-tiny-12 opacity-60">
               {{ qqLoading ? '正在获取二维码...' : '二维码不可用' }}
             </div>
-            <p class="ui-text-medium-14" :style="{ color: 'var(--theme-text)' }">
+            <p class="ui-text-tiny-12" :style="{ color: 'var(--theme-text)' }">
               {{ qqStatus }}
             </p>
-            <p v-if="qqError" class="ui-text-medium-14 text-red-500">
+            <p v-if="qqError" class="ui-text-tiny-12 text-red-500">
               {{ qqError }}
             </p>
           </div>
-          <div class="flex justify-end" :class="editData ? 'gap-3' : 'gap-2'">
+          <div class="flex flex-wrap justify-end gap-3">
             <BaseButton variant="outline" :loading="qqLoading" @click="startQqLogin">
               刷新二维码
             </BaseButton>
@@ -1124,28 +1138,29 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div v-else-if="activeLoginTab === 'capture'" class="account-modal-stack" role="tabpanel" aria-label="抓包登录">
-          <BaseInput
-            v-model="captureAccountName"
-            label="账号备注（可选）"
-            :placeholder="editData ? '账号名保持不变' : '留空则使用抓包到的昵称'"
-            class="farm-input"
-            :disabled="!!captureFlow"
-          />
+          <label class="account-text-field">
+            <span class="base-field__label">账号备注</span>
+            <input
+              v-model="captureAccountName"
+              :placeholder="editData ? '账号名保持不变' : '留空则使用抓包到的昵称'"
+              :disabled="!!captureFlow"
+              class="account-text-input"
+              type="text"
+            >
+          </label>
 
-          <NRadioGroup v-if="!editData" v-model:value="capturePlatform" name="capture-platform" :disabled="!!captureFlow">
-            <div class="flex gap-5">
-              <NRadio value="qq">
-                QQ 小程序
-              </NRadio>
-              <NRadio value="wx">
-                微信小程序
-              </NRadio>
-            </div>
-          </NRadioGroup>
+          <div v-if="!editData" class="account-platform-options" role="group" aria-label="登录平台">
+            <NCheckbox size="small" :checked="capturePlatform === 'qq'" :disabled="!!captureFlow" @update:checked="capturePlatform = 'qq'">
+              QQ 小程序
+            </NCheckbox>
+            <NCheckbox size="small" :checked="capturePlatform === 'wx'" :disabled="!!captureFlow" @update:checked="capturePlatform = 'wx'">
+              微信小程序
+            </NCheckbox>
+          </div>
 
-          <div class="flex items-center justify-between border border-gray-200 rounded-lg px-3 py-2 ui-text-medium-14 dark:border-gray-700">
+          <div class="flex items-center justify-between gap-3 border border-gray-200 rounded-lg px-3 ui-text-small-13 dark:border-gray-700">
             <span class="opacity-70" :style="{ color: 'var(--theme-text)' }">需设置手机 Wi-Fi 代理并信任证书</span>
-            <BaseButton variant="text" size="sm" @click="openCaptureHelp">
+            <BaseButton class="shrink-0" variant="text" size="sm" @click="openCaptureHelp">
               使用说明
             </BaseButton>
           </div>
@@ -1154,7 +1169,7 @@ onBeforeUnmount(() => {
             {{ captureError }}
           </div>
 
-          <div v-if="!captureFlow" class="flex flex-col items-center gap-3 py-3">
+          <div v-if="!captureFlow" class="flex flex-col items-center gap-3">
             <div class="h-16 w-16 flex items-center justify-center rounded-full bg-gray-100 dark:bg-gray-800">
               <span class="i-carbon-data-connected ui-text-large-30" :style="{ color: 'var(--theme-primary)' }" />
             </div>
@@ -1250,78 +1265,120 @@ onBeforeUnmount(() => {
       </div>
     </NCard>
   </NModal>
-  <NModal
+  <ActionConfirmDialog
     :show="showCaptureHelp"
-    @update:show="value => !value && (showCaptureHelp = false)"
+    title="抓包登录使用说明"
+    :width="460"
+    @confirm="showCaptureHelp = false"
+    @cancel="showCaptureHelp = false"
   >
-    <NCard
-      class="account-modal-card"
-      title="抓包登录使用说明"
-      :bordered="false"
-      closable
-      @close="showCaptureHelp = false"
-    >
-      <div class="gap-y-3 flex flex-col">
-        <div class="grid grid-cols-2 gap-2">
-          <BaseButton :variant="captureHelpMode === 'first' ? 'primary' : 'outline'" size="sm" @click="captureHelpMode = 'first'">
-            首次使用
+    <div class="grid grid-cols-2 gap-3">
+      <BaseButton :variant="captureHelpMode === 'first' ? 'primary' : 'outline'" size="sm" @click="captureHelpMode = 'first'">
+        首次使用
+      </BaseButton>
+      <BaseButton :variant="captureHelpMode === 'daily' ? 'primary' : 'outline'" size="sm" @click="captureHelpMode = 'daily'">
+        已装证书
+      </BaseButton>
+    </div>
+
+    <div class="gap-y-2 flex flex-col">
+      <div v-for="(step, index) in captureHelpSteps" :key="step" class="flex items-start gap-3 ui-text-tiny-12 leading-5" :style="{ color: 'var(--theme-text)' }">
+        <span class="flex-none opacity-60">{{ index + 1 }}.</span>
+        <span class="min-w-0 break-words">{{ step }}</span>
+      </div>
+    </div>
+
+    <template v-if="captureHelpMode === 'first'">
+      <div class="capture-device-help grid gap-3 pt-3">
+        <div class="text-center ui-text-small-13 font-semibold" :style="{ color: 'var(--theme-text)' }">
+          证书安装帮助
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <BaseButton :variant="captureHelpDevice === 'ios' ? 'primary' : 'outline'" size="sm" @click="captureHelpDevice = 'ios'">
+            iPhone / iPad
           </BaseButton>
-          <BaseButton :variant="captureHelpMode === 'daily' ? 'primary' : 'outline'" size="sm" @click="captureHelpMode = 'daily'">
-            已装证书
+          <BaseButton :variant="captureHelpDevice === 'android' ? 'primary' : 'outline'" size="sm" @click="captureHelpDevice = 'android'">
+            Android
           </BaseButton>
         </div>
-
-        <div class="gap-y-3 flex flex-col">
-          <div v-for="(step, index) in captureHelpSteps" :key="step" class="flex items-start gap-3">
-            <span class="h-6 w-6 flex flex-none items-center justify-center rounded-full ui-text-tiny-12 text-white font-semibold" :style="{ background: 'var(--theme-primary)' }">
-              {{ index + 1 }}
-            </span>
-            <span class="min-w-0 break-words ui-text-medium-14 leading-6" :style="{ color: 'var(--theme-text)' }">{{ step }}</span>
-          </div>
-        </div>
-
-        <template v-if="captureHelpMode === 'first'">
-          <div class="grid gap-3 border-t pt-3 dark:border-gray-700">
-            <div class="ui-text-medium-14 font-semibold" :style="{ color: 'var(--theme-text)' }">
-              证书安装帮助
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              <BaseButton :variant="captureHelpDevice === 'ios' ? 'primary' : 'outline'" size="sm" @click="captureHelpDevice = 'ios'">
-                iPhone / iPad
-              </BaseButton>
-              <BaseButton :variant="captureHelpDevice === 'android' ? 'primary' : 'outline'" size="sm" @click="captureHelpDevice = 'android'">
-                Android
-              </BaseButton>
-            </div>
-            <div class="gap-y-2 flex flex-col">
-              <div v-for="(step, index) in captureDeviceSteps" :key="step" class="flex items-start gap-2 ui-text-tiny-12 leading-5" :style="{ color: 'var(--theme-text)' }">
-                <span class="flex-none opacity-60">{{ index + 1 }}.</span>
-                <span class="break-words">{{ step }}</span>
-              </div>
-            </div>
-          </div>
-        </template>
-
-        <div class="grid gap-1 rounded-lg bg-amber-50 px-3 py-3 ui-text-tiny-12 text-amber-800 leading-5 dark:bg-amber-900/20 dark:text-amber-200">
-          <div>每次任务的代理端口可能变化，请以当前页面显示为准。</div>
-          <div>
-            服务端会自动释放代理，但账号完成后仍需在手机上手动关闭 Wi-Fi 代理。
-          </div>
-          <div v-if="capturePlatform === 'wx'">
-            微信抓取成功后无法继续进入农场属于正常现象。
+        <div class="gap-y-2 flex flex-col">
+          <div v-for="(step, index) in captureDeviceSteps" :key="step" class="flex items-start gap-3 ui-text-tiny-12 leading-5" :style="{ color: 'var(--theme-text)' }">
+            <span class="flex-none opacity-60">{{ index + 1 }}.</span>
+            <span class="break-words">{{ step }}</span>
           </div>
         </div>
       </div>
-    </NCard>
-  </NModal>
+    </template>
+
+    <div class="grid gap-y-2 rounded-lg bg-amber-50 px-3 py-3 ui-text-tiny-12 text-amber-800 leading-5 dark:bg-amber-900/20 dark:text-amber-200">
+      <div>每次任务的代理端口可能变化，请以当前页面显示为准。</div>
+      <div>
+        服务端会自动释放代理，但账号完成后仍需在手机上手动关闭 Wi-Fi 代理。
+      </div>
+      <div v-if="capturePlatform === 'wx'">
+        微信抓取成功后无法继续进入农场属于正常现象。
+      </div>
+    </div>
+  </ActionConfirmDialog>
 </template>
 
 <style scoped>
+.capture-device-help {
+  position: relative;
+}
+
+.capture-device-help::before {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: -12px;
+  border-block-start: 1px solid var(--ui-border);
+  content: '';
+}
+
 .account-modal-card {
-  width: min(448px, calc(100vw - 24px));
+  width: min(340px, calc(100vw - 24px));
+}
+
+.account-login-tabs {
+  padding-block-start: 0;
+}
+
+.account-login-tabs.n-tabs--line-type :deep(.n-tabs-wrapper) {
+  flex: 1;
+  gap: 12px;
+}
+
+.account-login-tabs.n-tabs--line-type :deep(.n-tabs-tab-wrapper),
+.account-login-tabs.n-tabs--line-type :deep(.n-tabs-tab) {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 0;
+  justify-content: center;
+}
+
+.account-login-tabs.n-tabs--line-type :deep(.n-tabs-tab) {
+  padding-block-start: 0;
+}
+
+.account-login-methods {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 12px;
+}
+
+.account-platform-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.account-platform-options :deep(.n-checkbox__label) {
+  font-size: var(--ui-font-size-small-13);
 }
 
 .account-modal-content {
+  --account-field-text-inset: 12px;
   max-height: calc(100dvh - 24px);
   padding: 12px;
 }
@@ -1333,9 +1390,54 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 
-.account-modal-content :deep(.farm-input) {
-  --n-padding-vertical: 4px !important;
-  --n-padding-left: 8px !important;
-  --n-padding-right: 8px !important;
+.account-modal-content--qr {
+  block-size: min(420px, calc(100dvh - 26px));
+  align-content: start;
+}
+
+.account-text-field {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.account-qr-square {
+  inline-size: min(144px, 100%);
+  aspect-ratio: 1;
+}
+
+.account-text-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  block-size: var(--ui-content-item-control-height-30);
+  padding: 0 4px;
+  border: 1px solid var(--glass-border);
+  /* The select draws its border as an overlay, while the native input includes it in the box. */
+  padding-inline-start: calc(var(--account-field-text-inset) - 1px);
+  border-radius: 6px;
+  background: var(--glass-input);
+  color: var(--ui-ink);
+  font-size: var(--ui-font-size-small-13);
+  line-height: normal;
+}
+
+.account-text-input::placeholder {
+  color: var(--ui-subtle);
+}
+
+.account-text-input:focus {
+  border-color: var(--ui-primary);
+  outline: none;
+}
+
+.account-text-input:disabled {
+  opacity: 0.55;
+}
+
+.account-modal-content :deep(.account-qr-channel .n-base-selection) {
+  --n-height: var(--ui-content-item-control-height-30) !important;
+  --n-padding-single: 0 26px 0 var(--account-field-text-inset) !important;
+  block-size: var(--ui-content-item-control-height-30);
 }
 </style>

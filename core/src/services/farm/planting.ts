@@ -286,6 +286,31 @@ function resolveSeedLandTypes(bagSeedLandTypes: any, seedId: any): string[] | nu
     return types;
 }
 
+async function plantSelectedBagSeeds(seedIds: number[], emptyLandIds: number[]) {
+    const plantedLands: number[] = [];
+    if (!emptyLandIds.length) return { plantedLands, uncertain: false };
+
+    const bag = new Map<number, { count: number; plantSize: number }>(
+        (await getBagSeeds()).map((seed: any) => [Number(seed.seedId), seed]),
+    );
+    let remainingLandIds = [...emptyLandIds].sort((a, b) => a - b);
+    for (const seedId of seedIds) {
+        if (!remainingLandIds.length) break;
+        const seed = bag.get(seedId);
+        if (!seed) continue;
+        const layouts = selectNonOverlappingLayouts(buildPlantingLayouts(remainingLandIds, seed.plantSize), seed.count);
+        if (!layouts.length) continue;
+        const result = await plantSeeds(seedId, layouts.map(layout => layout.anchorLandId), {
+            layouts, pacing: { lastPlantAt: null, delaySeconds: 0 },
+        });
+        plantedLands.push(...result.plantedLandIds);
+        if (result.uncertain) return { plantedLands, uncertain: true };
+        const occupied = new Set([...result.occupiedLandIds, ...result.reservedLandIds]);
+        remainingLandIds = remainingLandIds.filter(id => !occupied.has(id));
+    }
+    return { plantedLands, uncertain: false };
+}
+
 async function plantFromBagSeeds(landsToPlant: any[], landTypeById?: Map<number, string>, options: {
     propagateErrors?: boolean;
     allUnlockedLandIds?: number[];
@@ -1758,6 +1783,7 @@ module.exports = {
     sortBagSeedsForPlanting,
     resolveSeedLandTypes,
     plantFromBagSeeds,
+    plantSelectedBagSeeds,
     findBestSeed,
     getAvailableSeeds,
     purchaseSeed,

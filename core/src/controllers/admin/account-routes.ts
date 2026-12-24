@@ -238,7 +238,8 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             // 微信凭证只能由服务端写入，客户端提交的同名字段先整体丢弃。
             const clientBody = store.stripProtectedWxCredentials(rawBody);
             const body = typeof clientBody.name === 'string' ? { ...clientBody, name: requestedName } : clientBody;
-            if (!requestedName) {
+            const isCodeLogin = body.loginType === 'manual' && typeof body.code === 'string' && !!body.code.trim();
+            if (!requestedName && !isCodeLogin) {
                 return res.status(400).json({ ok: false, error: '账号备注不能为空' });
             }
             const visibleAccounts = getAccountList(ctx);
@@ -250,7 +251,8 @@ function mountAccountRoutes(app: Application, ctx: AdminContext): void {
             const isUpdate = !!updateRef;
 
             const resolvedUpdateId = isUpdate ? resolveAccId(ctx, updateRef) : '';
-            const payload: any = isUpdate ? { ...body, id: resolvedUpdateId || String(updateRef) } : { ...body };
+            const payload: any = isUpdate ? { ...body, id: resolvedUpdateId || String(updateRef) } : { ...body, name: requestedName };
+            if (isUpdate && !requestedName) delete payload.name;
             // wxSessionId 只是本次扫码的一次性凭据，不是账号字段，不能落盘。
             const wxSessionId = String(payload.wxSessionId || '').trim();
             delete payload.wxSessionId;

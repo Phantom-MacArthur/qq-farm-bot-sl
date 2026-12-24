@@ -11,6 +11,7 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSwitch from '@/components/ui/BaseSwitch.vue'
 import { normalizeActivityDirectory } from '@/stores/activity-center'
 import { MUGE_REWARD_OPTIONS, SOLAR_REWARD_OPTIONS } from '@/utils/account-feature-modules'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const props = defineProps<{ accountId: string, connected: boolean }>()
 const automation = defineModel<Record<string, any>>({ required: true })
@@ -136,10 +137,7 @@ function confirmSettings() {
           <BaseSwitch v-for="option in options" :key="option.key" v-model="switches[option.key]" :label="option.label" :aria-label="option.label" />
         </div>
       </div>
-      <footer class="settings-dialog__footer flex justify-end gap-2 border-t">
-        <BaseButton size="sm" @click="confirmSettings">确定</BaseButton>
-        <BaseButton variant="secondary" size="sm" @click="selectedActivity = null">取消</BaseButton>
-      </footer>
+      <TradeDialogActions class="border-t" @confirm="confirmSettings" @cancel="selectedActivity = null" />
     </div>
   </NModal>
 </template>

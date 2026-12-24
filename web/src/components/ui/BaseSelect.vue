@@ -22,6 +22,7 @@ const emit = defineEmits<{
 
 const attrs = useAttrs()
 const model = defineModel<string | number>()
+const menuOpen = defineModel<boolean>('show', { default: false })
 const selectValue = computed(() => model.value ?? null)
 
 // 所有候选文案叠放在同一个隐藏网格中，由浏览器按真实字体确定最长宽度。
@@ -36,6 +37,24 @@ function updateValue(value: string | number | null) {
   model.value = value
   emit('change', value)
 }
+
+function shouldCollapseOnClick(event: MouseEvent) {
+  return menuOpen.value && !props.filterable && event.target instanceof Element
+    && !event.target.closest('[data-clear]')
+}
+
+function keepMenuFocus(event: MouseEvent) {
+  // Prevent blur from closing the menu before the trigger receives the click.
+  if (shouldCollapseOnClick(event))
+    event.preventDefault()
+}
+
+function collapseMenu(event: MouseEvent) {
+  if (!shouldCollapseOnClick(event))
+    return
+  event.stopPropagation()
+  menuOpen.value = false
+}
 </script>
 
 <template>
@@ -49,6 +68,7 @@ function updateValue(value: string | number | null) {
       </span>
       <NSelect
         v-bind="attrs"
+        v-model:show="menuOpen"
         :class="{ 'toolbar-fit__control': fitWidth }"
         :value="selectValue"
         :options="options || []"
@@ -57,6 +77,8 @@ function updateValue(value: string | number | null) {
         :clearable="clearable"
         :filterable="filterable"
         @update:value="updateValue"
+        @mousedown.capture="keepMenuFocus"
+        @click.capture="collapseMenu"
       />
     </div>
   </div>

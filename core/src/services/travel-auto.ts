@@ -529,7 +529,7 @@ async function runTravelAutomation(automation: any, deps: any, { inviteOnly = fa
         : null;
     const receivedRead = incoming && (incoming.receivedRead ?? !incoming.degraded);
     const companion = receivedRead
-        ? prioritisePeers(incoming.received || []).find((row: any) => validPeer(row) && number(row.state) === 1 && !!row.inviteCode)
+        ? prioritisePeers(incoming.received || []).find((row: any) => validPeer(row) && number(row.state) > 0 && !!row.inviteCode)
         : undefined;
 
     // 6) 开启旅行自动化的账号会尝试自动出游。
@@ -543,7 +543,7 @@ async function runTravelAutomation(automation: any, deps: any, { inviteOnly = fa
         summary.nextCheckSec = RECEIVED_INVITE_RETRY_SEC;
         skip('received-invites-unavailable', '未能读取收到的同游邀请，本轮暂缓出发');
     } else if (!companion && onlinePeers.size && companionWait?.until > nowSec()) {
-        summary.nextCheckSec = Math.ceil(companionWait.until - nowSec());
+        summary.nextCheckSec = Math.min(RECEIVED_INVITE_RETRY_SEC, Math.ceil(companionWait.until - nowSec()));
         skip('wait-companion', '已结算上一趟，等待在线好友下一轮同游邀请');
     } else {
         const automaticFood = !/^[1-9]\d*$/.test(String(automation.travel_auto_food_choice));
@@ -773,7 +773,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
             dogId: dog.id,
             foodCount,
             toyCount: 1,
-            ...(companion ? { companionUid: String(companion.uid), inviteCode: companion.inviteCode } : {}),
+            ...(companion ? { companionUid: String(companion.uid), companionTripNumber: number(companion.state), inviteCode: companion.inviteCode } : {}),
         }, acceptsInvites));
         if (!trip) return;
         if (trip.departureDeferred) {

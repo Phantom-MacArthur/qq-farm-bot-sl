@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import type { RanchItem } from '@/stores/ranch'
 import { NButton } from 'naive-ui/es/button'
-import { NModal } from 'naive-ui/es/modal'
 import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { BUCKETS, formatCount, formatDuration, formatHours, RANCH_IMAGE, useRanchActions, useRanchClock, useRanchLoader } from '@/components/ranch/ranch-shared'
+import { BUCKETS, formatCount, formatDuration, formatHours, RANCH_IMAGE, RANCH_RELEASE_MESSAGE, useRanchActions, useRanchClock, useRanchLoader } from '@/components/ranch/ranch-shared'
 import { formatCountdown } from '@/utils/format-countdown'
 import RanchAnimalCard from '@/components/ranch/RanchAnimalCard.vue'
 import { useAccountStore } from '@/stores/account'
 import { useToastStore } from '@/stores/toast'
-import ConfirmModal from '@/components/ConfirmModal.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -227,6 +226,16 @@ const pens = computed<any[]>(() => (state.value?.facilities || []).filter((f: an
 const animals = computed(() => pens.value.flatMap(f => (f.ranch.animals || []).map((animal: any) => ({
   animal, pen: f.name, penId: String(f.id), penType: Number(f.moduleType),
 }))))
+const releaseTitle = computed(() => {
+  const selected = new Set(selectedIds.value)
+  const names = new Map<string, number>()
+  for (const { animal } of animals.value) {
+    if (selected.has(animalKey(animal)))
+      names.set(animal.name, (names.get(animal.name) ?? 0) + 1)
+  }
+  const labels = [...names].map(([name, count]) => count > 1 ? `“${name}”×${count}` : `“${name}”`)
+  return labels.length ? `放生${labels.join('、')}` : '放生所选动物'
+})
 const detailPen = computed(() => pens.value.find(pen => String(pen.id) === detailPenId.value))
 const penUpgradeCosts = computed(() => (detailPen.value?.next?.costs || []).map((cost: RanchItem) => {
   const currency = state.value?.currencies?.find((item: RanchItem) => Number(item.id) === Number(cost.id))
@@ -523,84 +532,82 @@ function target(animal: any) {
         </div>
     </span></div>
   </div>
-  <ConfirmModal :show="releaseConfirm" title="放生所选动物" type="danger"
-    :message="`确定放生所选的 ${selectedIds.length} 只动物吗？放生后动物将离开栏舍。`"
+  <ActionConfirmDialog :show="releaseConfirm" :title="releaseTitle"
+    :message="RANCH_RELEASE_MESSAGE"
     @cancel="releaseConfirm = false" @confirm="releaseConfirm = false; runToolbarAction('release')" />
 
-  <NModal
-    :show="!!detailPen" preset="card" :aria-label="`${detailPen?.name || '栏舍'}升级详情`" :closable="false"
-    style="width: min(320px, calc(100vw - 24px))"
-    content-style="padding: 0"
-    @update:show="!$event && (detailPenId = null)"
+  <ActionConfirmDialog
+    :show="!!detailPen"
+    :title="`升级“${detailPen?.name || '栏舍'}”`"
+    :width="320"
+    flush-body
+    :confirm-text="penUpgradeAction?.label || '关闭'"
+    :disabled="!!penUpgradeAction && (disabled || selectionBusy || !penUpgradeAction.available)"
+    @confirm="penUpgradeAction ? submitPenUpgrade() : (detailPenId = null)"
+    @cancel="detailPenId = null"
   >
-    <div v-if="detailPen" class="pen-upgrade-layout">
-      <div class="pen-upgrade-content">
-        <template v-if="detailPen.upgradeState">
-          <span>{{ penUpgradeAction?.action === 'completeUpgrade' ? '升级已完成，等待确认' : `升级剩余 ${formatDuration(penUpgradeRemaining)}` }}</span>
-          <NButton v-if="penUpgradeAction" type="primary" size="small"
-            :disabled="disabled || selectionBusy || !penUpgradeAction.available" @click="submitPenUpgrade">
-            {{ penUpgradeAction.label }}
-          </NButton>
-        </template>
-        <template v-else-if="detailPen.next">
-          <div class="pen-upgrade-levels">
-            <span>Lv.{{ detailPen.level }}</span>
-            <BaseButton
-              variant="secondary" class="control-fit-content" aria-label="升级栏舍"
-              :title="penUpgradeAction?.available ? '升级栏舍' : '当前暂不可升级'"
-              :disabled="disabled || selectionBusy || !penUpgradeAction?.available" @click="submitPenUpgrade"
-            >
-              <template #icon><span class="i-carbon-upgrade" aria-hidden="true" /></template>
-              <span>升级</span>
-            </BaseButton>
-            <span>Lv.{{ detailPen.next.level }}</span>
+    <div v-if="detailPen" class="pen-upgrade-content">
+      <template v-if="detailPen.upgradeState">
+        <span>{{ penUpgradeAction?.action === 'completeUpgrade' ? '升级已完成，等待确认' : `升级剩余 ${formatDuration(penUpgradeRemaining)}` }}</span>
+      </template>
+      <template v-else-if="detailPen.next">
+        <div class="pen-upgrade-levels">
+          <span>Lv.{{ detailPen.level }}</span>
+          <span class="i-carbon-arrow-right" aria-hidden="true" />
+          <span>Lv.{{ detailPen.next.level }}</span>
+        </div>
+        <section class="pen-upgrade-requirements" aria-label="升级条件">
+          <h3>升级条件</h3>
+          <div v-if="detailPen.next.requiredLevel" class="pen-upgrade-condition">
+            <span>牧场等级达到 {{ detailPen.next.requiredLevel }} 级</span>
+            <span :class="Number(state?.level) >= detailPen.next.requiredLevel ? 'is-met' : 'is-unmet'">
+              {{ state?.level ?? '—' }} / {{ detailPen.next.requiredLevel }}
+            </span>
           </div>
-          <section class="pen-upgrade-requirements" aria-label="升级条件">
-            <h3>升级条件</h3>
-            <div v-if="detailPen.next.requiredLevel" class="pen-upgrade-condition">
-              <span>牧场等级达到 {{ detailPen.next.requiredLevel }} 级</span>
-              <span :class="Number(state?.level) >= detailPen.next.requiredLevel ? 'is-met' : 'is-unmet'">
-                {{ state?.level ?? '—' }} / {{ detailPen.next.requiredLevel }}
-              </span>
-            </div>
-            <div v-for="cost in penUpgradeCosts" :key="cost.id" class="pen-upgrade-condition">
-              <span class="pen-upgrade-label">
-                <img v-if="cost.image" :src="cost.image" alt="" width="18" height="18">
-                {{ cost.name }}
-              </span>
-              <span :class="cost.met === null ? 'is-unknown' : cost.met ? 'is-met' : 'is-unmet'"
-                :title="`${cost.name}：${cost.available === null ? '—' : formatCount(cost.available)} / ${formatCount(cost.count)}`">
-                {{ compactPenCost(cost.available) }} / {{ compactPenCost(cost.count) }}
-              </span>
-            </div>
-            <div class="pen-upgrade-condition">
-              <span class="pen-upgrade-label"><span class="i-carbon-time" aria-hidden="true" />升级时间</span>
-              <span>{{ formatDuration(detailPen.next.durationSec) }}</span>
-            </div>
-          </section>
-        </template>
-        <span v-else>Lv.{{ detailPen.level }} · 已满级</span>
-      </div>
+          <div v-for="cost in penUpgradeCosts" :key="cost.id" class="pen-upgrade-condition">
+            <span class="pen-upgrade-label">
+              <img v-if="cost.image" :src="cost.image" alt="" width="18" height="18">
+              {{ cost.name }}
+            </span>
+            <span :class="cost.met === null ? 'is-unknown' : cost.met ? 'is-met' : 'is-unmet'"
+              :title="`${cost.name}：${cost.available === null ? '—' : formatCount(cost.available)} / ${formatCount(cost.count)}`">
+              {{ compactPenCost(cost.available) }} / {{ compactPenCost(cost.count) }}
+            </span>
+          </div>
+          <div class="pen-upgrade-condition">
+            <span class="pen-upgrade-label"><span class="i-carbon-time" aria-hidden="true" />升级时间</span>
+            <span>{{ formatDuration(detailPen.next.durationSec) }}</span>
+          </div>
+        </section>
+      </template>
+      <span v-else>Lv.{{ detailPen.level }} · 已满级</span>
     </div>
-  </NModal>
+  </ActionConfirmDialog>
 </template>
 
 <style scoped>
-.pen-upgrade-layout {
-  display: grid;
-  grid-template: 12px auto 12px / 12px minmax(0, 1fr) 12px;
-}
-
-.pen-upgrade-layout > * {
-  grid-area: 2 / 2;
-}
-
 .pen-upgrade-content,
 .pen-upgrade-requirements {
   display: grid;
   gap: var(--ui-content-vertical-gap);
   font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-400);
+}
+
+.pen-upgrade-content,
+.pen-upgrade-requirements {
+  grid-template-columns: 12px minmax(0, 1fr) 12px;
+  column-gap: 0;
+}
+
+.pen-upgrade-content > *,
+.pen-upgrade-requirements > * {
+  grid-column: 2;
+}
+
+.pen-upgrade-content > .pen-upgrade-requirements,
+.pen-upgrade-requirements::before {
+  grid-column: 1 / -1;
 }
 
 .pen-upgrade-levels {

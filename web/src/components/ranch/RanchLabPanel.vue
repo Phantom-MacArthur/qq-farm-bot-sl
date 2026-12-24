@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed } from 'vue'
-import { useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
+import BookTile from '@/components/illustrated/BookTile.vue'
+import { formatCount, useRanchActions, useRanchLoader } from '@/components/ranch/ranch-shared'
 import RanchGate from '@/components/ranch/RanchGate.vue'
+import BaseButton from '@/components/ui/BaseButton.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useRanchStore } from '@/stores/ranch'
@@ -17,15 +19,10 @@ const labFacility = computed<any>(() => (state.value?.facilities || [])
 const lab = computed<any>(() => state.value?.lab || null)
 const animals = computed<any[]>(() => lab.value?.animals || [])
 const remaining = computed(() => Number(lab.value?.remaining) || 0)
-const total = computed(() => Number(lab.value?.freeTotal || 0) + Number(lab.value?.paidTotal || 0))
 const requiredLevel = computed(() => lab.value?.requiredLevel ?? 26)
 const expired = computed(() => {
   const reset = Number(lab.value?.resetTimeMs)
   return reset > 0 && reset <= Number(state.value?.serverTime || Date.now())
-})
-const refreshText = computed(() => {
-  const days = (lab.value?.refreshWeekdays || []).map((day: number) => '日一二三四五六'[day]).filter(Boolean)
-  return days.length ? `每周${days.join('、周')}刷新` : ''
 })
 const resetText = computed(() => {
   const time = Number(lab.value?.resetTimeMs) || 0
@@ -34,6 +31,15 @@ const resetText = computed(() => {
   const date = new Date(time)
   return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 })
+
+const quotas = computed(() => [
+  { id: 1008, name: '松果', remaining: lab.value?.freeRemaining, total: lab.value?.freeTotal },
+  { id: 1002, name: '点券', remaining: lab.value?.paidRemaining, total: lab.value?.paidTotal },
+].map(quota => ({
+  ...quota,
+  image: state.value?.currencies?.find((item: any) => Number(item.id) === quota.id)?.image,
+  count: lab.value?.active ? `${quota.remaining ?? 0}/${quota.total ?? 0}` : '—',
+})))
 
 const balances = computed(() => new Map<number, bigint>((state.value?.currencies || [])
   .map((item: any) => [Number(item.id), BigInt(item.count ?? 0)])))
@@ -49,323 +55,194 @@ function researchBlockReason(animal: any) {
     return '待刷新'
   if (remaining.value <= 0 || !animal.costItems?.length)
     return '次数用完'
-  const missing = animal.costItems.find(isShort)
-  return missing ? `${missing.name}不足` : ''
+  return ''
 }
 
-function unlock() {
-  if (labFacility.value?.canActivate)
-    void request('activateFacility', { facilityId: labFacility.value.id })
+function researchLabel(animal: any) {
+  const reason = researchBlockReason(animal)
+  const details = reason || animal.costItems.map((cost: any) => `${cost.name} ${formatCount(cost.count)}${isShort(cost) ? '（余额不足）' : ''}`).join('、')
+  return `培育${animal.shineName}：${details}`
 }
 
 function research(animal: any) {
-  if (!researchBlockReason(animal))
+  if (!researchBlockReason(animal) && !animal.costItems.some(isShort))
     void request('research', { animalId: animal.id })
 }
 </script>
 
 <template>
-  <div class="personal-panel">
-    <RanchGate @retry="refresh">
-      <div class="lab-bar">
-        <div class="lab-bar__title">
-          <span class="lab-bar__icon" aria-hidden="true"><span class="i-carbon-chemistry" /></span>
-          <div>
-            <strong>{{ labFacility?.name || '动物培育所' }}</strong>
-            <small v-if="lab?.active">
-              剩余 {{ remaining }}/{{ total }}<template v-if="refreshText"> · {{ refreshText }}</template>
-            </small>
+  <section class="page-card-surface panel-scroll-layout margin-shell" aria-label="动物培育">
+    <div class="margin-content">
+      <header class="panel-titlebar panel-titlebar--flush margin-shell">
+        <div class="margin-content">
+          <div class="lab-quota" aria-label="剩余培育次数">
+            <span v-for="quota in quotas" :key="quota.id" class="lab-currency lab-currency--quota" :title="`${quota.name}次数 ${quota.count}`">
+              <CommerceItemImage :src="quota.image" :alt="`${quota.name}次数`" size="sm" />
+              <b>{{ quota.count }}</b>
+            </span>
+          </div>
+          <div class="page-toolbar__actions lab-refresh">
+            <span>下次刷新 {{ resetText }}</span>
+            <RefreshButton title="刷新动物培育" :loading="loading" @click="refresh" />
           </div>
         </div>
-        <RefreshButton title="刷新培育所" :loading="loading" @click="refresh" />
-      </div>
+      </header>
 
-      <EmptyState
-        v-if="!labFacility && !loading"
-        title="尚未找到动物培育所"
-        description="请在牧场中解锁动物培育所后再查看"
-        icon="i-carbon-chemistry"
-      />
+      <div class="lab-body panel-scroll-body">
+        <RanchGate @retry="refresh">
+          <EmptyState
+            v-if="!labFacility && !loading"
+            bare
+            title="动物培育尚未开放"
+            description="牧场达到等级要求后，巡查时自动解锁"
+            icon="i-carbon-chemistry"
+          />
 
-      <section v-else-if="labFacility && !labFacility.active" class="lab-card lab-unlock">
-        <div class="lab-unlock__info">
-          <h3>{{ labFacility.name }}</h3>
-          <span v-if="!labFacility.canActivate" class="lab-note">
-            {{ state?.level < requiredLevel ? `牧场 ${requiredLevel} 级解锁（当前 ${state.level} 级）` : '当前状态暂不可解锁，请先在游戏内确认' }}
-          </span>
-        </div>
-        <NButton type="primary" :disabled="disabled || !labFacility.canActivate" @click="unlock">
-          解锁{{ labFacility.name }}
-        </NButton>
-      </section>
+          <EmptyState
+            v-else-if="labFacility && !labFacility.active"
+            bare
+            title="动物培育尚未解锁"
+            :description="Number(state?.level) < requiredLevel ? `牧场 ${requiredLevel} 级后自动解锁（当前 ${state?.level} 级）` : '设施就绪后，牧场巡查时自动解锁'"
+            icon="i-carbon-locked"
+          />
 
-      <template v-else>
-        <div class="lab-stats">
-          <div class="lab-stat">
-            <span>松果次数</span>
-            <strong>{{ lab?.freeRemaining ?? 0 }}/{{ lab?.freeTotal ?? 0 }}</strong>
-          </div>
-          <div class="lab-stat">
-            <span>点券次数</span>
-            <strong>{{ lab?.paidRemaining ?? 0 }}/{{ lab?.paidTotal ?? 0 }}</strong>
-          </div>
-          <div class="lab-stat">
-            <span>下次刷新</span>
-            <strong>{{ resetText }}</strong>
-          </div>
-        </div>
-
-        <section class="lab-section">
-          <header class="lab-section__head">
-            <div>
-              <span>可培育动物</span>
-              <strong>{{ animals.length }} 种闪耀幼崽</strong>
+          <template v-else-if="lab?.active">
+            <EmptyState v-if="!animals.length" bare title="暂无培育项目" icon="i-carbon-pet-image-o" />
+            <div v-else class="lab-grid" role="region" aria-label="闪耀幼崽培育列表">
+              <BookTile
+                v-for="animal in animals"
+                :key="animal.id"
+                :name="animal.shineName"
+                :image="animal.image"
+                fit-visible-pixels
+                class="lab-tile"
+              >
+                <template #extra>
+                  <div class="lab-animal-meta">{{ animal.name }}<template v-if="animal.layer"> · {{ animal.layer }} 品</template></div>
+                  <BaseButton
+                    class="lab-purchase"
+                    :variant="researchBlockReason(animal) || animal.costItems?.some(isShort) ? 'secondary' : 'primary'"
+                    :disabled="disabled || !!researchBlockReason(animal) || animal.costItems?.some(isShort)"
+                    :aria-label="researchLabel(animal)"
+                    @click="research(animal)"
+                  >
+                    <template v-if="researchBlockReason(animal)">
+                      {{ researchBlockReason(animal) }}
+                    </template>
+                    <span v-for="cost in researchBlockReason(animal) ? [] : animal.costItems" :key="cost.id" class="lab-purchase__cost" :class="{ 'is-short': isShort(cost) }">
+                      <CommerceItemImage :src="cost.image" alt="" size="sm" />
+                      <span>{{ formatCount(cost.count) }}</span>
+                    </span>
+                  </BaseButton>
+                </template>
+              </BookTile>
             </div>
-          </header>
-          <div class="lab-animal-grid">
-            <article v-for="animal in animals" :key="animal.id" class="lab-animal">
-              <div class="lab-animal__head">
-                <img :src="animal.image" :alt="animal.shineName">
-                <div class="min-w-0 flex-1">
-                  <h3>{{ animal.name }} <small v-if="animal.layer">{{ animal.layer }}品</small></h3>
-                  <span>获得 {{ animal.shineName }} ×1</span>
-                </div>
-              </div>
-              <div class="lab-animal__foot">
-                <div v-if="animal.costItems?.length" class="lab-animal__cost">
-                  <span v-for="cost in animal.costItems" :key="cost.id" :class="{ 'is-short': isShort(cost) }">
-                    <img :src="cost.image" :alt="cost.name" loading="lazy">{{ cost.name }} ×{{ cost.count }}
-                  </span>
-                </div>
-                <span v-else class="lab-note">本周次数已用完</span>
-                <NButton type="primary" size="small" :disabled="disabled || !!researchBlockReason(animal)" @click="research(animal)">
-                  {{ researchBlockReason(animal) || '培育' }}
-                </NButton>
-              </div>
-            </article>
-          </div>
-        </section>
-
-      </template>
-    </RanchGate>
-  </div>
+          </template>
+        </RanchGate>
+      </div>
+    </div>
+  </section>
 </template>
 
 <style scoped>
-.lab-bar {
+.lab-quota {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.lab-bar__title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.lab-bar__icon {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  flex: none;
-  place-items: center;
-  border-radius: 12px;
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-  font-size: var(--ui-font-size-large-20);
-}
-
-.lab-bar__title strong {
-  display: block;
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
-}
-
-.lab-bar__title small {
-  display: block;
-  margin-top: 2px;
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-.lab-card {
-  padding: 18px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--ui-shadow-sm);
-}
-
-.lab-unlock {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
   flex-wrap: wrap;
-}
-
-.lab-unlock__info h3 {
-  margin: 0 0 6px;
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-18);
-}
-
-.lab-unlock__info p {
-  margin: 0;
+  gap: 4px 12px;
   color: var(--ui-muted);
   font-size: var(--ui-font-size-small-13);
 }
 
-.lab-note {
-  display: block;
-  margin-top: 8px;
-  color: var(--ui-warning);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-.lab-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-  gap: 12px;
-}
-
-.lab-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 14px 16px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-}
-
-.lab-stat span {
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-.lab-stat strong {
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-20);
-  font-variant-numeric: tabular-nums;
-}
-
-.lab-section {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.lab-section__head span {
-  display: block;
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-.lab-section__head strong {
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
-}
-
-.lab-animal-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
-  gap: 14px;
-}
-
-.lab-animal {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-card);
-  background: var(--ui-surface);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--ui-shadow-sm);
-}
-
-.lab-animal__head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.lab-animal__head img {
-  width: 56px;
-  height: 56px;
-  flex: none;
-  object-fit: contain;
-}
-
-.lab-animal__head h3 {
-  margin: 0;
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
-}
-
-.lab-animal__head h3 small {
-  margin-left: 4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  color: var(--ui-primary);
-  background: var(--ui-primary-soft);
-  font-size: var(--ui-font-size-tiny-11);
-  font-weight: 500;
-}
-
-.lab-animal__head span {
-  display: block;
-  margin-top: 2px;
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
-}
-
-.lab-animal__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: auto;
-}
-
-.lab-animal__cost {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
+.lab-refresh,
+.lab-animal-meta {
   color: var(--ui-muted);
   font-size: var(--ui-font-size-tiny-12);
+}
+
+.lab-body {
+  padding: var(--ui-main-card-inset);
+  padding-block-end: 12px;
+}
+
+.lab-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+
+.lab-purchase {
+  width: 100%;
+}
+
+.lab-purchase__cost + .lab-purchase__cost {
+  margin-inline-start: 16px;
+}
+
+.lab-purchase__cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-variant-numeric: tabular-nums;
 }
 
-.lab-animal__cost span {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.lab-animal__cost img {
-  width: 20px;
-  height: 20px;
-  object-fit: contain;
-}
-
-.lab-animal__cost .is-short {
+.lab-purchase__cost.is-short {
   color: var(--ui-danger);
 }
 
-.lab-animal p {
-  margin: 0;
-  color: var(--ui-muted);
-  font-size: var(--ui-font-size-small-13);
-  line-height: 1.6;
+.lab-purchase__cost :deep(.item-image) {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background: transparent;
 }
 
-.lab-footnote {
-  margin: 0;
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
+.lab-currency {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 5px 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  color: var(--ui-ink);
+  background: var(--ui-surface);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lab-currency--quota {
+  height: 34px;
+  font-size: var(--ui-font-size-small-13);
+}
+
+.lab-currency :deep(.item-image) {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: transparent;
+}
+
+.lab-currency--quota :deep(.item-image) {
+  width: 24px;
+  height: 24px;
+}
+
+.lab-tile > :deep(.margin-content) {
+  row-gap: 12px;
+  padding-block: 12px;
+}
+
+.lab-tile :deep(.book-tile__well-spacing) {
+  place-items: center;
+  padding: 0;
+}
+
+.lab-tile :deep(.book-tile__well),
+.lab-tile :deep(.book-tile__fitted-image) {
+  width: 46px;
+  height: 46px;
+}
+
+.lab-tile :deep(.book-tile__fitted-image) {
+  border: 0;
 }
 </style>

@@ -67,7 +67,7 @@ async function withFriendVisit(hostGid: unknown, run: (entry: any, host: string)
                      * 这里改成只标记需要刷新核对，把连接留给其它模块继续用。
                      */
                     logWarn('牧场', `离开好友牧场失败：${error.message}`, { module: 'ranch', event: 'ranch_friend_leave' });
-                    if (result) Object.assign(result, { sceneRestored: false, refreshRequired: true, notice: '好友牧场离场未确认，请刷新页面核对操作结果' });
+                    if (result) Object.assign(result, { sceneRestored: false, refreshRequired: true, notice: '好友牧场离场未确认，请刷新页面' });
                 }
             }
         }
@@ -217,7 +217,7 @@ async function commitInteraction(plan: any, ranch?: any): Promise<any> {
         const reset = nextQuotaReset();
         const reply = await rpc(plan.route, plan.payload, true);
         const remaining = plan.remaining === undefined ? undefined : Number(quantity(reply.remaining_times));
-        const invalid = () => { throw error('RANCH_RESULT_UNKNOWN', `${plan.label}结果未能确认，请刷新核对，勿重复提交`); };
+        const invalid = () => { throw error('RANCH_RESULT_UNKNOWN', `${plan.label}结果未能确认，本次操作已结束`); };
         if (remaining !== undefined && remaining !== plan.remaining - 1) invalid();
         let rewards: any[];
         let completed = 1;
@@ -308,7 +308,7 @@ async function commitSteal(host: string, ranches: any[], plan: any): Promise<any
             const target = eligible.find(target => target.ranchId === quantity(row.facility_inst_id) && String(target.slot) === quantity(row.target_id));
             if (!target || row.kind !== 2 || seen.has(key) || row.costs.length || !row.rewards.length
                 || row.rewards.some((item: any) => !target.itemIds.includes(quantity(item.id)) || BigInt(quantity(item.count)) <= 0n)) {
-                throw error('RANCH_RESULT_UNKNOWN', '偷取回包未能确认，请刷新核对，勿重复提交');
+                throw error('RANCH_RESULT_UNKNOWN', '偷取回包未能确认，本次操作已结束');
             }
             seen.add(key);
         }
@@ -318,7 +318,7 @@ async function commitSteal(host: string, ranches: any[], plan: any): Promise<any
         const notice = rewards.length ? `获得 ${rewards.map((item: any) => `${item.name} ×${item.count}`).join('、')}` : '当前没有可偷取的产物';
         return { action: 'steal', status: completed ? 'confirmed' : 'skipped', snapshot: null, costs: [],
             rewards, completed, refreshRequired: true,
-            notice: completed < plan.count ? `${notice}；已完成 ${completed} / ${plan.count} 个货架，请刷新核对` : notice };
+            notice: completed < plan.count ? `${notice}；已完成 ${completed} / ${plan.count} 个货架` : notice };
     });
 }
 
@@ -362,10 +362,9 @@ async function automateFriend(
                 }, run);
                 acted = true;
             } catch (error: any) {
-                // 已有待核对记录或服务端明确拒绝时，只跳过本项；未能确认的新请求仍由账本保护。
-                const rejected = error.name === 'GatewayError';
-                if (error.code !== 'PENDING_CONFIRMATION' && !rejected) throw error;
-                if (rejected) acted = true;
+                // 服务端明确拒绝时跳过本项，结果不明时结束本轮操作。
+                if (error.name !== 'GatewayError') throw error;
+                acted = true;
                 onOutcome?.({ action, status: 'skipped', notice: `${label}暂未执行：${error.message}` }, nickname);
                 return null;
             }

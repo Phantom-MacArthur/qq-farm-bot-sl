@@ -2,17 +2,17 @@
 import type { CloseFriendDto, CloseFriendRelationOptionDto } from '@/stores/close-friend'
 import { useResizeObserver } from '@vueuse/core'
 import { NButton } from 'naive-ui/es/button'
-import { NModal } from 'naive-ui/es/modal'
 import { NPopconfirm } from 'naive-ui/es/popconfirm'
-import { NSelect } from 'naive-ui/es/select'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
-import ConfirmModal from '@/components/ConfirmModal.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
+import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
+import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useCloseFriendStore } from '@/stores/close-friend'
 import { useToastStore } from '@/stores/toast'
 
@@ -21,7 +21,8 @@ const closeFriendStore = useCloseFriendStore()
 const toast = useToastStore()
 
 const { currentAccountId, currentAccount } = storeToRefs(accountStore)
-const currentAccountRunning = computed(() => !!currentAccount.value?.running)
+const presence = useAccountPanelPresence()
+const currentAccountRunning = computed(() => !!currentAccount.value?.running && presence.value !== 'offline')
 const { overview, loading, error, options } = storeToRefs(closeFriendStore)
 
 const avatarErrors = ref<Set<string>>(new Set())
@@ -389,6 +390,7 @@ function closeRemark() {
   remarkModal.value = { ...remarkModal.value, open: false }
 }
 
+
 function saveRemark() {
   const { gid, value, relationType } = remarkModal.value
   const remark = String(value || '').trim()
@@ -690,96 +692,62 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
           </section>
 
 
-          <NModal
+          <ActionConfirmDialog
             :show="remarkModal.open"
-            preset="card"
-            :closable="false"
-            aria-label="修改称谓"
-            content-style="padding: 0"
-            footer-style="padding: 0"
-            :style="{ width: '420px', maxWidth: '92vw' }"
-            :bordered="false"
-            @update:show="(value: boolean) => { if (!value) closeRemark() }"
+            title="修改称谓"
+            allow-popup-overflow
+            :message="`当前对象：${remarkModal.name || remarkModal.gid}`"
+            :disabled="!remarkModal.value || !remarkSelectOptions.length || !!busyGid"
+            @confirm="saveRemark"
+            @cancel="closeRemark"
           >
-            <div class="cf-modal-body">
-              <p class="cf-muted">
-                称谓是固定选项（与游戏内「选择称谓」一致），选项由服务端下发，不能自由填写。
-                当前对象：{{ remarkModal.name || remarkModal.gid }}
-              </p>
-              <NSelect
-                v-model:value="remarkModal.value"
-                :options="remarkSelectOptions"
-                :style="{ width: '100%' }"
-                :disabled="remarkSelectOptions.length === 0"
-                placeholder="选择一个称谓"
-              />
-              <p v-if="remarkSelectOptions.length" class="cf-tip">
-                可选：{{ remarkSelectOptions.map(item => item.label).join(' / ') }}
-              </p>
-              <p v-else class="cf-tip">该关系类型暂时没有可用的称谓选项。</p>
-            </div>
-            <template #footer>
-              <div class="cf-remark-actions">
-                <NButton size="small" type="primary" :disabled="remarkSelectOptions.length === 0" @click="saveRemark">保存</NButton>
-                <NButton size="small" secondary @click="closeRemark">取消</NButton>
-              </div>
-            </template>
-          </NModal>
+            <BaseSelect
+              :model-value="remarkModal.value"
+              :options="remarkSelectOptions"
+              :disabled="remarkSelectOptions.length === 0"
+              aria-label="选择称谓"
+              placeholder="选择一个称谓"
+              @update:model-value="remarkModal.value = String($event)"
+            />
+            <p v-if="!remarkSelectOptions.length" class="cf-tip">该关系类型暂时没有可用的称谓选项。</p>
+          </ActionConfirmDialog>
 
-          <NModal
+          <ActionConfirmDialog
             :show="relationModal.open"
-            preset="card"
-            :closable="false"
-            aria-label="建立关系"
-            content-style="padding: 0"
-            footer-style="padding: 0"
-            :style="{ width: '440px', maxWidth: '92vw' }"
-            :bordered="false"
-            @update:show="(value: boolean) => { if (!value) closeRelation() }"
+            title="建立关系"
+            :message="`选择要与 ${relationModal.name || relationModal.gid} 建立的关系，选项由服务端下发。`"
+            @confirm="confirmRelation"
+            @cancel="closeRelation"
           >
-            <div class="cf-modal-body">
-              <p class="cf-muted">
-                选择要与 {{ relationModal.name || relationModal.gid }} 建立的关系，选项由服务端下发。
-              </p>
-              <div class="cf-relation-picker">
-                <button
-                  v-for="option in relationOptions"
-                  :key="option.type"
-                  type="button"
-                  class="cf-relation-option"
-                  :class="{ 'is-active': relationModal.type === option.type }"
-                  @click="relationModal.type = option.type"
+            <div class="cf-relation-picker">
+              <button
+                v-for="option in relationOptions"
+                :key="option.type"
+                type="button"
+                class="cf-relation-option"
+                :class="{ 'is-active': relationModal.type === option.type }"
+                @click="relationModal.type = option.type"
+              >
+                <img
+                  v-if="relationIcon(option.type)"
+                  class="cf-relation-option__ico"
+                  :src="relationIcon(option.type)"
+                  alt=""
                 >
-                  <img
-                    v-if="relationIcon(option.type)"
-                    class="cf-relation-option__ico"
-                    :src="relationIcon(option.type)"
-                    alt=""
-                  >
-                  <span class="cf-relation-option__text">
-                    <span class="cf-relation-option__name">{{ option.name }}</span>
-                    <span class="cf-relation-option__meta">
-                      最多 {{ option.maxCount }} 位 · 需亲密度 {{ option.minIntimacy }}
-                    </span>
+                <span class="cf-relation-option__text">
+                  <span class="cf-relation-option__name">{{ option.name }}</span>
+                  <span class="cf-relation-option__meta">
+                    最多 {{ option.maxCount }} 位 · 需亲密度 {{ option.minIntimacy }}
                   </span>
-                </button>
-              </div>
-              <p class="cf-tip">四种关系均需亲密度达到门槛才可建立，人数上限取自客户端配置表。</p>
+                </span>
+              </button>
             </div>
-            <template #footer>
-              <div class="cf-remark-actions">
-                <NButton size="small" type="primary" @click="confirmRelation">发送申请</NButton>
-                <NButton size="small" secondary @click="closeRelation">取消</NButton>
-              </div>
-            </template>
-          </NModal>
+          </ActionConfirmDialog>
 
-          <ConfirmModal
+          <ActionConfirmDialog
             :show="!!dissolveTarget"
             title="解除密友关系"
-            compact
-            type="danger"
-            confirm-text="解除"
+            danger
             :loading="!!dissolveTarget && busyGid === dissolveTarget.gid"
             :message="`确定要解除与 ${dissolveTarget?.name || `GID:${dissolveTarget?.gid}`} 的密友关系吗？\n解除后亲密度与互助记录会一并失效，需要重新申请并对方同意才能恢复。`"
             @confirm="confirmDissolve"
@@ -796,7 +764,8 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
  * 粉 #e8749a、橘 #f0a875、奶油 #fff7ee。只作用于密友区域，
  * 不覆盖全局 --ui-primary，避免整站变粉。
  */
-.close-friend {
+.close-friend,
+.cf-relation-picker {
   --cf-pink: #e8749a;
   --cf-pink-deep: #cf5d80;
   --cf-pink-soft: rgba(232, 116, 154, 0.1);
@@ -804,12 +773,16 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
   --cf-cream: #fff8f0;
   --cf-line: rgba(206, 148, 118, 0.18);
   --cf-glow: rgba(244, 176, 160, 0.3);
+}
+
+.close-friend {
   display: flex;
   min-width: 0;
   flex-direction: column;
 }
 
-.dark .close-friend {
+.dark .close-friend,
+.dark .cf-relation-picker {
   --cf-pink: #f090b0;
   --cf-pink-deep: #f7b3c8;
   --cf-pink-soft: rgba(240, 144, 176, 0.14);
@@ -1339,33 +1312,22 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
   font-variant-numeric: tabular-nums;
 }
 
-.cf-remark-actions {
-  display: grid;
-  grid-template-columns: minmax(12px, 1fr) max-content 8px max-content 12px;
-  grid-template-rows: auto 12px;
-}
 
-.cf-remark-actions > :first-child {
-  grid-area: 1 / 2;
-}
 
-.cf-remark-actions > :last-child {
-  grid-area: 1 / 4;
-}
 
 /* ---- 建立关系：关系类型选择 ---- */
 .cf-relation-picker {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 12px;
 }
 
 .cf-relation-option {
   display: grid;
-  grid-template-columns: 0 auto minmax(0, 1fr) 0;
+  grid-template-columns: 32px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  min-block-size: 52px;
+  gap: 8px;
+  min-block-size: 44px;
+  padding-inline: 12px;
   border: 1px solid var(--cf-line);
   border-radius: 12px;
   background: var(--ui-surface-solid, #fff);
@@ -1373,10 +1335,6 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
   cursor: pointer;
   text-align: left;
   transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
-}
-
-.cf-relation-option > :first-child {
-  grid-column-start: 2;
 }
 
 .cf-relation-option:hover {
@@ -1390,17 +1348,18 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
 }
 
 .cf-relation-option__ico {
-  flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   object-fit: contain;
 }
 
 .cf-relation-option__text {
   display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
+  grid-column: 2;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  white-space: nowrap;
 }
 
 .cf-relation-option__name {
@@ -1441,22 +1400,6 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
   grid-column: 2;
   min-block-size: 44px;
   align-content: center;
-}
-
-.cf-modal-body {
-  display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) 12px;
-  row-gap: 12px;
-}
-
-.cf-modal-body::before,
-.cf-modal-body::after {
-  content: '';
-  grid-column: 2;
-}
-
-.cf-modal-body > * {
-  grid-column: 2;
 }
 
 .cf-friend-list--compact:not([data-measuring]) {

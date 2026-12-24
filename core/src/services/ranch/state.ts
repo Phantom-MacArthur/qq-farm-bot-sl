@@ -4,7 +4,7 @@ import { getAnimalRequiredLevel } from '../../config/ranch-animals';
 export {};
 
 const { rpc, inScene, isUnlocked } = require('./transport');
-const { animalMap, mutationMap, cubMap, canMap, facilityMap, itemMap, taskMap, itemDto, pendingOperationView, quantity, levelInfo, error } = require('./model');
+const { animalMap, mutationMap, cubMap, canMap, facilityMap, itemMap, taskMap, itemDto, quantity, levelInfo, error } = require('./model');
 const { getServerTimeSec, getSystemDateKey } = require('../../utils/utils');
 const { types } = require('../../utils/proto');
 const { getUserState, getWs } = require('../../utils/network');
@@ -119,7 +119,7 @@ function facilityDto(facility: any, level: number): any {
     }) : [];
     return {
         id: quantity(facility.instance_id), facilityId: facility.facility_id,
-        name: metadata?.name || `设施${facility.facility_id}`, description: metadata?.description || '', moduleType: facility.module_type,
+        name: facility.module_type === 10 ? '动物培育' : metadata?.name || `设施${facility.facility_id}`, description: metadata?.description || '', moduleType: facility.module_type,
         state: facility.state, active: facility.state === 1, canActivate: canActivateFacility(facility, level),
         level: facility.level, capacity: facility.capacity, upgradeState: facility.upgrade_state,
         upgradeEndTime: Number(facility.upgrade_end_time),
@@ -203,6 +203,7 @@ function inventory(raw: any): any[] {
             ...itemDto(item), uid: quantity(item.uid), locked: item.is_locked, lockable: canLockRanchItem(item), tabId: Number(item.tab_id) || Number(metadata?.show_tab_ids) || 0,
             type: metadata?.type || 0, sellPrices: item.show?.sells?.map(itemDto) || [],
             canSell: salePrices(item).length > 0,
+            canUse: metadata?.can_use === 1 && Number(metadata?.type) === 11,
             can: canMap.get(Number(item.id)) || null, animalId: animal?.id || null, giantCub: !!animal?.giantCubItemId,
             husbandryType: animal?.husbandry_type ?? null,
             requiredLevel: animal ? getAnimalRequiredLevel(animal.cub_item_id) : null,
@@ -342,7 +343,6 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
         const raw = await loadRaw(cells);
         const state = snapshot(raw);
         if (view === 'dashboard') return state;
-        state.pendingOperations = require('./operation-state').forCurrentAccount().pending().map(pendingOperationView);
         if (view === 'overview') state.career = await ranchCareer(getUserState().gid);
         if (view === 'bag') state.bag = inventory(raw);
         if (view === 'shop') {
@@ -364,7 +364,15 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
                 state.canShop = await canCatalog(raw, Number(shopId ?? 6));
             }
         }
-        if (view === 'mall') state.mall = await ranchMallCatalog(raw, Number(shopId ?? 6));
+        if (view === 'mall') {
+            if (shopId === 0) {
+                const permanent = await ranchMallCatalog(raw, 6);
+                const limited = await ranchMallCatalog(raw, 7);
+                state.mall = { slotType: 0, goods: [...permanent.goods, ...limited.goods] };
+            } else {
+                state.mall = await ranchMallCatalog(raw, Number(shopId ?? 6));
+            }
+        }
         if (view === 'tasks') {
             const taskSnapshot = await readTaskSnapshot();
             state.tasks = taskSnapshot.tasks;
@@ -375,6 +383,10 @@ async function getState(view = 'animals', shopId?: number, hostGid?: string): Pr
         }
         if (view === 'illustrated') state.book = await require('./book').getBook();
         if (view === 'lab') state.lab = await getLabInfo(raw, state.level);
+        if (view === 'facilities' && state.facilities.some((facility: any) => facility.moduleType === 10)) {
+            // The rest of the facilities page can still load if the lab read fails.
+            state.lab = await getLabInfo(raw, state.level).catch(() => null);
+        }
         if (view === 'decor') state.decor = await require('./decor').getRanchDecorPanel(raw);
         if (view === 'activities') {
             state.dailyShare = require('./daily-share').getState();

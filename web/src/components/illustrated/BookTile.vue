@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import { vLazySrc } from '@/directives/lazy-src'
 
 /**
@@ -9,6 +10,7 @@ import { vLazySrc } from '@/directives/lazy-src'
 const props = withDefaults(defineProps<{
   name: string
   image?: string
+  fitVisiblePixels?: boolean
   /** owned 已收藏/已激活；pending 已持有待激活；missing 未获得；plain 仅展示（不区分收藏状态）。 */
   state?: 'owned' | 'pending' | 'missing' | 'plain'
   meta?: string
@@ -46,7 +48,8 @@ watch(() => props.image, () => failed.value = false)
   ><span class="margin-content">
     <span class="book-tile__well-spacing">
       <span class="book-tile__well">
-        <img v-if="image && !failed" v-lazy-src="image" alt="" loading="lazy" decoding="async" @error="failed = true">
+        <CommerceItemImage v-if="fitVisiblePixels" class="book-tile__fitted-image" :src="image" fit-visible-pixels />
+        <img v-else-if="image && !failed" v-lazy-src="image" alt="" loading="lazy" decoding="async" @error="failed = true">
         <span v-else class="book-tile__fallback i-carbon-image" aria-hidden="true" />
         <span v-if="fresh" class="book-tile__fresh">新</span>
         <slot name="corner" />

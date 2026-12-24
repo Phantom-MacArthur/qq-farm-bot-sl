@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import type { OfflineConfig } from '@/stores/setting'
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
-import ConfirmModal from '@/components/ConfirmModal.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import SettingsPanel from '@/components/settings/SettingsPanel.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { useAccountStore } from '@/stores/account'
@@ -130,7 +131,7 @@ function applyDefault() {
           :disabled="!!pending"
         />
       </div>
-      <p v-else-if="!currentAccountId" class="px-3 pt-3 ui-text-medium-14 text-gray-500" role="status">请先选择账号</p>
+      <EmptyState v-else-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
       <p v-else-if="loading" class="px-3 pt-3 ui-text-medium-14 text-gray-500" role="status">读取中…</p>
       <div v-else class="px-3 pt-3">
         <BaseButton variant="secondary" size="sm" @click="settingStore.fetchSettings(currentAccountId)">重新读取</BaseButton>
@@ -138,15 +139,13 @@ function applyDefault() {
     </template>
   </SettingsPanel>
 
-  <ConfirmModal
+  <ActionConfirmDialog
     :show="showApplyDefault"
     title="应用通知默认设置"
     message="将用已保存的通知默认设置覆盖当前账号的推送通知配置，确认应用？"
-    type="danger"
-    confirm-text="确认应用"
+    danger
     :loading="pending === 'apply-default'"
     @confirm="applyDefault"
-    @close="showApplyDefault = false"
     @cancel="showApplyDefault = false"
   />
 </template>

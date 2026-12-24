@@ -99,6 +99,7 @@ textarea * {
   --yshf-accent: #d1542a;
   --yshf-accent-soft: #c26a3a;
   --ui-dialog-scroll-gap: 12px;
+  --ui-trade-dialog-width: min(300px, calc(100vw - 24px));
   --ui-settings-space: 12px;
   --ui-dialog-scroll-inset: 8px;
   --ui-shadow-sm: 0 1px 2px rgba(45, 66, 52, 0.04), 0 6px 20px rgba(45, 66, 52, 0.05);
@@ -771,6 +772,23 @@ body {
   color: var(--ui-ink);
 }
 
+.n-checkbox .n-checkbox-box {
+  border-radius: 50%;
+}
+
+.ui-dialog-card.n-card {
+  --n-padding-top: 12px !important;
+  --n-padding-right: 12px !important;
+  --n-padding-bottom: 12px !important;
+  --n-padding-left: 12px !important;
+}
+
+.ui-dialog-stack {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+}
+
 .n-tabs-nav {
   min-width: 0;
 }
@@ -1074,23 +1092,33 @@ body {
   --inset-bottom: 0px;
 }
 
-.panel-end-space .offline-state:not(.offline-state--inline) {
-  padding-block-end: 0;
-}
-
-/* 空状态自身负责留白，正文已以空状态收尾时不再加列表底部占位。 */
+/* 兜底状态自身保留 12px 底部内边距，作为正文末项时去掉列表的额外占位。 */
 .panel-end-space:has(
-  > .empty-state:last-child,
-  > :only-child > .empty-state:only-child,
-  > :only-child > :only-child > .empty-state:only-child
+  > :is(.empty-state, .offline-state:not(.offline-state--inline)):last-child,
+  > :last-child > :is(.empty-state, .offline-state:not(.offline-state--inline)):only-child,
+  > :last-child > :only-child > :is(.empty-state, .offline-state:not(.offline-state--inline)):only-child
 )::after {
   content: none;
 }
 
 /* 内容区只有一张卡片时，省去内层卡片外壳，把内容直接放在内容区。
    空状态使用 EmptyState 的 bare 模式，保留图标、文案和操作。 */
+/* 兜底状态模板：垂直间距由容器 gap 控制，默认文案及操作为 12px，离线重载按钮单独使用 13px。 */
+:is(.empty-state, .offline-state) {
+  gap: 12px;
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+:is(.empty-state, .offline-state) :is(button, .panel-refresh__label) {
+  font-size: var(--ui-font-size-tiny-12);
+}
+
+:is(.empty-state, .offline-state) .n-button {
+  --n-font-size: var(--ui-font-size-tiny-12) !important;
+}
+
 .empty-state {
-  padding: 44px 20px;
+  padding: 12px 20px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface);
@@ -1100,7 +1128,7 @@ body {
 }
 
 .empty-state--bare {
-  padding-block: 36px;
+  padding-block: 12px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -1109,7 +1137,7 @@ body {
 
 /* 内嵌空状态共用卡片留白，上下左右一致。 */
 :is(.panel-scroll-body, .page-card-surface, .book-card, .n-card) .empty-state {
-  padding: var(--ui-main-card-inset);
+  padding: 12px var(--ui-main-card-inset);
 }
 
 /* 内容区内的状态提示直接使用所在卡片的背景和边界。 */
@@ -1455,8 +1483,6 @@ body {
   min-width: 0;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  margin-block: 0;
   padding: 12px 20px;
   text-align: center;
 }
@@ -1476,12 +1502,16 @@ body {
 }
 
 .offline-state__title {
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
+  color: var(--ui-muted);
   font-weight: var(--fw-600);
 }
-.offline-state__badge + .offline-state__title {
-  padding-block-start: 8px;
+
+.n-button.account-reload-button {
+  --n-font-size: var(--ui-font-size-small-13) !important;
+}
+
+.account-reload-button .panel-refresh__label {
+  font-size: var(--ui-font-size-small-13);
 }
 
 .settings-page > :first-child h1 {
@@ -2598,7 +2628,7 @@ progress.ui-progress-track::-webkit-progress-bar {
   font-weight: var(--fw-400);
 }
 
-.mall-typography :is(.panel-scroll-body, .purchase-foot, .dialog-actions) :is(button, .n-button):not(:where(.offline-state *)) {
+.mall-typography :is(.panel-scroll-body, .dialog-actions) :is(button, .n-button):not(:where(.offline-state *, .empty-state *)) {
   font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-400);
 }

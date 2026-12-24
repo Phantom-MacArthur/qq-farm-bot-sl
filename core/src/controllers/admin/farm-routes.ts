@@ -546,8 +546,8 @@ function mountFarmRoutes(app: Application, ctx: AdminContext): void {
         if (!id) return res.status(400).json({ ok: false });
 
         try {
-            const { opType, landId } = req.body; // 收获和务农也支持传入地块编号数组
-            const data = await ctx.provider.doFarmOp(id, opType, landId);
+            const { opType, landId, seedIds } = req.body;
+            const data = await ctx.provider.doFarmOp(id, opType, opType === 'plant_bag' ? seedIds : landId);
             res.json({ ok: true, data });
         } catch (e: any) {
             handleApiError(res, e);

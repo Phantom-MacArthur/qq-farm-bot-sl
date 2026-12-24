@@ -1,22 +1,29 @@
 <script setup lang="ts">
+import EmptyState from '@/components/ui/EmptyState.vue'
 import type { ActivityTabKey } from '@/stores/activity-center'
+import { useDocumentVisibility, useIntervalFn, useSessionStorage } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { isAccountOfflineCode } from '@/api'
 import { ChuanshuMapTab, ChuanshuMemoryTab, ChuanshuTripTab } from '@/components/activity/gameplays/chuanshu'
 import PetTravelSettings from '@/components/pet/PetTravelSettings.vue'
+import OfflineState from '@/components/ui/OfflineState.vue'
 import { usePanelFloatingScrollbars } from '@/composables/useFloatingScrollbar'
+import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
+import { useToastStore } from '@/stores/toast'
 import { useTravelStore } from '@/stores/travel'
 
 type TravelTab = Extract<ActivityTabKey, 'trip' | 'map' | 'memory'> | 'coop' | 'diary' | 'settings'
 
 const accountStore = useAccountStore()
 const travelStore = useTravelStore()
+const toast = useToastStore()
 const { currentAccountId, currentAccount } = storeToRefs(accountStore)
 const { activity, loading, error, pending } = storeToRefs(travelStore)
 
 /** 接受邀请后待出发的同游伙伴：服务端没有独立的「接受」接口，出发时把 uid + 邀请码一起带上即可。 */
-const companion = ref<{ uid: string, inviteCode: string, nickname: string } | null>(null)
+const companion = ref<{ uid: string, tripNumber: number, inviteCode: string, nickname: string } | null>(null)
 
 const TABS: Array<{ key: TravelTab, label: string }> = [
   { key: 'trip', label: '出发' },
@@ -27,7 +34,12 @@ const TABS: Array<{ key: TravelTab, label: string }> = [
   { key: 'settings', label: '设置' },
 ]
 
-const activeTab = ref<TravelTab>('trip')
+const activeTab = useSessionStorage<TravelTab>('pet-travel:active-tab', 'trip')
+const coopRefreshing = ref(false)
+const visibility = useDocumentVisibility()
+const presence = useAccountPanelPresence()
+const showOffline = computed(() => activeTab.value !== 'settings'
+  && (presence.value === 'offline' || (!activity.value && isAccountOfflineCode(error.value))))
 const travelPanel = ref<HTMLElement | null>(null)
 usePanelFloatingScrollbars(travelPanel, panel => (
   panel.classList.contains('pet-travel__body--outer-scrollbar')
@@ -44,47 +56,101 @@ const pendingMap = computed<Record<string, boolean>>(() => pending.value ?? {})
 async function refresh() {
   const id = accountId()
   const tab = activeTab.value
-  if (!id || tab === 'settings')
-    return
-  if (travelStore.loadedAccountId !== id) {
-    await travelStore.load(id, true)
-    return
-  }
+  if (!id || tab === 'settings' || presence.value === 'offline')
+    return false
+  if (travelStore.loadedAccountId !== id)
+    return loading.value ? false : travelStore.load(id, true)
   const stillRelevant = () => activeTab.value === tab && accountId() === id
   const section = tab === 'map' || tab === 'memory' || tab === 'diary' ? 'memory' : 'trip'
-  await travelStore.loadSection(id, section, stillRelevant)
-  if (tab === 'coop' && stillRelevant())
-    await travelStore.loadInvites(id, stillRelevant)
+  const updated = await travelStore.loadSection(id, section, stillRelevant)
+  if (tab === 'coop' && stillRelevant()) {
+    const invitesUpdated = await travelStore.loadInvites(id, stillRelevant)
+    return updated && invitesUpdated
+      && activity.value?.invites.sentRead === true && activity.value.invites.receivedRead === true
+  }
+  return updated
+}
+
+async function refreshCoop() {
+  if (coopRefreshing.value)
+    return
+  coopRefreshing.value = true
+  const id = accountId()
+  try {
+    if (!await refresh() && activeTab.value === 'coop' && accountId() === id)
+      toast.warning('部分同游状态未能刷新，请稍后重试')
+  }
+  finally {
+    coopRefreshing.value = false
+  }
 }
 
 async function checkDepartureStatus() {
   const id = accountId()
-  const stillRelevant = () => activeTab.value === 'trip' && accountId() === id
+  const selectedCompanion = companion.value
+  const stillRelevant = () => activeTab.value === 'trip' && accountId() === id && companion.value === selectedCompanion
   const loaded = travelStore.loadedAccountId === id
     ? await travelStore.loadSection(id, 'trip', stillRelevant)
     : await travelStore.load(id, true)
   if (!stillRelevant())
     return undefined
-  return loaded ? activity.value : null
+  if (!loaded)
+    return null
+
+  if (selectedCompanion) {
+    const invitesLoaded = await travelStore.loadInvites(id, stillRelevant)
+    if (!stillRelevant())
+      return undefined
+    const invites = activity.value?.invites
+    if (!invitesLoaded || !invites?.receivedRead) {
+      toast.warning('暂时无法确认同游邀请，请稍后重试')
+      return undefined
+    }
+    const invitation = invites.received.find(row => row.uid === selectedCompanion.uid
+      && row.state === selectedCompanion.tripNumber && row.inviteCode === selectedCompanion.inviteCode)
+    if (!invitation) {
+      companion.value = null
+      activeTab.value = 'coop'
+      toast.warning('这条同游邀请已失效，请重新选择邀请')
+      return undefined
+    }
+  }
+
+  return activity.value
 }
 
-void travelStore.load(accountId())
+if (activeTab.value === 'coop' && travelStore.loadedAccountId === accountId())
+  void refresh()
+else
+  void travelStore.load(accountId())
+useReconnectRefresh(refresh, presence)
 
-watch(activeTab, () => {
-  if (travelStore.loadedAccountId === accountId())
+watch(activeTab, () => { void refresh() })
+useIntervalFn(() => {
+  if (activeTab.value === 'coop' && visibility.value === 'visible' && !coopRefreshing.value)
+    void refresh()
+}, 30_000)
+watch(visibility, (visible) => {
+  if (visible === 'visible' && activeTab.value === 'coop' && !coopRefreshing.value)
     void refresh()
 })
 
-watch(currentAccountId, (nextId) => {
+watch(currentAccountId, (nextId, previousId) => {
   companion.value = null
-  activeTab.value = 'trip'
+  if (previousId && nextId)
+    activeTab.value = 'trip'
   // 切换账号时同步清空上一账号的页面快照，再为新账号发起全量初始化。
   void travelStore.load(String(nextId || ''), true)
 }, { flush: 'sync' })
 
-function place(input: { foodId: string, foodCount?: number, toyId: string, dogId: string, companionUid?: string, inviteCode?: string }) {
+function place(input: { foodId: string, foodCount?: number, toyId: string, dogId: string, companionUid?: string, companionTripNumber?: number, inviteCode?: string }) {
   const id = accountId()
-  travelStore.place(id, input).then((result) => {
+  travelStore.place(id, input, () => {
+    if (id !== accountId() || companion.value?.inviteCode !== input.inviteCode)
+      return
+    companion.value = null
+    activeTab.value = 'coop'
+  }).then((result) => {
     if (result && id === accountId())
       companion.value = null
   }).catch(() => {})
@@ -95,7 +161,7 @@ function place(input: { foodId: string, foodCount?: number, toyId: string, dogId
  * 仍可对空闲狗 DeployDog），所以只有当选中的出游狗就是看家那只时才需要
  * WithdrawDog → PlaceItem；否则直接出发，别把用户正在看家的狗收掉。
  */
-async function recallAndPlace(input: { foodId: string, foodCount?: number, toyId: string, dogId: string, companionUid?: string, inviteCode?: string }) {
+async function recallAndPlace(input: { foodId: string, foodCount?: number, toyId: string, dogId: string, companionUid?: string, companionTripNumber?: number, inviteCode?: string }) {
   const id = accountId()
   const guardId = String(activity.value?.guardDogId || '')
   if (guardId && guardId === String(input.dogId)) {
@@ -182,7 +248,7 @@ function markCardsRead(ids: string[]) {
     return
   travelStore.markCardsRead(accountId(), ids)
 }
-function joinPartner(partner: { uid: string, inviteCode: string, nickname: string }) {
+function joinPartner(partner: { uid: string, tripNumber: number, inviteCode: string, nickname: string }) {
   companion.value = partner
   activeTab.value = 'trip'
 }
@@ -211,9 +277,10 @@ function invite(uid: string) {
       </button>
     </nav>
 
-    <div v-if="!currentAccountId || (activeTab !== 'settings' && !activity)" class="pet-travel__state-layout">
-      <div v-if="!currentAccountId" class="pet-travel__state">
-        请先选择账号
+    <div v-if="!currentAccountId || showOffline || (activeTab !== 'settings' && !activity)" class="pet-travel__state-layout">
+      <EmptyState v-if="!currentAccountId" title="请先选择账号" icon="i-carbon-user-avatar" />
+      <div v-else-if="showOffline" class="page-card-surface">
+        <OfflineState />
       </div>
       <div v-else-if="loading || !error" class="pet-travel__state" role="status">
         <span class="sr-only">正在读取旅行状态…</span>
@@ -252,6 +319,8 @@ function invite(uid: string) {
         :self-name="currentAccount?.nick || currentAccount?.name"
         :letter-log="travelStore.letterLog"
         :check-departure-status="checkDepartureStatus"
+        :coop-refreshing="coopRefreshing"
+        @refresh-coop="refreshCoop"
         @place="place"
         @recall-place="recallAndPlace"
         @invite="invite"
@@ -350,9 +419,9 @@ function invite(uid: string) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 48px 16px;
-  font-size: var(--ui-font-size-small-13);
+  gap: 12px;
+  padding: 12px 16px;
+  font-size: var(--ui-font-size-tiny-12);
   color: var(--ui-muted);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);

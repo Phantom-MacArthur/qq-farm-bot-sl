@@ -52,7 +52,8 @@ const MODULE_ACTIONS: Record<keyof typeof AUTOMATION_MODULE_DEFAULTS, BooleanAct
         ...Object.keys(FARM_DAILY_DEFAULTS) as Array<keyof typeof FARM_DAILY_DEFAULTS>,
         ...MUGE_REWARD_KEYS,
         'solar_calendar_claim_events', 'solar_calendar_claim_seasons', 'solar_calendar_answer_quiz',
-        'ranch_task', 'ranch_illustrated', 'ranch_share', 'ranch_daily_benefit', 'ranch_coupon_gift_buy',
+        'ranch_task', 'ranch_illustrated', 'ranch_share', 'ranch_daily_benefit',
+        'ranch_lab_auto', 'ranch_decor_place', 'ranch_decor_gift', 'ranch_coupon_gift_buy',
         'ranch_market_organic', 'ranch_market_organic_poop', 'ranch_market_organic_pinecone',
     ],
 };

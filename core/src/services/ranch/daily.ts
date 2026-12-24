@@ -53,9 +53,9 @@ function rewardText(rewards: any[]): string {
     return (rewards || []).map((item: any) => `${item.name} ×${item.count}`).join('、');
 }
 
-/** 回包无法确认时不自动重发，当日停止，等待人工刷新核对。 */
+/** 回包无法确认时不自动重发，当日停止。 */
 function isUnknown(error: any): boolean {
-    return error?.outcomeUnknown === true || ['RANCH_RESULT_UNKNOWN', 'PENDING_CONFIRMATION'].includes(error?.code);
+    return error?.outcomeUnknown === true || error?.code === 'RANCH_RESULT_UNKNOWN';
 }
 
 async function claimShare(): Promise<void> {

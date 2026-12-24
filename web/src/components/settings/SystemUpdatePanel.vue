@@ -4,6 +4,7 @@ import type { ReleasesSummary, RollbackReleaseItem } from '@/components/settings
 import { NPopover } from 'naive-ui/es/popover'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
 import GitRollbackPanel from '@/components/settings/GitRollbackPanel.vue'
 import ReleaseRollbackPanel from '@/components/settings/ReleaseRollbackPanel.vue'
@@ -330,13 +331,11 @@ onBeforeUnmount(() => {
       </template>
     </SettingsPanel>
 
-    <ConfirmModal
+    <ActionConfirmDialog
       :show="confirmApplyOpen"
       :loading="action === 'apply'"
       title="确认更新助手"
       message="开始后台更新后，切换版本时面板可能短暂断开。"
-      confirm-text="开始更新"
-      type="primary"
       @cancel="!action && (confirmApplyOpen = false)"
       @confirm="runAction('apply')"
     />
@@ -347,7 +346,6 @@ onBeforeUnmount(() => {
       title="确认按 Git 提交回滚"
       compact
       :message="`准备提交 ${gitRollbackTarget?.shortCommit || ''} 对应的前后端。校验通过后再切换，面板可能短暂重连。`"
-      confirm-text="确认"
       type="primary"
       @cancel="!action && (gitRollbackTarget = null)"
       @confirm="runAction('rollback-git')"

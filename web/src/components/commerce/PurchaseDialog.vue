@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { MallGoodsDto } from '@/stores/commerce'
 import { useEventListener } from '@vueuse/core'
-import { NButton } from 'naive-ui/es/button'
 import { computed, ref, watch } from 'vue'
 import { formatCompactAmount } from '@/utils/format-number'
 import { purchaseMaxCount } from '@/utils/purchase-count'
 import CommerceItemImage from './CommerceItemImage.vue'
 import TradeQuantityInput from './TradeQuantityInput.vue'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 type PurchaseItem = Pick<MallGoodsDto['price'], 'name' | 'image'> & { id: number | string, count: number | string }
 type PurchaseGoods = Pick<MallGoodsDto, 'name' | 'isFree' | 'purchasable' | 'originalPrice'> & {
@@ -123,12 +123,8 @@ function setCount(value: number) {
         </p>
       </div>
 
-      <footer class="purchase-foot">
-        <NButton type="primary" :loading="pending" :disabled="pending || maxCount < 1 || insufficient || balanceUnknown || !goods.purchasable" @click="emit('confirm', count)">
-          {{ pending ? '购买中' : '确认' }}
-        </NButton>
-        <NButton :disabled="pending" @click="emit('close')">取消</NButton>
-      </footer>
+      <TradeDialogActions :loading="pending" :disabled="maxCount < 1 || insufficient || balanceUnknown || !goods.purchasable"
+        @confirm="emit('confirm', count)" @cancel="emit('close')" />
     </section>
     </div>
   </Teleport>

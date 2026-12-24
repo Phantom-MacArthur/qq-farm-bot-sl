@@ -329,7 +329,7 @@ async function purchaseProps(goodsIdInput: unknown, countInput: unknown, expecte
         if (rewards.length !== 1 || rewards[0].id !== goods.rewards[0].id || rewards[0].count !== rewardAmount
             || costs.some((item: any) => item.id !== goods.price.id)
             || costs.reduce((sum: number, item: any) => sum + item.count, 0) !== amount) {
-            throw businessError('SHOP_RESULT_UNCONFIRMED', '购买回包与商品不一致，请刷新确认，勿重复购买');
+            throw businessError('SHOP_RESULT_UNCONFIRMED', '购买回包与商品不一致，本次购买结果未确认');
         }
         let catalog = null;
         try { catalog = await getPropsShop(); } catch {}
@@ -518,7 +518,7 @@ async function purchasePetShop(goodsIdInput: unknown, countInput: unknown, expec
         if (rewards.length !== 1 || rewards[0].id !== goods.rewards[0].id || rewards[0].count !== rewardAmount
             || costs.some((item: any) => item.id !== goods.price.id)
             || costs.reduce((sum: number, item: any) => sum + item.count, 0) !== amount) {
-            throw businessError('SHOP_RESULT_UNCONFIRMED', '购买回包与商品不一致，请刷新确认，勿重复购买');
+            throw businessError('SHOP_RESULT_UNCONFIRMED', '购买回包与商品不一致，本次购买结果未确认');
         }
         let catalog = null;
         try { catalog = await getPetShop(); } catch {}
@@ -628,7 +628,7 @@ async function purchaseMysteryOffer(
         guard();
         if (!mysteryShopService.reserveMysteryShopSubmission(accountId, visitKey)) throw alreadySubmitted();
         // 标记后不做任何可重试的回滚：即使发送或复查失败，也无法排除已经扣款。
-        const unconfirmed = () => businessError('MYSTERY_PURCHASE_NOT_CONFIRMED', '购买结果未确认，请勿重复下单');
+        const unconfirmed = () => businessError('MYSTERY_PURCHASE_NOT_CONFIRMED', '本次购买结果未确认');
         const confirmation = mysteryShopService.watchPurchase(offer, socket);
         try {
             await mysteryShopService.buy(npcId, confirmation.onSent);

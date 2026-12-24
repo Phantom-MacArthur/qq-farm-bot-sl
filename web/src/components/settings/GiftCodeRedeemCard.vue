@@ -4,8 +4,8 @@ import { storeToRefs } from 'pinia'
 import api, { getApiErrorMessage } from '@/api'
 import { useAccountStore } from '@/stores/account'
 import { getAccountRuntimeStatus, isAccountActive } from '@/utils/account-runtime'
-import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const emit = defineEmits<{ cancel: [] }>()
 
@@ -213,14 +213,7 @@ onMounted(() => {
         :disabled="submitting"
         @keyup.enter="redeem"
       />
-      <div class="flex shrink-0 justify-end gap-2">
-        <BaseButton variant="primary" size="sm" :loading="submitting" :disabled="submitting || selectedCount === 0" @click="redeem">
-          确定
-        </BaseButton>
-        <BaseButton variant="secondary" size="sm" :disabled="submitting" @click="emit('cancel')">
-          取消
-        </BaseButton>
-      </div>
+      <TradeDialogActions flush :loading="submitting" :disabled="selectedCount === 0" @confirm="redeem" @cancel="emit('cancel')" />
     </div>
 
     <div v-if="summary" class="rounded-md bg-green-50 px-3 py-2 ui-text-tiny-12 text-green-700 dark:bg-green-900/20 dark:text-green-300">

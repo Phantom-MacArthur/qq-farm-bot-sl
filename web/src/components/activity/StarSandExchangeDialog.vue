@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ShopDto, ShopGoodsDto } from '@/stores/activity-center'
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const props = defineProps<{
   open: boolean
@@ -154,7 +155,7 @@ onBeforeUnmount(() => unlockPage(false))
       <div v-if="open && goods" class="exchange-overlay" role="presentation" @mousedown.self="close">
         <section
           ref="dialog"
-          class="exchange-dialog"
+          class="exchange-dialog ui-dialog-stack"
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"
@@ -239,14 +240,7 @@ onBeforeUnmount(() => unlockPage(false))
           <p :id="descriptionId" class="confirmation-copy">
             请再次确认商品和数量。确认后将立即扣除星砂并发放奖励。
           </p>
-          <div class="dialog-actions">
-            <button type="button" class="confirm-button" :disabled="busy || !validQuantity" @click="confirm">
-              {{ busy ? '兑换中…' : `确认兑换 ${validQuantity ? quantity : ''} 份` }}
-            </button>
-            <button type="button" class="cancel-button" :disabled="busy" @click="close">
-              取消
-            </button>
-          </div>
+          <TradeDialogActions flush :loading="busy" :disabled="!validQuantity" @confirm="confirm" @cancel="close" />
         </section>
       </div>
     </Transition>
@@ -270,7 +264,6 @@ onBeforeUnmount(() => unlockPage(false))
   width: min(390px, 100%);
   max-height: 100%;
   overflow-y: auto;
-  padding: 20px;
   border: 3px solid #83cdec;
   border-radius: 22px;
   color: #eefaff;
@@ -287,7 +280,7 @@ onBeforeUnmount(() => unlockPage(false))
   display: flex;
   justify-content: center;
   align-items: center;
-  padding-block-end: 15px;
+  gap: 12px;
 }
 .exchange-dialog h2 {
   margin: 0;
@@ -297,9 +290,7 @@ onBeforeUnmount(() => unlockPage(false))
   text-shadow: 0 2px 3px #664a18;
 }
 .close-button {
-  position: absolute;
-  top: -10px;
-  right: -9px;
+  flex: none;
   width: 38px;
   height: var(--ui-content-item-control-height-30);
   padding: 0;
@@ -315,7 +306,7 @@ onBeforeUnmount(() => unlockPage(false))
 }
 .goods-summary {
   display: flex;
-  gap: 13px;
+  gap: 12px;
   padding: 12px;
   border: 1px solid rgba(167, 225, 250, 0.45);
   border-radius: 15px;
@@ -365,18 +356,15 @@ onBeforeUnmount(() => unlockPage(false))
   color: #cdeafb;
   background: rgba(5, 33, 83, 0.42);
 }
-.balance-row-spacing {
-  padding: 12px 2px 8px;
-}
 .balance-row b {
   color: #fff0a6;
 }
 .quantity-section {
-  padding: 4px 2px;
+  display: grid;
+  gap: 12px;
 }
 .quantity-section label {
   display: block;
-  padding-block-end: 7px;
   font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-700);
 }
@@ -427,9 +415,6 @@ onBeforeUnmount(() => unlockPage(false))
   background: rgba(7, 30, 78, 0.42);
   font-size: var(--ui-font-size-tiny-12);
 }
-.totals-spacing {
-  padding: 5px 0 0;
-}
 .totals span {
   display: flex;
   justify-content: space-between;
@@ -439,37 +424,10 @@ onBeforeUnmount(() => unlockPage(false))
   color: #fff0a4;
 }
 .confirmation-copy {
-  padding: 12px 5px;
   color: #bcd9e8;
   font-size: var(--ui-font-size-tiny-12);
   line-height: 1.55;
   text-align: center;
-}
-.dialog-actions {
-  display: grid;
-  grid-template-columns: 1fr 1.5fr;
-  gap: 9px;
-}
-.dialog-actions button {
-  min-height: var(--ui-content-item-control-height-30);
-  border-radius: 12px;
-  font-weight: var(--fw-700);
-  cursor: pointer;
-}
-.dialog-actions button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-.cancel-button {
-  border: 1px solid #80b8d6;
-  color: #d9eff9;
-  background: rgba(20, 70, 122, 0.68);
-}
-.confirm-button {
-  border: 2px solid #fff0a2;
-  color: #66440c;
-  background: linear-gradient(#fff6b8, #e7b94f);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.24);
 }
 button:focus-visible,
 input:focus-visible {
@@ -497,9 +455,6 @@ input:focus-visible {
     align-items: flex-start;
     padding-top: 12px;
     padding-bottom: 12px;
-  }
-  .exchange-dialog {
-    padding: 15px;
   }
   .goods-picture {
     width: 78px;

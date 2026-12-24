@@ -10,12 +10,12 @@ export {};
 const { RANCH_SWITCH_KEYS, RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_SWITCH_BY_CURRENCY, RANCH_NEAR_HARVEST_MS, isRanchMarketEnabled } = require('../../config/ranch-automation');
 const { getAutomation, getRanchFriendBlacklist, getStealDelaySeconds } = require('../../models/store');
 const { inScene, isUnlocked } = require('./transport');
-const { loadRaw, isPendingShed, shedAwaitingActivation, snapshot, inventory, catalog, market, readMarketRotation, balance } = require('./state');
-const { animalMap, cubMap, quantity } = require('./model');
+const { loadRaw, isPendingShed, isPendingLab, shedAwaitingActivation, snapshot, inventory, catalog, market, readMarketRotation, balance } = require('./state');
+const { animalMap, cubMap, quantity, levelInfo } = require('./model');
+const { labFacility, LAB_REQUIRED_LEVEL } = require('./lab');
 const { prepareAction, operate } = require('./actions');
 const { getServerTimeSec, log, randomDelay } = require('../../utils/utils');
 const { getShopGoodsById } = require('../../config/gameConfig');
-const reservations = require('./operation-state');
 const { getAmbientSendContext, runWithSendContext } = require('./context');
 const daily = require('./daily');
 const interactions = require('./friends');
@@ -40,6 +40,7 @@ const BOOK_CHECKS = [['normal', 'ranch_illustrated_normal'], ['giant', 'ranch_il
 let nextRewardAttemptAt = 0;
 let shedCheckPending = true;
 let shedNotifyRevision = 0;
+let labActivationPending = true;
 const PATROL_SLICE_MS = 5000;
 const SCENE_REENTRY_MS = 20_000;
 const FRIEND_STATUS_FRESH_MS = 10_000;
@@ -104,18 +105,25 @@ function reportFriendOutcome(outcome: any, name: string): void {
     });
 }
 
-function wakeRanchCheck(key: string): void {
-    if (enabled(key) && !cycleStartedAt && Date.now() >= retryAt) {
+function wakeRanchCheck(): void {
+    if (isUnlocked() && !cycleStartedAt && Date.now() >= retryAt) {
         nextCheckAt = Math.min(nextCheckAt, lastCycleEndAt + SCENE_REENTRY_MS);
     }
 }
 
 function noteRanchFacilities(facilities: any[]): boolean {
-    if (!facilities.some(isPendingShed)) return false;
+    // 服务端已确认解锁时，可取消仅为设施解锁安排的巡查。
+    const wasLabPending = labActivationPending;
+    const wasShedPending = shedCheckPending;
+    if (labFacility({ cells: { facilities } })?.state === 1) labActivationPending = false;
+    if (!facilities.some(isPendingShed)) {
+        if (facilities.some(facility => facility.module_type === 7 && facility.state === 1)) shedCheckPending = false;
+        return wasLabPending !== labActivationPending || wasShedPending !== shedCheckPending;
+    }
     shedNotifyRevision++;
-    if (shedCheckPending) return false;
+    if (shedCheckPending) return wasLabPending !== labActivationPending;
     shedCheckPending = true;
-    wakeRanchCheck('ranch_activate_shed');
+    wakeRanchCheck();
     return true;
 }
 
@@ -159,7 +167,7 @@ function ownRoutinePending(auto: RanchAutomationConfig): boolean {
         'ranch_task', 'ranch_illustrated', 'ranch_share', 'ranch_daily_benefit', 'ranch_coupon_gift_buy', 'ranch_activate_shed', 'ranch_grass_buy',
         'ranch_market_organic', 'ranch_friend_patrol', ...RANCH_MARKET_SWITCH_KEYS,
     ].includes(key) && auto[key]);
-    return !!(cycleStartedAt || work || auto.ranch_activate_shed && shedCheckPending
+    return !!(cycleStartedAt || work || labActivationPending || shedCheckPending
         || isRanchMarketEnabled(auto) && marketCheckPending);
 }
 
@@ -393,7 +401,7 @@ async function run(options: RoutineOptions = {}): Promise<void> {
             let raw = rewardsOnly ? null : await loadRaw(cells);
             const available = (id: number) => {
                 const funds = balance(raw.bag, id);
-                return BigInt(funds.total) - BigInt(funds.locked) - BigInt(reservations.forCurrentAccount().reserved(`item:${id}`));
+                return BigInt(funds.total) - BigInt(funds.locked);
             };
             let nextActionAt = Infinity;
             const updateDeadline = (reopenOwn = false) => {
@@ -443,7 +451,9 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                 const feedStage: RanchFeedStage | undefined = feedStageKey ? getAutomation()[feedStageKey] : undefined;
                 const canLabel = key === 'ranch_feed_organic' ? '有机罐头'
                     : key === 'ranch_feed_normal' ? (feedStage === 'longest' ? '普通罐头（仅最长阶段）' : '普通罐头') : '';
-                const isEnabled = () => enabled(key) && (key !== 'ranch_grass_buy' || enabled('ranch_grass'))
+                const isFreeActivation = action === 'activateFacility' || action === 'activateShed';
+                const isEnabled = () => (isFreeActivation ? isUnlocked() : enabled(key))
+                    && (key !== 'ranch_grass_buy' || enabled('ranch_grass'))
                     && (!feedStageKey || getAutomation()[feedStageKey] === feedStage);
                 if (!isEnabled()) return false;
                 const step = `${action}:${JSON.stringify(input)}${progress === undefined ? '' : `:${progress}`}`;
@@ -453,7 +463,8 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                 try {
                     const quote = await prepareAction(action, input, feedStage);
                     label = quote.label;
-                    if (quote.skipped || currency && quote.costItems.some((cost: any) => cost.id !== currency)
+                    if (quote.skipped || isFreeActivation && quote.costItems.length > 0
+                        || currency && quote.costItems.some((cost: any) => cost.id !== currency)
                         || expectedRewardId !== undefined && (quote.rewards.length !== 1 || Number(quote.rewards[0].id) !== expectedRewardId)) {
                         if (canLabel) logCanFeed(canLabel, quote.message || '本轮未找到喂养目标', 'skipped');
                         completedSteps.add(step);
@@ -486,10 +497,10 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                     }
                     return true;
                 } catch (error: any) {
-                    // 状态或余额变化交给下一次巡查重新报价；已发出但结果未知的写入由持久账本保护。
+                    // 状态或余额变化交给下一次巡查重新报价。
                     const canBucketFull = action === 'useCan' && error.code === 1003002
                         && /罐头容器已(?:达到上限|满)/.test(error.errorMessage ?? error.message);
-                    if (canBucketFull || ['INSUFFICIENT_BALANCE', 'RESERVE_PROTECTED', 'PENDING_CONFIRMATION', 'RANCH_OFFER_CHANGED', 'RANCH_EXCHANGE_UNAVAILABLE', 'GOODS_UNAVAILABLE', 'RANCH_STATE_CHANGED'].includes(error.code)) {
+                    if (canBucketFull || ['INSUFFICIENT_BALANCE', 'RANCH_OFFER_CHANGED', 'RANCH_EXCHANGE_UNAVAILABLE', 'GOODS_UNAVAILABLE', 'RANCH_STATE_CHANGED', 'RANCH_FEED_UNCONFIRMED', 'RANCH_DECOR_FULL', 'RANCH_DECOR_NOT_FOUND', 'RANCH_DECOR_NO_GIFT', 'RANCH_LAB_LOCKED', 'RANCH_LAB_EXHAUSTED'].includes(error.code)) {
                         completedSteps.add(step);
                         markStep(action);
                         if (canLabel) logCanFeed(canLabel, `暂未执行：${error.message}`, 'skipped');
@@ -598,12 +609,15 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                 }
             });
 
-            if (enabled('ranch_activate_shed')) {
+            {
                 const shed = shedAwaitingActivation(raw);
                 if (shed) {
                     shedCheckPending = true;
-                    if (await act('ranch_activate_shed', 'activateShed', { facilityId: quantity(shed.instance_id) })) shedCheckPending = false;
-                } else if (shedNotifyAtStart === shedNotifyRevision) shedCheckPending = false;
+                    await act('ranch_activate_shed', 'activateShed', { facilityId: quantity(shed.instance_id) });
+                }
+                if (shedNotifyAtStart === shedNotifyRevision) {
+                    shedCheckPending = !raw.cells.facilities.some((facility: any) => facility.module_type === 7 && facility.state === 1);
+                }
             }
 
             await phase('upgrade', async () => {
@@ -616,6 +630,53 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                             await act('ranch_upgrade', 'upgrade', { facilityId: facility.id }, 1007);
                         }
                     }
+                }
+            });
+
+            await phase('lab-activation', async () => {
+                const facility = labFacility(raw);
+                if (facility && isPendingLab(facility) && levelInfo(Number(balance(raw.bag, 1102).total)).level >= LAB_REQUIRED_LEVEL) {
+                    await act('ranch_lab_activation', 'activateFacility', { facilityId: quantity(facility.instance_id) });
+                }
+                labActivationPending = labFacility(raw)?.state !== 1;
+            });
+
+            await phase('lab', async () => {
+                if (!enabled('ranch_lab_auto')) return;
+                const lab = require('./lab');
+                const info = await lab.getLabInfo(raw, levelInfo(Number(balance(raw.bag, 1102).total)).level);
+                if (!info.active || info.remaining <= 0) return;
+                const plan = lab.buildLabAutoPlan(info.animals);
+                const used = Number(info.freeUsed || 0) + Number(info.paidUsed || 0);
+                const total = Number(info.freeTotal || 0) + Number(info.paidTotal || 0);
+                for (let index = used; index < plan.length && index < total; index++) {
+                    const target = plan[index];
+                    if (!target) break;
+                    checkpoint();
+                    const progressed = await act('ranch_lab_auto', 'research', { animalId: target.id }, undefined,
+                        `lab:${info.resetTimeMs}:${index}`, Number(target.shineItemId));
+                    if (!progressed) break;
+                }
+            });
+
+            await phase('decor-place', async () => {
+                if (!enabled('ranch_decor_place')) return;
+                const decor = require('./decor');
+                const panel = await decor.getRanchDecorPanel(raw);
+                let remaining = panel.limit - panel.placedCount;
+                if (remaining <= 0 || !panel.available.length) return;
+                for (const candidate of decor.sortPlaceCandidates(panel.available)) {
+                    if (remaining <= 0) break;
+                    if (await act('ranch_decor_place', 'placeDecor', { uid: candidate.uid })) remaining--;
+                }
+            });
+
+            await phase('decor-gift', async () => {
+                if (!enabled('ranch_decor_gift')) return;
+                const decor = require('./decor');
+                const panel = await decor.getRanchDecorPanel(raw);
+                for (const entry of panel.placed.filter((row: any) => row.pendingGifts > 0)) {
+                    await act('ranch_decor_gift', 'claimDecorReward', { slot: entry.slot });
                 }
             });
 
@@ -790,7 +851,7 @@ async function run(options: RoutineOptions = {}): Promise<void> {
 
             await claimDailyRewards();
             lastCycleEndAt = Date.now();
-            const shedDue = enabled('ranch_activate_shed') && shedCheckPending && shedNotifyAtStart !== shedNotifyRevision;
+            const shedDue = shedCheckPending && shedNotifyAtStart !== shedNotifyRevision;
             const nextRoutine = Math.min(nextCheckAt, nextActionAt, cycleChanged ? lastCycleEndAt + 30_000 : Infinity);
             nextCheckAt = Math.max(lastCycleEndAt + SCENE_REENTRY_MS, shedDue ? lastCycleEndAt : nextRoutine);
             nextRewardAttemptAt = lastCycleEndAt + SCENE_REENTRY_MS;
@@ -830,6 +891,7 @@ module.exports = {
         resetFriendCycle();
         shedCheckPending = true;
         shedNotifyRevision++;
+        labActivationPending = true;
         retryAt = 0;
         resetCycle();
     },

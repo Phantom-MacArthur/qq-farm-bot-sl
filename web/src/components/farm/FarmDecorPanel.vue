@@ -3,6 +3,7 @@ import { decorPurchaseBlock, decorPurchaseGoods, formatMallLimit } from '@/utils
 import type { ShopDecorDto } from '@/stores/commerce'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { isAccountOfflineCode } from '@/api'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
 import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
@@ -10,6 +11,8 @@ import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import OfflineState from '@/components/ui/OfflineState.vue'
+import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
 import { useToastStore } from '@/stores/toast'
@@ -37,6 +40,8 @@ const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { decor, decorLoading, equippingSkinId, purchasingGoodsId, error, decorError, notice } = storeToRefs(commerceStore)
+const presence = useAccountPanelPresence()
+const isOffline = computed(() => presence.value === 'offline' || isAccountOfflineCode(decorError.value))
 const keyword = ref('')
 const selectedPart = ref(0)
 const partNames = ['全部', '小屋', '木牌', '栅栏', '盆栽', '狗屋', '仓库', '道路', '围栏', '远山']
@@ -127,19 +132,24 @@ async function load(manual = false) {
     return
   if (result)
     toast.success('装扮列表已刷新')
-  else
+  else if (!isOffline.value)
     toast.error(decorError.value || '装扮列表刷新失败')
 }
 watch(currentAccountId, () => {
   selectedGoodsId.value = null
   load()
 }, { immediate: true })
+watch(isOffline, (offline) => {
+  if (offline)
+    selectedGoodsId.value = null
+})
+useReconnectRefresh(() => load(), presence)
 </script>
 
 <template>
-  <DecorShopFrame class="mall-typography" :loading="decorLoading" :disabled="!currentAccountId || busy" @refresh="load(true)">
+  <DecorShopFrame class="mall-typography" :loading="decorLoading" :disabled="!currentAccountId || isOffline || busy" @refresh="load(true)">
     <template #toolbar>
-      <CommerceShopBar class="scene-decor-toolbar" :currencies="decor?.currencies" :loading="decorLoading" :disabled="!currentAccountId || busy" @refresh="load(true)">
+      <CommerceShopBar class="scene-decor-toolbar" :currencies="decor?.currencies" :loading="decorLoading" :disabled="!currentAccountId || isOffline || busy" @refresh="load(true)">
         <template #after-currencies>
           <div class="scene-decor-filters">
             <BaseInput v-model="keyword" type="search" clearable placeholder="输入名称搜索" />
@@ -149,6 +159,7 @@ watch(currentAccountId, () => {
       </CommerceShopBar>
     </template>
     <EmptyState v-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
+    <OfflineState v-else-if="isOffline" />
     <EmptyState v-else-if="decorError && !items.length" bare title="场景装扮加载失败" :description="decorError" icon="i-carbon-warning" tone="error" />
     <EmptyState v-else-if="!visibleGroups.length" bare :title="decorLoading ? '正在读取场景装扮' : items.length ? '没有匹配的装扮' : '暂无场景装扮'" />
     <template v-else>
@@ -196,6 +207,11 @@ watch(currentAccountId, () => {
   flex: 1 1 100%;
   flex-wrap: wrap;
 }
+/* 无货币时保留标题栏模板的 12px 内边距，去掉空占位额外产生的间隙。 */
+.scene-decor-toolbar > :deep(span:first-child:empty) {
+  display: none;
+}
+
 .scene-decor-filters {
   display: flex;
   flex: 1 1 auto;

@@ -27,7 +27,7 @@ const shopId = ref<number | 'all'>('all')
 const query = ref('')
 const canSlot = ref<number | 'all'>('all')
 const shelf = ref<number | 'all'>('all')
-const { refresh } = useRanchLoader(props.tab, () => ({ shopId: props.tab === 'market' ? undefined : 0 }))
+const { refresh } = useRanchLoader(props.tab === 'cans' ? 'mall' : props.tab, () => ({ shopId: props.tab === 'market' ? undefined : 0 }))
 
 const ACTION = { shop: 'buy', market: 'exchange', cans: 'buyMall' } as const
 const VERB = { shop: '购买', market: '兑换', cans: '购买' } as const
@@ -202,10 +202,9 @@ function submit(count: number) {
       <div class="mall-body panel-scroll-body">
         <div class="mall-content">
           <RanchGate @retry="refresh">
-            <EmptyState v-if="marketAbsent" class="mall-empty--market" title="仓鼠驿站当前未到访" icon="i-carbon-store" />
+            <EmptyState v-if="marketAbsent" title="仓鼠驿站当前未到访" icon="i-carbon-store" />
             <EmptyState
               v-else-if="!goods.length && !loading"
-              :class="{ 'mall-empty--compact': tab === 'cans', 'mall-empty--market': tab === 'market' }"
               bare
               title="没有匹配的商品"
               description="换个分类或关键词试试"
@@ -293,6 +292,10 @@ function submit(count: number) {
   padding: 0;
 }
 
+.mall-body:has(> .mall-content > :is(.empty-state, .offline-state):only-child) {
+  grid-template-rows: 0 auto 0;
+}
+
 .mall-shopbar,
 .mall-content {
   grid-area: 2 / 2;
@@ -304,15 +307,6 @@ function submit(count: number) {
   flex-direction: column;
   gap: 14px;
 }
-
-.empty-state.mall-empty--compact {
-  padding-block: 0;
-}
-
-.empty-state.mall-empty--market {
-  padding: 0;
-}
-
 
 .goods-grid.goods-grid--compact {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 144px), 1fr));

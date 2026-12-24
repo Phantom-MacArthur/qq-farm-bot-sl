@@ -13,6 +13,7 @@ import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useR
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
 import { formatCompactAmount } from '@/utils/format-number'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 
 const accountStore = useAccountStore()
 const commerceStore = useCommerceStore()
@@ -249,14 +250,7 @@ onUnmounted(() => {
               <div><dt>总价</dt><dd>{{ mystery.npc.price.count.toLocaleString() }} {{ mystery.npc.price.name }}</dd></div>
               <div><dt>购买后余额</dt><dd>{{ mystery.npc.price.balance === null ? '暂不可用' : Math.max(0, mystery.npc.price.balance - mystery.npc.price.count).toLocaleString() }}</dd></div>
             </dl>
-            <div class="dialog-actions">
-              <button type="button" class="dialog-confirm" :disabled="mysteryPurchasing || !canPurchase" @click="confirmPurchase">
-                <div v-if="mysteryPurchasing" class="ui-loading-ring" />
-                <div v-else class="i-carbon-shopping-cart-plus" />
-                {{ mysteryPurchasing ? '购买中' : '购买' }}
-              </button>
-              <button type="button" :disabled="mysteryPurchasing" @click="purchaseDialogOpen = false">取消</button>
-            </div>
+            <TradeDialogActions :loading="mysteryPurchasing" :disabled="!canPurchase" @confirm="confirmPurchase" @cancel="purchaseDialogOpen = false" />
           </section>
         </div>
       </Transition>
@@ -622,33 +616,6 @@ onUnmounted(() => {
 .dialog-summary__quantity dd {
   min-width: 0;
 }
-.dialog-actions {
-  display: grid;
-  grid-template-columns: 1fr 1.45fr;
-  gap: 9px;
-}
-.dialog-actions button {
-  height: var(--ui-content-item-control-height-30);
-  border: 1px solid var(--ui-border-strong);
-  border-radius: 10px;
-  color: var(--ui-ink);
-  background: var(--ui-surface);
-  font-weight: var(--fw-700);
-  cursor: pointer;
-}
-.dialog-actions .dialog-confirm {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  border-color: var(--ui-primary);
-  color: white;
-  background: var(--ui-primary-fill);
-}
-.dialog-actions button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
 .merchant-dialog-enter-active,
 .merchant-dialog-leave-active {
   transition: opacity 0.16s ease;
@@ -672,5 +639,4 @@ onUnmounted(() => {
 .dialog-intro { padding: 12px; text-align: center; font-weight: var(--fw-400); }
 .dialog-goods { padding: 0 12px 12px; background: transparent; justify-content: center; }
 .dialog-summary { border-top: 1px solid var(--ui-border); }
-.dialog-actions { padding: 12px; grid-template-columns: 1fr 1fr; }
 </style>

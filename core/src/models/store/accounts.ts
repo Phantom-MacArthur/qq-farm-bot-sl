@@ -181,7 +181,7 @@ function addOrUpdateAccount(acc: Partial<Account> & { avatarUrl?: string; openid
         touchedAccountId = String(id);
         data.accounts.push({
             id: touchedAccountId,
-            name: acc.name || `账号${id}`,
+            name: acc.name ?? `账号${id}`,
             code: acc.code || '',
             platform: acc.platform || 'qq',
             uin: acc.uin ? String(acc.uin) : '',

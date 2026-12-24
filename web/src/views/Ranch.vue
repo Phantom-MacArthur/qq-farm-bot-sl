@@ -31,8 +31,8 @@ const SECTIONS: Record<Section, Tab[]> = {
   ranch: [
     { key: 'animals', label: '我的牧场', icon: 'i-carbon-pet-image-o', panel: RanchAnimalsPanel },
     { key: 'facilities', label: '牧场设施', icon: 'i-carbon-building', panel: RanchFacilitiesPanel },
-    { key: 'lab', label: '动物培育所', icon: 'i-carbon-chemistry', panel: RanchLabPanel },
-    { key: 'decor', label: '装扮', icon: 'i-carbon-star', panel: RanchDecorPanel },
+    { key: 'lab', label: '动物培育', icon: 'i-carbon-chemistry', panel: RanchLabPanel },
+    { key: 'decor', label: '牧场装扮', icon: 'i-carbon-star', panel: RanchDecorPanel },
     { key: 'bag', label: '牧场背包', icon: 'i-carbon-box', panel: RanchBagPanel },
     { key: 'tasks', label: '牧场奖励', icon: 'i-carbon-task', panel: RanchTaskPanel },
   ],

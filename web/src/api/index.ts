@@ -108,7 +108,8 @@ api.interceptors.response.use((response) => {
   const responseData = response?.data
   const skipToast = (response?.config as any)?.skipErrorToast
   if (responseData && typeof responseData === 'object' && responseData.ok === false) {
-    if (reportAccountOfflineResponse(response, responseData.errorCode))
+    if (reportAccountOfflineResponse(response, responseData.errorCode)
+      || reportAccountOfflineResponse(response, getApiErrorMessage(responseData, '')))
       return response
     const message = getApiErrorMessage(responseData, '')
     if (message) {
@@ -122,7 +123,8 @@ api.interceptors.response.use((response) => {
   // Aborting an in-flight request is expected when a modal closes or a QR flow restarts.
   if (axios.isCancel(error) || error?.code === 'ERR_CANCELED')
     return Promise.reject(error)
-  if (error?.response && reportAccountOfflineResponse(error.response, error.response.data?.errorCode))
+  if (error?.response && (reportAccountOfflineResponse(error.response, error.response.data?.errorCode)
+    || reportAccountOfflineResponse(error.response, getApiErrorMessage(error, ''))))
     return Promise.reject(error)
 
   const toast = useToastStore()

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
 import { NButton } from 'naive-ui/es/button'
-import { NCard } from 'naive-ui/es/card'
-import { NModal } from 'naive-ui/es/modal'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import { NPopover } from 'naive-ui/es/popover'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, ref, watch } from 'vue'
@@ -65,7 +64,7 @@ function formatBuffLevelState(bonus: any) {
   if (Number(bonus?.level) <= Number(book.value?.level || 0))
     return '已达成'
   const level = illustratedLevelMap.value.get(Number(bonus?.level) || 0) as any
-  return level?.progress ? `${level.progress} 进度` : '未达成'
+  return level?.progress ? `${level.progress} 评分` : '未达成'
 }
 
 const filters = computed(() => [
@@ -119,7 +118,7 @@ const progressHint = computed(() => {
   if (book.value.claimable)
     return '有可领取的收藏奖励'
   const remain = (Number(book.value.nextLevelProgress) || 0) - (Number(book.value.progress) || 0)
-  return book.value.nextLevelProgress && remain > 0 ? `距下一级还差 ${remain} 进度` : '已达到最高等级'
+  return book.value.nextLevelProgress && remain > 0 ? `距下一级还差 ${remain} 评分` : '已达到最高等级'
 })
 
 let purchaseRevision = 0
@@ -250,7 +249,7 @@ async function scrollToNextReward() {
   await nextTick()
   const target = rewardList.value?.querySelector<HTMLElement>('[data-next="true"]')
   if (target && rewardList.value)
-    rewardList.value.scrollTop = target.offsetTop - rewardList.value.offsetTop
+    rewardList.value.scrollTop += target.getBoundingClientRect().top - rewardList.value.getBoundingClientRect().top
 }
 
 watch(currentType, () => {
@@ -272,7 +271,7 @@ watch([currentAccountId, isConnected], () => {
 </script>
 
 <template>
-  <div class="book-page panel-fill">
+  <div class="book-page panel-fill" :class="{ 'book-page--offline': isOffline }">
     <div v-if="!isOffline && (presence === 'unknown' || (loading && !data))" class="book-loading" role="status" aria-label="正在读取图鉴">
       <span class="ui-loading-ring" />
     </div>
@@ -372,48 +371,72 @@ watch([currentAccountId, isConnected], () => {
         @confirm="purchaseSeed"
       />
 
-      <NModal v-if="!isOffline && book" v-model:show="detailsOpen" @after-enter="scrollToNextReward">
-        <NCard :title="isMutant ? '超变图鉴属性加成' : '作物图鉴收藏奖励'" closable class="book-rewards-modal max-w-2xl w-[calc(100vw-24px)]" @close="detailsOpen = false">
-          <template v-if="isMutant">
-            <div v-if="illustratedBuffs.length" class="buff-grid dialog-scroll custom-scrollbar">
-              <div v-for="bonus in illustratedBuffs" :key="`all-buff-${bonus.id}`" class="buff-card" :class="{ 'is-reached': bonus.level <= (book.level || 0) }">
-                <div class="buff-card__head">
-                  <b>Lv.{{ bonus.level }}</b>
-                  <span>{{ formatBuffLevelState(bonus) }}</span>
-                </div>
-                <p>{{ bonus.name }} · {{ formatBuffValue(bonus) }}</p>
-              </div>
+      <ActionConfirmDialog
+        v-if="!isOffline && book && isMutant"
+        :show="detailsOpen"
+        title="超变图鉴属性加成"
+        :width="460"
+        flush-body
+        :loading="claiming"
+        @confirm="detailsOpen = false"
+        @cancel="detailsOpen = false"
+      >
+        <div v-if="illustratedBuffs.length" class="buff-grid" role="region" aria-label="属性加成列表" tabindex="0">
+          <div v-for="bonus in illustratedBuffs" :key="`all-buff-${bonus.id}`" class="buff-card" :class="{ 'is-reached': bonus.level <= (book.level || 0) }">
+            <div class="buff-card__head">
+              <b>Lv.{{ bonus.level }}</b>
+              <span>{{ formatBuffLevelState(bonus) }}</span>
             </div>
-            <EmptyState v-else bare title="暂无属性加成" icon="i-carbon-gem" />
-          </template>
-          <div v-else ref="rewardList" class="reward-list dialog-scroll custom-scrollbar" role="region" aria-label="收藏奖励" tabindex="0">
-            <div
-              v-for="level in book.levels"
-              :key="level.level"
-              :data-next="level.level === nextUnclaimedLevel"
-              class="reward-row"
-              :class="{ 'is-claimed': level.claimed, 'is-claimable': level.canClaim }"
-            >
-              <div class="reward-row__level">
-                <b>{{ level.level }} 级</b><small>{{ level.progress }} 进度</small>
-              </div>
-              <div class="reward-row__items">
-                <span v-for="reward in level.rewards" :key="reward.itemId" :title="reward.name">
-                  <img v-lazy-src="reward.image" :alt="reward.name" loading="lazy" decoding="async">×{{ reward.count }}
-                </span>
-              </div>
-              <span class="reward-row__state">
-                <span v-if="level.claimed" class="i-carbon-checkmark" aria-hidden="true" />{{ level.claimed ? '已领取' : level.canClaim ? '可领取' : '未达成' }}
+            <p>{{ bonus.name }} · {{ formatBuffValue(bonus) }}</p>
+          </div>
+        </div>
+        <div v-else class="reward-claim">
+          <EmptyState bare title="暂无属性加成" icon="i-carbon-gem" />
+        </div>
+        <div v-if="book.claimable" class="reward-claim">
+          <NButton block type="primary" :loading="claiming" :disabled="loading || claiming" @click="claimRewards">
+            领取奖励
+          </NButton>
+        </div>
+      </ActionConfirmDialog>
+
+      <ActionConfirmDialog
+        v-else-if="!isOffline && book"
+        :show="detailsOpen"
+        title="作物图鉴收藏奖励"
+        :width="460"
+        flush-body
+        :loading="claiming"
+        @after-enter="scrollToNextReward"
+        @confirm="detailsOpen = false"
+        @cancel="detailsOpen = false"
+      >
+        <div ref="rewardList" class="reward-list" role="region" aria-label="收藏奖励" tabindex="0">
+          <div
+            v-for="level in book.levels"
+            :key="level.level"
+            :data-next="level.level === nextUnclaimedLevel"
+            class="reward-row"
+            :class="{ 'is-claimed': level.claimed, 'is-claimable': level.canClaim }"
+          >
+            <b class="reward-row__level">{{ level.level }} 级</b>
+            <small class="reward-row__progress">{{ level.progress }} 评分</small>
+            <div class="reward-row__items">
+              <span v-for="reward in level.rewards" :key="reward.itemId" :title="reward.name">
+                <img v-lazy-src="reward.image" :alt="reward.name" loading="lazy" decoding="async">{{ reward.count }}
               </span>
             </div>
+            <span class="reward-row__state">
+              <span v-if="level.claimed" class="i-carbon-checkmark" aria-hidden="true" />{{ level.claimed ? '已领取' : level.canClaim ? '可领取' : '未达成' }}
+            </span>
           </div>
-          <template v-if="book.claimable" #footer>
-            <NButton block type="primary" :loading="claiming" :disabled="loading || claiming" @click="claimRewards">
-              领取奖励
-            </NButton>
-          </template>
-        </NCard>
-      </NModal>
+        </div>
+        <div v-if="book.claimable" class="reward-claim">
+          <NButton block type="primary" :loading="claiming" :disabled="loading || claiming" @click="claimRewards">
+            领取奖励
+          </NButton>
+        </div>
+      </ActionConfirmDialog>
     </template>
   </div>
 </template>
@@ -441,12 +464,13 @@ watch([currentAccountId, isConnected], () => {
   gap: 10px;
 }
 
-/* 当前加成标签：白色卡面 + 主色描边（与等级徽章一致），从标题栏底色里跳出来；
-   内边距减去描边的 1px，保持与原标签等高。 */
+.book-page .book-chip-label {
+  padding-inline-end: 0;
+}
 .book-chip.book-chip--plain {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 0 8px;
   border: 1px solid color-mix(in srgb, var(--ui-primary) 45%, var(--ui-border));
   border-radius: 999px;
   color: var(--ui-primary);
@@ -456,29 +480,29 @@ watch([currentAccountId, isConnected], () => {
   cursor: default;
 }
 
-.book-rewards-modal {
-  max-height: calc(100dvh - 32px);
-}
-
-.book-rewards-modal :deep(.n-card-content) {
-  display: flex;
+.reward-list,
+.buff-grid {
+  max-height: 60vh;
   min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
+  gap: 12px;
+  padding-inline: 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-muted) transparent;
 }
 
 .reward-list {
   display: flex;
-  max-height: 60vh;
-  min-height: 0;
   flex-direction: column;
-  gap: 6px;
-  overflow-y: auto;
+}
+
+.reward-claim {
+  padding-inline: 12px;
 }
 
 .reward-row {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) 64px;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
@@ -491,24 +515,23 @@ watch([currentAccountId, isConnected], () => {
   background: var(--ui-primary-soft);
 }
 
-.reward-row.is-claimed {
-  opacity: 0.55;
+.reward-row.is-claimed,
+.buff-card.is-reached {
+  border-color: color-mix(in srgb, var(--ui-primary) 40%, var(--ui-border));
+  background: var(--ui-primary-soft);
 }
 
 .reward-row__level {
-  display: flex;
-  flex-direction: column;
-}
-
-.reward-row__level b {
-  font-size: var(--ui-font-size-medium-14);
+  font-size: var(--ui-font-size-small-13);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.reward-row__level small {
+.reward-row__progress {
   color: var(--ui-subtle);
   font-size: var(--ui-font-size-tiny-12);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .reward-row__items {
@@ -516,6 +539,16 @@ watch([currentAccountId, isConnected], () => {
   min-width: 0;
   flex-wrap: wrap;
   gap: 6px 12px;
+}
+
+@media (max-width: 360px) {
+  .reward-row {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  .reward-row__state {
+    grid-column: 1 / -1;
+  }
 }
 
 .reward-row__items > span {
@@ -529,8 +562,8 @@ watch([currentAccountId, isConnected], () => {
 }
 
 .reward-row__items img {
-  width: 28px;
-  height: 28px;
+  width: 25px;
+  height: 25px;
   object-fit: contain;
 }
 
@@ -552,21 +585,13 @@ watch([currentAccountId, isConnected], () => {
 
 .buff-grid {
   display: grid;
-  max-height: 60vh;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 8px;
-  overflow-y: auto;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
 }
 
 .buff-card {
-  padding: 10px 12px;
+  padding: 12px;
   border: 1px solid var(--ui-border);
   border-radius: 12px;
-}
-
-.buff-card.is-reached {
-  border-color: color-mix(in srgb, var(--ui-primary) 40%, var(--ui-border));
-  background: var(--ui-primary-soft);
 }
 
 .buff-card__head {

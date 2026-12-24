@@ -5,6 +5,8 @@ import type { YishuHuanfuActivityDto, YishuHuanfuCatalogEntryDto, YishuHuanfuFri
 import type { YishuHuanfuTabKey } from './center/yishu-huanfu-details'
 import { computed, nextTick, ref } from 'vue'
 import { isYishuSaleTarget } from './center/yishu-huanfu-details'
+import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
+import ConfirmModal from '@/components/ConfirmModal.vue'
 
 const props = defineProps<{
   tab: YishuHuanfuTabKey
@@ -44,6 +46,7 @@ const showShopForm = ref(false)
 const shopGidInput = ref<HTMLInputElement | null>(null)
 const shopGid = ref('')
 const shopKey = ref('')
+const shopToRemove = ref<YishuHuanfuFriendShopDto | null>(null)
 
 async function toggleShopForm() {
   showShopForm.value = !showShopForm.value
@@ -60,7 +63,14 @@ function addShop() {
 }
 
 function removeShop(shop: YishuHuanfuFriendShopDto) {
-  if (!shop.own && window.confirm(`把「${shop.name || shop.gid}」移出比价？`))
+  if (!shop.own)
+    shopToRemove.value = shop
+}
+
+function confirmRemoveShop() {
+  const shop = shopToRemove.value
+  shopToRemove.value = null
+  if (shop)
     emit('editShop', shop.gid)
 }
 
@@ -242,7 +252,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
   <!-- 兑换数量弹窗：点卡片上的「兑换」才弹出，填完数量再提交，避免误触一换就是多份。 -->
   <Teleport to="body">
     <div v-if="exchangeTarget" class="exchange-mask" @click.self="closeExchange">
-      <section class="exchange-dialog" role="dialog" aria-label="填写兑换数量">
+      <section class="exchange-dialog ui-dialog-stack" role="dialog" aria-label="填写兑换数量">
         <header class="exchange-head">
           <div class="exchange-title">
             <img v-if="exchangeTarget.image" :src="exchangeTarget.image" :alt="goodsTitle(exchangeTarget)">
@@ -279,20 +289,19 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
           </div>
         </div>
 
-        <footer class="exchange-actions">
-          <button
-            type="button"
-            class="primary"
-            :disabled="busy || exchangeQty < 1 || exchangeCost > luckCoin"
-            @click="confirmExchange"
-          >
-            {{ busy ? '兑换中…' : `确认兑换 ${exchangeQty} 个` }}
-          </button>
-          <button type="button" class="ghost" @click="closeExchange">取消</button>
-        </footer>
+        <TradeDialogActions flush :loading="busy" :disabled="exchangeQty < 1 || exchangeCost > luckCoin"
+          @confirm="confirmExchange" @cancel="closeExchange" />
       </section>
     </div>
   </Teleport>
+  <ConfirmModal
+    :show="!!shopToRemove"
+    title="移出比价"
+    :message="shopToRemove ? `把「${shopToRemove.name || shopToRemove.gid}」移出比价？` : ''"
+    compact
+    @confirm="confirmRemoveShop"
+    @cancel="shopToRemove = null"
+  />
 </template>
 
 <style scoped>
@@ -334,10 +343,6 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 .catalog-buy:not(:disabled):hover,
 .yshf-button.ghost:not(:disabled):hover {
   border-color: var(--ui-primary);
-}
-
-.exchange-actions .primary:not(:disabled):hover {
-  background: color-mix(in srgb, var(--yshf-accent-fill) 88%, var(--ui-ink));
 }
 
 .yshf-button.compact {
@@ -548,7 +553,6 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 
 .exchange-dialog {
   width: min(420px, 100%);
-  padding: 18px 20px 12px;
   border-radius: 18px;
   background: var(--ui-surface-strong);
   box-shadow: var(--ui-shadow-lg, 0 24px 60px rgba(0, 0, 0, 0.28));
@@ -602,7 +606,8 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 }
 
 .exchange-qty {
-  padding-block-start: 12px;
+  display: grid;
+  gap: 12px;
 }
 
 .exchange-qty > label {
@@ -612,8 +617,7 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 .exchange-stepper {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding-block-start: 8px;
+  gap: 12px;
 }
 
 .exchange-stepper button {
@@ -643,7 +647,6 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
 }
 
 .exchange-hint {
-  padding-block-start: 8px;
   color: var(--ui-muted);
 }
 
@@ -657,9 +660,6 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
   border: 1px solid var(--ui-border);
 }
 
-.exchange-summary-spacing {
-  padding: 14px 0 0;
-}
 
 .exchange-summary > :first-child,
 .exchange-balance {
@@ -675,35 +675,8 @@ function goodsTitle(entry: { index: number, name: string, nameKnown: boolean }) 
   text-align: end;
 }
 
-.exchange-actions {
-  display: flex;
-  gap: 10px;
-  padding-block-start: 12px;
-}
 
-.exchange-actions button {
-  flex: 1;
-  height: 38px;
-  border-radius: var(--ui-radius-control);
-  cursor: pointer;
-}
 
-.exchange-actions .ghost {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-solid);
-  color: var(--ui-muted);
-}
 
-.exchange-actions .primary {
-  border: 1px solid var(--yshf-accent-fill);
-  background: var(--yshf-accent-fill);
-  color: #fff;
-}
 
-.exchange-actions .primary:disabled {
-  border-color: var(--ui-border);
-  background: var(--ui-surface-soft);
-  color: var(--ui-muted);
-  cursor: not-allowed;
-}
 </style>

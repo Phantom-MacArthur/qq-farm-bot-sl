@@ -4,7 +4,7 @@ import { NButton } from 'naive-ui/es/button'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { getApiErrorMessage } from '@/api'
-import ConfirmModal from '@/components/ConfirmModal.vue'
+import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import SaleDialog from '@/components/commerce/SaleDialog.vue'
 import TradeQuantityInput from '@/components/commerce/TradeQuantityInput.vue'
@@ -134,6 +134,7 @@ const confirmModal = ref({
 })
 
 const isSaleConfirmation = computed(() => confirmModal.value.action === 'sell' || confirmModal.value.action === 'batchSell')
+const isLockConfirmation = computed(() => ['batchLock', 'batchUnlock'].includes(confirmModal.value.action))
 const saleLines = computed(() => {
   const { action, item, selectedItems } = confirmModal.value
   if (action === 'sell' && item) {
@@ -233,17 +234,11 @@ const batchActionLabel = computed(() => {
 })
 
 const isUseConfirmation = computed(() => confirmModal.value.action === 'use' || confirmModal.value.action === 'batchUse')
-const usePreviewItems = computed(() => {
+const confirmPreviewItems = computed(() => {
   const { action, item, selectedItems } = confirmModal.value
-  return action === 'use' && item ? [item] : action === 'batchUse' ? selectedItems : []
-})
-
-const confirmButtonText = computed(() => {
-  if (confirmModal.value.action === 'batchLock')
-    return '确认锁定'
-  if (confirmModal.value.action === 'batchUnlock')
-    return '确认解锁'
-  return '确认'
+  if (action === 'use' && item)
+    return [item]
+  return action === 'batchUse' || isLockConfirmation.value ? selectedItems : []
 })
 
 function mutantTypeLabel(item: any) {
@@ -316,6 +311,8 @@ function isBatchEligible(item: any) {
     return canUnlock(item)
   if (batchAction.value === 'use')
     return canBatchUse(item)
+  if (batchAction.value === 'plant')
+    return getItemCategory(item) === 'seed' && item.locked !== true && Number(item.count) > 0
   return false
 }
 
@@ -343,12 +340,6 @@ function formatSentAt(value: unknown) {
     minute: '2-digit',
     hour12: false,
   }).format(new Date(timestamp * 1000))
-}
-
-function viewDescription(item: any) {
-  const senderName = String(item?.sourceInfo?.senderName || '好友')
-  const description = String(item?.description || '')
-  return description ? description.replace('{0}', senderName) : `${senderName}赠送的鹊羽香囊`
 }
 
 function sachetMessage(messageTextId: unknown) {
@@ -683,8 +674,8 @@ function handleBatchLockClick(locked: boolean) {
   }
   confirmModal.value = {
     show: true,
-    title: `批量${locked ? '锁定' : '解锁'}`,
-    message: `确定要${locked ? '锁定' : '解锁'}选中的 ${selectedItems.length} 种物品吗?`,
+    title: locked ? '批量锁定' : '批量解锁',
+    message: '',
     type: 'primary',
     loading: false,
     action: locked ? 'batchLock' : 'batchUnlock',
@@ -727,14 +718,10 @@ async function handleBatchUseClick() {
     }
   }
 
-  const totalCount = selectedItems.reduce((sum: number, item: any) => {
-    const count = isDogFood(item) ? dogFoodMaxUseCount(item) : Number(item.count || 0)
-    return sum + Math.max(0, Math.trunc(count))
-  }, 0)
   confirmModal.value = {
     show: true,
     title: '批量使用',
-    message: `将逐项使用选中的 ${selectedItems.length} 种物品，最多共 ${totalCount} 个。`,
+    message: '',
     type: 'primary',
     loading: false,
     action: 'batchUse',
@@ -750,12 +737,18 @@ const farmStore = useFarmStore()
 async function plantEmptyLands() {
   const accountId = currentAccountId.value
   if (!accountId || planting.value || !isConnected.value) return
+  const eligibleSeeds = new Map(filteredItems.value.filter(isBatchEligible).map(item => [itemKey(item), Number(item.id)]))
+  const seedIds = [...selectedForBatch.value].map(key => eligibleSeeds.get(key))
+    .filter((id): id is number => typeof id === 'number' && Number.isSafeInteger(id) && id > 0)
+  if (!seedIds.length) return
   planting.value = true
   try {
-    const result = await farmStore.operate(accountId, 'plant_empty')
+    const result = await farmStore.operate(accountId, 'plant_bag', null, seedIds)
     if (accountId === currentAccountId.value) {
       if (result?.hadWork) toastStore.success(`已种植 ${result.counts.plant} 块土地`)
-      else toastStore.info('当前没有可按策略种植的空地')
+      else if (!result?.warnings?.length) toastStore.info('没有可用选中种子种植的空地')
+      if (result?.warnings?.length)
+        toastStore.warning(result.warnings.join('。'))
       await bagStore.fetchBag(accountId)
     }
   }
@@ -896,10 +889,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
               <button type="button" :aria-pressed="batchAction === 'sell'" @click="toggleBatchMode('sell')">
                 <span class="i-carbon-shopping-cart-arrow-down" aria-hidden="true" />出售</button>
             </div>
-            <NButton v-if="batchAction === 'plant'" type="primary" :loading="planting" @click="plantEmptyLands">
-              按策略种植空地
-            </NButton>
-            <div v-else-if="batchMode" class="farm-selectbar" role="toolbar" aria-label="所选物品操作">
+            <div v-if="batchMode" class="farm-selectbar" role="toolbar" aria-label="所选物品操作">
               <div class="farm-selectbar__info" role="status" aria-live="polite">
                 <span>已选 <b>{{ selectedBatchCount }}/{{ batchEligibleCount }}</b></span>
                 <span class="farm-selectbar__links">
@@ -910,13 +900,17 @@ useIntervalFn(() => active && void loadBag(), 60000)
               <NButton
                 :type="batchAction === 'sell' ? 'error' : 'primary'"
                 :disabled="selectedBatchCount === 0"
-                @click="handleBatchActionClick"
+                :loading="batchAction === 'plant' && planting"
+                @click="batchAction === 'plant' ? plantEmptyLands() : handleBatchActionClick()"
               >
-                <span v-if="batchAction === 'sell'" class="i-carbon-shopping-cart-arrow-down" />
-                <span v-else-if="batchAction === 'lock'" class="i-carbon-locked" />
-                <span v-else-if="batchAction === 'unlock'" class="i-carbon-unlocked" />
-                <span v-else class="i-carbon-play" />
-                {{ batchActionLabel }}
+                <span class="farm-selectbar__action-label">
+                  <span v-if="batchAction === 'sell'" class="i-carbon-shopping-cart-arrow-down" aria-hidden="true" />
+                  <span v-else-if="batchAction === 'lock'" class="i-carbon-locked" aria-hidden="true" />
+                  <span v-else-if="batchAction === 'unlock'" class="i-carbon-unlocked" aria-hidden="true" />
+                  <span v-else-if="batchAction === 'plant'" class="i-carbon-sprout" aria-hidden="true" />
+                  <span v-else class="i-carbon-play" aria-hidden="true" />
+                  {{ batchAction === 'plant' ? '种植' : batchActionLabel }}
+                </span>
               </NButton>
             </div>
           </div>
@@ -924,7 +918,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
 
         <EmptyState v-if="!filteredItems.length" bare :title="searchKeyword.trim() ? '没有匹配的物品' : items.length ? '这个分类暂无物品' : '背包暂无物品'" icon="i-carbon-box" />
         <div v-else :key="selectedCategory" role="region" aria-label="背包物品列表" tabindex="0">
-          <div class="bag-item-grid">
+          <div class="bag-item-grid farm-bag-items">
             <BagItemCard
               v-for="item in filteredItems"
               :key="itemKey(item)"
@@ -968,31 +962,26 @@ useIntervalFn(() => active && void loadBag(), 60000)
       @confirm="handleConfirm"
       @close="handleCancel"
     />
-    <ConfirmModal
-      :show="confirmModal.show && !isSaleConfirmation"
+    <ActionConfirmDialog
+      :show="confirmModal.show && (isUseConfirmation || isLockConfirmation)"
       :title="confirmModal.title"
       :message="confirmModal.message"
-      :type="confirmModal.type"
       :loading="confirmModal.loading"
-      :compact="isUseConfirmation"
-      :card-width="isUseConfirmation ? 320 : undefined"
-      show-compact-title
-      :confirm-text="confirmButtonText"
       @confirm="handleConfirm"
       @cancel="handleCancel"
     >
-      <template v-if="usePreviewItems.length" #preview>
+      <div v-if="confirmPreviewItems.length" class="farm-bag-confirm-preview">
         <CommerceItemImage
-          v-for="item in usePreviewItems"
+          v-for="item in confirmPreviewItems"
           :key="itemKey(item)"
           :src="item.image"
           :alt="item.name"
           size="sm"
-          fit-visible-pixels
+          class="farm-bag-preview-icon"
         />
-      </template>
+      </div>
       <div v-if="confirmModal.action === 'use' && confirmModal.item" class="use-quantity">
-        <span>使用数量</span>
+        <span class="use-quantity__label">使用数量</span>
         <TradeQuantityInput
           class="use-quantity__control"
           :count="confirmModal.useCount"
@@ -1002,14 +991,11 @@ useIntervalFn(() => active && void loadBag(), 60000)
           @change="setUseCount"
         />
       </div>
-    </ConfirmModal>
+    </ActionConfirmDialog>
 
-    <ConfirmModal
+    <ActionConfirmDialog
       :show="viewModal.show"
       title="香囊寄语"
-      :message="viewDescription(viewModal.item)"
-      confirm-text="关闭"
-      is-alert
       @confirm="closeViewModal"
       @cancel="closeViewModal"
     >
@@ -1027,11 +1013,37 @@ useIntervalFn(() => active && void loadBag(), 60000)
           <strong>{{ sachetMessage(viewModal.item.sourceInfo.messageTextId) }}</strong>
         </div>
       </div>
-    </ConfirmModal>
+    </ActionConfirmDialog>
   </div>
 </template>
 
 <style scoped>
+.farm-bag-items {
+  --bag-item-min-width: 132px;
+  --bag-item-icon-size: 42px;
+}
+
+.farm-bag-preview-icon.item-image {
+  width: 42px;
+  height: 42px;
+  border: 0;
+}
+
+.farm-bag-confirm-preview {
+  display: flex;
+  max-height: 150px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.farm-bag-preview-icon :deep(img) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .is-locked {
   color: var(--ui-warning);
 }
@@ -1087,7 +1099,6 @@ useIntervalFn(() => active && void loadBag(), 60000)
   flex: 0 0 76px;
   align-items: center;
   justify-content: center;
-  gap: 5px;
   padding: 7px 6px;
   border-radius: 9px;
   color: var(--ui-muted);
@@ -1112,8 +1123,18 @@ useIntervalFn(() => active && void loadBag(), 60000)
 .farm-selectbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px 12px;
+}
+
+.farm-mode-switch button,
+.farm-selectbar__action-label {
+  gap: 5px;
+}
+
+.farm-selectbar__action-label {
+  display: inline-flex;
+  align-items: center;
 }
 
 .farm-selectbar__info {
@@ -1124,7 +1145,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
   justify-content: space-between;
   gap: 12px;
   color: var(--ui-muted);
-  font-size: var(--ui-font-size-small-13);
+  font-size: var(--ui-font-size-tiny-12);
   white-space: nowrap;
 }
 
@@ -1213,14 +1234,17 @@ useIntervalFn(() => active && void loadBag(), 60000)
   justify-self: end;
 }
 
+.use-quantity__label {
+  font-size: var(--ui-font-size-tiny-12);
+}
+
 .use-quantity__control :deep(.n-input__input-el) {
   text-align: end;
 }
 
 .sachet-detail {
   display: grid;
-  gap: 10px;
-  padding-block: 0.75rem 1.25rem;
+  gap: 12px;
 }
 
 .sachet-detail__row {
@@ -1228,34 +1252,32 @@ useIntervalFn(() => active && void loadBag(), 60000)
   grid-template-columns: 76px minmax(0, 1fr);
   align-items: baseline;
   gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--n-border-color);
 }
 
 .sachet-detail__row span,
 .sachet-detail__message span {
-  color: var(--n-text-color-3);
+  color: var(--ui-muted);
   font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-700);
 }
 
 .sachet-detail__row strong {
   min-width: 0;
+  text-align: end;
   overflow-wrap: anywhere;
 }
 
 .sachet-detail__message {
   display: grid;
-  gap: 8px;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--theme-primary, #3b82f6) 28%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--theme-primary, #3b82f6) 7%, var(--n-color));
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--ui-radius-card);
+  background: var(--ui-surface-soft);
 }
 
 .sachet-detail__message strong {
-  color: var(--n-text-color);
-  font-size: var(--ui-font-size-large-15);
+  color: var(--ui-ink);
+  font-size: var(--ui-font-size-tiny-12);
   line-height: 1.55;
 }
 </style>
