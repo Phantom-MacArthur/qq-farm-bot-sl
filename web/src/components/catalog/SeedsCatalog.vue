@@ -368,7 +368,7 @@ useReconnectRefresh(handleCalibrate)
 <template>
   <CatalogPanel v-model:page="currentPage" class="seed-catalog" :loading="loading && !list.length" :page-count="totalPages">
     <template #toolbar>
-      <BaseInput v-model="searchKeyword" type="search" clearable placeholder="输入名称搜索" />
+      <BaseInput v-model="searchKeyword" type="search" clearable placeholder="关键词" />
       <div class="catalog-tools">
         <BaseSelect v-model="scopeFilter" :options="scopeOptions" fit-width />
         <div class="layout-flex-spacer" aria-hidden="true" />

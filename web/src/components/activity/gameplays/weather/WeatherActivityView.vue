@@ -230,7 +230,7 @@ watch(friendList, (friends) => {
           <div class="friend-toolbar">
             <label class="search-field">
               <span class="i-carbon-search" />
-              <input v-model="friendSearch" type="search" placeholder="搜索好友名称">
+              <input v-model="friendSearch" type="search" placeholder="关键词">
             </label>
           </div>
           <div v-if="filteredFriends.length === 0" class="operation-empty">
@@ -830,6 +830,7 @@ watch(friendList, (friends) => {
 }
 .search-field input {
   width: 100%;
+  min-inline-size: calc(3em + 2px);
   border: 0;
   outline: none;
   color: inherit;

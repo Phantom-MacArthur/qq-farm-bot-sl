@@ -1007,7 +1007,7 @@ function cancelRecall() {
         <section v-if="!alreadyCompanion" class="company__col" aria-label="本次行程好友">
           <div class="company__head">
             <h4>好友 <em>{{ filteredRows.length }}</em></h4>
-            <BaseInput v-model="friendKeyword" type="search" :search-text-width="6" placeholder="搜索好友" clearable />
+            <BaseInput v-model="friendKeyword" type="search" :search-text-width="6" placeholder="关键词" clearable />
           </div>
 
           <ul v-if="filteredRows.length" class="people people--friends" tabindex="0" aria-label="可邀请好友列表">

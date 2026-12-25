@@ -194,7 +194,7 @@ function submit(count: number) {
           @refresh="refresh"
         >
           <template #actions>
-            <BaseInput v-model="query" type="search" placeholder="输入名称搜索" />
+            <BaseInput v-model="query" type="search" placeholder="关键词" />
             <BaseSelect v-model="category" :options="categoryOptions" fit-width aria-label="商品分类" />
           </template>
         </CommerceShopBar>

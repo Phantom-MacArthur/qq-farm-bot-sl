@@ -1054,7 +1054,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
             v-model="searchKeyword"
             type="search"
             :search-text-width="8"
-            placeholder="搜索好友名称"
+            placeholder="关键词"
             clearable
           />
           <RefreshButton
@@ -1513,7 +1513,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
         共 {{ knownFriendGidCount }} 个，已同步 {{ syncedGidCount }} 个，未同步 {{ unsyncedGidCount }} 个。
       </p>
       <div class="gid-list-toolbar">
-        <BaseInput v-model="gidSearchKeyword" placeholder="搜索好友昵称" aria-label="搜索好友昵称" clearable />
+        <BaseInput v-model="gidSearchKeyword" placeholder="关键词" aria-label="搜索好友昵称" clearable />
         <BaseButton
           variant="danger"
           :loading="knownFriendSettingsSaving"

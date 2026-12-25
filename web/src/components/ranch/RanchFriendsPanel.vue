@@ -458,7 +458,7 @@ function putMosquito(friend: { gid: string }) {
           <template v-else>共 {{ visible.length }}<template v-if="visible.length !== friends.length">/{{ friends.length }}</template> 位好友</template>
         </span>
         <div v-if="activeTab !== 'visitors'" class="page-toolbar__actions friends-toolbar">
-          <BaseInput v-if="!showBlacklist" v-model="query" type="search" :search-text-width="8" placeholder="搜索好友名称" clearable />
+          <BaseInput v-if="!showBlacklist" v-model="query" type="search" :search-text-width="8" placeholder="关键词" clearable />
           <RefreshButton
             :title="showBlacklist ? '刷新黑名单' : '刷新好友列表'"
             :loading="showBlacklist ? blacklistLoading : listRefreshing || (loading && !selected)"

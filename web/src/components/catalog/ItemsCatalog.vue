@@ -131,7 +131,7 @@ async function refreshItems() {
 <template>
   <CatalogPanel v-model:page="currentPage" :page-count="totalPages">
     <template #toolbar>
-      <BaseInput v-model="searchKeyword" type="search" clearable placeholder="输入名称搜索" />
+      <BaseInput v-model="searchKeyword" type="search" clearable placeholder="关键词" />
       <div class="catalog-tools">
         <BaseSelect v-model="typeFilter" :options="ITEM_TYPE_FILTER_OPTIONS" fit-width />
         <BaseSelect v-model="rarityFilter" :options="RARITY_FILTER_OPTIONS" fit-width />

@@ -8,6 +8,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
+import BookBuffChip from '@/components/illustrated/BookBuffChip.vue'
 import BookOverview from '@/components/illustrated/BookOverview.vue'
 import BookTile from '@/components/illustrated/BookTile.vue'
 import BookToolbar from '@/components/illustrated/BookToolbar.vue'
@@ -201,7 +202,7 @@ onBeforeUnmount(() => store.reset())
       <span class="ui-loading-ring" />
     </div>
     <template v-else-if="isOffline || data">
-      <BookToolbar v-model:filter="status" v-model:query="search" :filters="statusFilters" label="藏品筛选" placeholder="输入名称搜索" :disabled="isOffline">
+      <BookToolbar v-model:filter="status" v-model:query="search" :filters="statusFilters" label="藏品筛选" placeholder="关键词" :disabled="isOffline">
         <template #overview>
           <BookOverview
             embedded
@@ -221,8 +222,7 @@ onBeforeUnmount(() => store.reset())
               </NButton>
             </template>
             <template v-if="!isOffline && data?.currentBuffs.length">
-              <span class="book-chip-label">当前加成</span>
-              <span v-for="buff in data.currentBuffs" :key="buff.id" class="book-chip">{{ buff.description }}</span>
+              <BookBuffChip v-for="buff in data.currentBuffs" :key="buff.id">{{ buff.description }}</BookBuffChip>
             </template>
           </BookOverview>
         </template>

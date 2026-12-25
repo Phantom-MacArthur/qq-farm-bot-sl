@@ -152,7 +152,7 @@ useReconnectRefresh(() => load(), presence)
       <CommerceShopBar class="scene-decor-toolbar" :currencies="decor?.currencies" :loading="decorLoading" :disabled="!currentAccountId || isOffline || busy" @refresh="load(true)">
         <template #after-currencies>
           <div class="scene-decor-filters">
-            <BaseInput v-model="keyword" type="search" clearable placeholder="输入名称搜索" />
+            <BaseInput v-model="keyword" type="search" clearable placeholder="关键词" />
             <BaseSelect v-model="selectedPart" :options="partOptions" fit-width aria-label="装备部位" />
           </div>
         </template>

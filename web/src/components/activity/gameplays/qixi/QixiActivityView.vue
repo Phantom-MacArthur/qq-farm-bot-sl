@@ -194,7 +194,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
           <div class="friend-picker">
             <label class="search-field">
               <span class="i-carbon-search" />
-              <input v-model="search" type="search" placeholder="搜索好友昵称">
+              <input v-model="search" type="search" placeholder="关键词">
             </label>
             <div v-if="friendsLoading && friends.length === 0" class="friend-state">
               正在加载好友
@@ -558,7 +558,7 @@ function stageState(stage: QixiActivityDto['bridge']['stages'][number]) {
 }
 .search-field input {
   width: 100%;
-  min-width: 0;
+  min-inline-size: calc(3em + 2px);
   border: 0;
   outline: 0;
   color: #26373a;

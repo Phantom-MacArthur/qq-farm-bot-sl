@@ -159,7 +159,7 @@ function research(animal: any) {
   font-size: var(--ui-font-size-tiny-12);
 }
 
-.lab-body {
+.lab-body:not(:has(> .offline-state)) {
   padding: var(--ui-main-card-inset);
   padding-block-end: 12px;
 }

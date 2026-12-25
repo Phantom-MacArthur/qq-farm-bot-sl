@@ -1356,7 +1356,8 @@ body {
   --n-padding-right: var(--ui-toolbar-control-padding) !important;
 }
 
-.toolbar-fit--search .n-input__prefix {
+.toolbar-fit--search .n-input .n-input__prefix {
+  margin-inline-end: 0;
   padding-inline-end: var(--ui-toolbar-control-gap);
 }
 

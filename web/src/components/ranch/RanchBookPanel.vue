@@ -87,7 +87,7 @@ const overview = computed(() => {
       badgeLabel: '总分',
       progressText: next ? `${formatCount(score)} / ${formatCount(next)}` : formatCount(score),
       percent: next ? Math.min(100, score / next * 100) : 100,
-      hint: claimable.value ? '有可领取的图鉴奖励' : next > score ? `距下一档还差 ${next - score} 分` : '已达到最高等级',
+      hint: claimable.value ? '有可领取的图鉴奖励' : next > score ? `距下一档还差 ${next - score} 评分` : '已达到最高等级',
     }
   }
   if (isGiant.value) {
@@ -98,7 +98,7 @@ const overview = computed(() => {
       badgeLabel: '总分',
       progressText: target ? `${formatCount(score)} / ${formatCount(target)}` : formatCount(score),
       percent: target ? Math.min(100, score / target * 100) : 100,
-      hint: claimable.value ? '有可领取的体重奖励' : target ? `距下一档还差 ${formatCount(target - score)} 分` : '已达成全部体重奖励',
+      hint: claimable.value ? '有可领取的体重奖励' : target ? `距下一档还差 ${formatCount(target - score)} 评分` : '已达成全部体重奖励',
     }
   }
   const normal = book.value.normal
@@ -109,7 +109,7 @@ const overview = computed(() => {
     badgeLabel: '等级',
     progressText: `${progress} / ${next || '—'}`,
     percent: next ? Math.min(100, progress / next * 100) : 100,
-    hint: normal.canClaim ? '有可领取的收集奖励' : next > progress ? `距下一级还差 ${formatCount(next - progress)} 分` : '已达到最高等级',
+    hint: normal.canClaim ? '有可领取的收集奖励' : next > progress ? `距下一级还差 ${formatCount(next - progress)} 评分` : '已达到最高等级',
   }
 })
 
@@ -135,7 +135,7 @@ async function scrollToNext() {
   <div class="book-page panel-fill">
     <RanchGate :force-offline="isOffline" @retry="refresh">
       <template #offline="{ retry }">
-        <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookTitle}筛选`" placeholder="搜索动物" disabled>
+        <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookTitle}筛选`" placeholder="关键词" disabled>
           <template #overview>
             <BookOverview
               embedded
@@ -163,7 +163,7 @@ async function scrollToNext() {
       </template>
 
       <template v-if="book && overview">
-        <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookTitle}筛选`" placeholder="搜索动物">
+        <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookTitle}筛选`" placeholder="关键词">
           <template #overview>
             <BookOverview
               embedded

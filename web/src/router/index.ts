@@ -16,8 +16,8 @@ const pageTabs: Record<string, string> = {
   'game-mall': 'limited|mall|props|rare|mystery|svip',
   Settings: 'account|account-config|notification',
   SystemSettings: 'login|environment|resources|update',
-  ranch: 'animals|facilities|bag|tasks',
-  'ranch-illustrated': 'normal|giant',
+  ranch: 'animals|facilities|lab|decor|bag|tasks',
+  'ranch-illustrated': 'normal|giant|shiny',
   'ranch-game-mall': 'shop|market|cans',
   'ranch-activity-center': 'active|past',
 }

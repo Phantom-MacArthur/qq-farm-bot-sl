@@ -196,8 +196,9 @@ export const useRanchStore = defineStore('ranch', () => {
     })
   }
 
-  async function execute(accountId: string, action: string, input: Record<string, unknown>, expected: RanchQuote['expected'], options: { quiet?: boolean } = {}) {
-    return !!(await submit(accountId, action, input, { expected }, options))
+  async function execute(accountId: string, action: string, input: Record<string, unknown>, expected: RanchQuote['expected'], options: { quiet?: boolean, requireConfirmed?: boolean } = {}) {
+    const result = await submit(accountId, action, input, { expected }, options)
+    return options.requireConfirmed ? result?.status === 'confirmed' : !!result
   }
 
   function executeDirect(accountId: string, action: string, input: Record<string, unknown>) {

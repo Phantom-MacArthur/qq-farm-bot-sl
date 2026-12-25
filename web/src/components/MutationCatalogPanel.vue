@@ -57,7 +57,7 @@ const collectionRows = computed(() => (catalog.value?.collections || [])
 <template>
   <div class="book-page mutation-page">
     <!-- 标题栏与列表合成一张卡片：列表放进 #body，用全宽分割线与标题栏隔开。 -->
-    <BookToolbar v-model:filter="tab" v-model:query="query" class="mutation-book" :filters="tabs" label="变异宝典分类" placeholder="输入名称/效果搜索">
+    <BookToolbar v-model:filter="tab" v-model:query="query" class="mutation-book" :filters="tabs" label="变异宝典分类" placeholder="关键词">
       <BaseSelect v-if="tab === 'collections'" v-model="seriesId" :options="seriesOptions" fit-width aria-label="藏品系列" />
       <template #actions>
         <RefreshButton :loading="loading" :disabled="loading || unavailable" @click="load" />

@@ -123,15 +123,15 @@ function stepNumber(delta: number) {
       </template>
     </NInputNumber>
     <div v-else-if="type === 'search'" class="toolbar-fit toolbar-fit--search" :data-control-size="attrs.size || 'medium'">
-      <span class="toolbar-fit__measure" aria-hidden="true">{{ searchTextWidth ? '汉'.repeat(searchTextWidth) : placeholder || '搜索' }}</span>
+      <span class="toolbar-fit__measure" aria-hidden="true">{{ searchTextWidth ? '汉'.repeat(searchTextWidth) : placeholder || '关键词' }}</span>
       <NInput
         v-model:value="textValue"
         v-bind="attrs"
         class="toolbar-fit__control"
-        :placeholder="placeholder || '搜索'"
+        :placeholder="placeholder || '关键词'"
         :disabled="disabled"
         :clearable="clearable"
-        :input-props="{ 'aria-label': label || placeholder || '搜索' }"
+        :input-props="{ 'aria-label': label || placeholder || '关键词' }"
         @clear="emit('clear')"
       >
         <template #prefix>

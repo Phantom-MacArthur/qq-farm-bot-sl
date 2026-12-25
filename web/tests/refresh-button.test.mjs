@@ -214,7 +214,7 @@ test('个人页背包、任务与宠物页一致，刷新键放在右对齐的�
 test('背包仿图鉴道具页：标题栏用搜索框与分类下拉，去掉分类按钮行', () => {
   const bag = readFileSync(new URL('components/farm/FarmBagPanel.vue', srcDir), 'utf8')
   const toolbar = bag.match(/<div class="bag-toolbar panel-titlebar[^"]*">([\s\S]*?)<div class="page-toolbar__actions/)?.[1] || ''
-  assert.match(toolbar, /<BaseInput v-model="searchKeyword" type="search" clearable placeholder="输入名称搜索" \/>/)
+  assert.match(toolbar, /<BaseInput v-model="searchKeyword" type="search" clearable placeholder="关键词" \/>/)
   assert.match(toolbar, /<BaseSelect v-model="selectedCategory" :options="CATEGORY_OPTIONS" fit-width/)
   for (const label of ['全部', '果实', '超变果实', '种子', '道具'])
     assert.match(bag, new RegExp(`\\{ label: '${label}', value: '\\w+' \\}`))

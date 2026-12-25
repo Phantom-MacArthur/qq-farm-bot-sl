@@ -240,7 +240,7 @@ watch(category, () => {
     <div class="margin-content">
       <header class="panel-titlebar panel-titlebar--flush margin-shell">
         <div class="margin-content">
-          <BaseInput v-model="keyword" type="search" clearable placeholder="输入名称搜索" />
+          <BaseInput v-model="keyword" type="search" clearable placeholder="关键词" />
           <BaseSelect v-model="category" :options="categoryOptions" fit-width aria-label="背包分类" />
           <div class="page-toolbar__actions bag-toolbar__actions">
             <NButton

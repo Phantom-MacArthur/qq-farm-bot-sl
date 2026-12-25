@@ -6,6 +6,14 @@ import { useRoute } from 'vue-router'
 import { usePathTab } from '@/router/usePathTab'
 import PageTabs from '@/components/PageTabs.vue'
 import RanchAnimalsPanel from '@/components/ranch/RanchAnimalsPanel.vue'
+import RanchBagPanel from '@/components/ranch/RanchBagPanel.vue'
+import RanchBookPanel from '@/components/ranch/RanchBookPanel.vue'
+import RanchDecorPanel from '@/components/ranch/RanchDecorPanel.vue'
+import RanchFacilitiesPanel from '@/components/ranch/RanchFacilitiesPanel.vue'
+import RanchFriendsPanel from '@/components/ranch/RanchFriendsPanel.vue'
+import RanchLabPanel from '@/components/ranch/RanchLabPanel.vue'
+import RanchMallPanel from '@/components/ranch/RanchMallPanel.vue'
+import RanchTaskPanel from '@/components/ranch/RanchTaskPanel.vue'
 import { provideRanchActions, useRanchRequestCleanup } from '@/components/ranch/ranch-shared'
 import RanchQuoteModal from '@/components/ranch/RanchQuoteModal.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
@@ -16,14 +24,6 @@ type Section = 'ranch' | 'illustrated' | 'mall' | 'friends' | 'activity'
 /** instance 相同的页签共用一个面板实例（同一份数据，只切换展示），不重新读取。 */
 interface Tab { key: string, label: string, icon: string, panel: any, props?: Record<string, unknown>, instance?: string }
 
-const RanchFacilitiesPanel = defineAsyncComponent(() => import('@/components/ranch/RanchFacilitiesPanel.vue'))
-const RanchLabPanel = defineAsyncComponent(() => import('@/components/ranch/RanchLabPanel.vue'))
-const RanchDecorPanel = defineAsyncComponent(() => import('@/components/ranch/RanchDecorPanel.vue'))
-const RanchBagPanel = defineAsyncComponent(() => import('@/components/ranch/RanchBagPanel.vue'))
-const RanchTaskPanel = defineAsyncComponent(() => import('@/components/ranch/RanchTaskPanel.vue'))
-const RanchBookPanel = defineAsyncComponent(() => import('@/components/ranch/RanchBookPanel.vue'))
-const RanchMallPanel = defineAsyncComponent(() => import('@/components/ranch/RanchMallPanel.vue'))
-const RanchFriendsPanel = defineAsyncComponent(() => import('@/components/ranch/RanchFriendsPanel.vue'))
 const ActivityCenterContent = defineAsyncComponent(() => import('@/components/activity/center/ActivityCenterContent.vue'))
 
 // 与农场对应页面使用同样的分区：个人（牧场/设施/背包/任务）、图鉴、商城等。

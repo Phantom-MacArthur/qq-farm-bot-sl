@@ -834,7 +834,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
     <!-- 标题栏始终渲染，离线/出错只替换下方内容，与任务页、宠物页一致 -->
     <div class="min-w-0 flex flex-col bag-panel-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
       <div class="bag-toolbar panel-titlebar shrink-0 margin-shell"><span class="margin-content">
-        <BaseInput v-model="searchKeyword" type="search" clearable placeholder="输入名称搜索" />
+        <BaseInput v-model="searchKeyword" type="search" clearable placeholder="关键词" />
         <BaseSelect v-model="selectedCategory" :options="CATEGORY_OPTIONS" fit-width aria-label="背包分类" />
         <div class="page-toolbar__actions bag-toolbar__actions">
           <NButton

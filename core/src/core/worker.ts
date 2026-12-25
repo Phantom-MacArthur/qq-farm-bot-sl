@@ -209,7 +209,7 @@ function runRanchRoutine(detached = false): Promise<void> {
         }
         const state = ranchAutomation.getRoutineState();
         if (state.doneToday || Date.now() < state.nextCheckAt) return;
-        await runWithRequestClass('friend', () => ranchAutomation.run({
+        await runWithRequestClass('farm', () => ranchAutomation.run({
             farmDeadline: () => Math.min(nextFarmRunAt, friendTaskRunning ? Date.now() : nextFriendRunAt),
             canContinue: () => loginReady && generation === runtimeGeneration && isGatewayHealthyForBusiness(getGatewayLoad()),
             nextFriendIntervalMs,

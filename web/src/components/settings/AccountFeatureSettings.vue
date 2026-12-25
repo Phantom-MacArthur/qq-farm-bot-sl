@@ -748,7 +748,7 @@ async function saveRanchCubs() {
     style="width: min(520px, calc(100vw - 32px))"
   >
     <div class="gap-y-3 flex flex-col p-3">
-      <BaseInput v-model="closeFriendSearch" placeholder="搜索好友昵称或 GID" aria-label="搜索好友昵称或 GID" clearable />
+      <BaseInput v-model="closeFriendSearch" placeholder="关键词" aria-label="搜索好友昵称或 GID" clearable />
       <p v-if="friendStore.loading" role="status" class="ui-text-medium-14 ui-text-muted">正在加载好友…</p>
       <p v-else-if="friendStore.friendsListState === 'error'" role="status" class="ui-text-medium-14 text-rose-500">
         {{ friendStore.friendsError || '读取好友列表失败' }}

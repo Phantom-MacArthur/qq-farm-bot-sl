@@ -6,6 +6,7 @@ import { NPopover } from 'naive-ui/es/popover'
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
+import BookBuffChip from '@/components/illustrated/BookBuffChip.vue'
 import BookOverview from '@/components/illustrated/BookOverview.vue'
 import BookTile from '@/components/illustrated/BookTile.vue'
 import BookToolbar from '@/components/illustrated/BookToolbar.vue'
@@ -276,7 +277,7 @@ watch([currentAccountId, isConnected], () => {
       <span class="ui-loading-ring" />
     </div>
     <template v-else-if="isOffline || book">
-      <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookName}筛选`" placeholder="输入名称搜索" :disabled="isOffline">
+      <BookToolbar v-model:filter="filter" v-model:query="query" :filters="filters" :label="`${bookName}筛选`" placeholder="关键词" :disabled="isOffline">
         <template #overview>
           <BookOverview
             embedded
@@ -299,12 +300,11 @@ watch([currentAccountId, isConnected], () => {
               </NButton>
             </template>
             <template v-if="isMutant">
-              <span class="book-chip-label">当前加成</span>
               <template v-if="!isOffline && currentIllustratedBuffs.length">
                 <!-- 标签只显示加成名，具体数值悬停弹窗查看 -->
                 <NPopover v-for="bonus in currentIllustratedBuffs" :key="`current-buff-${bonus.id}`" trigger="hover">
                   <template #trigger>
-                    <span class="book-chip book-chip--plain">{{ bonus.name }}</span>
+                    <BookBuffChip>{{ bonus.name }}</BookBuffChip>
                   </template>
                   {{ formatBuffValue(bonus) }}
                 </NPopover>
@@ -466,18 +466,6 @@ watch([currentAccountId, isConnected], () => {
 
 .book-page .book-chip-label {
   padding-inline-end: 0;
-}
-.book-chip.book-chip--plain {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--ui-primary) 45%, var(--ui-border));
-  border-radius: 999px;
-  color: var(--ui-primary);
-  background: var(--ui-surface);
-  font-size: var(--ui-font-size-tiny-12);
-  line-height: 18px;
-  cursor: default;
 }
 
 .reward-list,
