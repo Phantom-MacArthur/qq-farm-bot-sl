@@ -12,6 +12,7 @@ import TradeDialogActions from '@/components/commerce/TradeDialogActions.vue'
 const LOCK_ICON = travelAsset('img_petTravelMap_locking1')
 
 const props = defineProps<{
+  loadedDiaries?: TravelDiaryDto[]
   activity: TravelActivityDto | null
   /** 好友持卡缓存（cardId → 好友列表），由页面按需拉取 */
   cardHolders?: Record<string, TravelCardHolderDto[]>
@@ -70,7 +71,7 @@ function openCollection(item: TravelCollectionDto) {
 }
 /** 点开的游历日记：存下标，配合 diaries 做上一封/下一封 */
 const diaryIndex = ref(-1)
-const diaries = computed<TravelDiaryDto[]>(() => props.activity?.diaries ?? [])
+const diaries = computed<TravelDiaryDto[]>(() => props.loadedDiaries ?? props.activity?.diaries ?? [])
 function openDiary(index: number) {
   diaryIndex.value = index
   pickedCardId.value = ''

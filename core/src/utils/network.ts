@@ -30,7 +30,7 @@ const {
     resolveRequestClass,
     selectDispatchIndex,
 } = require('./request-priority');
-const { getAmbientRequestClass } = require('./request-context');
+const { getAmbientRequestClass, getAmbientRequestDeadline } = require('./request-context');
 const { TRAFFIC_STATS_LOG_INTERVAL_MS, TRAFFIC_QUIET_REPORT_INTERVAL_MS, createTrafficMeter, isTrafficCongested, formatCompact, mergeWindowStats } = require('./traffic-meter');
 const { createStallProbe } = require('./stall-probe');
 const { readSocketQueues } = require('./tcp-queue');
@@ -591,7 +591,10 @@ function sendMsgAsync(serviceName: string, methodName: string, bodyBytes: Buffer
     const options: SendMsgOptions = typeof timeoutOrOptions === 'number'
         ? { timeoutMs: timeoutOrOptions }
         : (timeoutOrOptions || {});
-    const timeoutMs = Math.max(1, Number(options.timeoutMs) || 20000);
+    const configuredTimeoutMs = Math.max(1, Number(options.timeoutMs) || 20000);
+    const remainingMs = (getAmbientRequestDeadline() ?? Infinity) - Date.now();
+    if (remainingMs <= 0) return Promise.reject(new Error('API Timeout'));
+    const timeoutMs = Math.min(configuredTimeoutMs, remainingMs);
     const expectedErrorCodes = new Set((options.expectedErrorCodes || []).map(Number).filter(Number.isFinite));
     const criticalLane: CriticalLane | undefined = options.criticalLane === 'heartbeat' || options.criticalLane === 'ace'
         ? options.criticalLane

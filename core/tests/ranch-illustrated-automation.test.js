@@ -40,6 +40,7 @@ function harness(labState = 1, shedState = 1) {
         },
         './actions': {
             prepareAction: async (action, input) => {
+                if (action === 'clean' && clock.cleanPending) return { label: action, expected: {} };
                 if (action === 'activateFacility' || action === 'research')
                     return { label: action, expected: {}, costItems: [], rewards: [{ id: 70002 }] };
                 if (action === 'activateShed')
@@ -54,6 +55,10 @@ function harness(labState = 1, shedState = 1) {
                 return { expected: {}, label: '图鉴', costItems: [], skipped: !!clock.emptyBooks };
             },
             operate: async (action, input) => {
+                if (action === 'clean' && clock.cleanPending) {
+                    clock.cleanPending = false;
+                    return { status: 'confirmed' };
+                }
                 if (action === 'activateShed') {
                     shedWrites.push(input.facilityId);
                     shed.state = 1;
@@ -155,6 +160,19 @@ test('task rewards run hourly and skip daily claims after completion', async () 
     await h.routine.run();
     assert.deepEqual(h.dailyChecks, [true]);
     assert.deepEqual(h.growthChecks, [true, true]);
+});
+
+test('confirmed ranch cleanup checks daily rewards on the same patrol during hourly cooldown', async () => {
+    const h = harness();
+    Object.assign(h.auto, { ranch_task: true, ranch_illustrated: false });
+    await h.routine.run();
+    assert.deepEqual(h.dailyChecks, [true]);
+
+    h.auto.ranch_clean = true;
+    h.clock.cleanPending = true;
+    await h.routine.run();
+    assert.equal(h.clock.cleanPending, false);
+    assert.deepEqual(h.dailyChecks, [true, true]);
 });
 
 test('checks all ranch books on startup and hourly even after a claim', async () => {

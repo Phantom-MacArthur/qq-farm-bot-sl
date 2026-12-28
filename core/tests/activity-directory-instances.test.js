@@ -1,6 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { buildActivityDirectory } = require('../dist/services/activity-center');
+const { allowActivityRequest } = require('../dist/controllers/admin/activity-center/activity-window');
+
+test('snow village share sub-activity is hidden from the activity directory', () => {
+    const windows = [
+        { id: '2026122200', name: '雪乡围炉', beginTime: 100, endTime: 200 },
+        { id: '2026122204', name: '雪乡围炉-有福同享', beginTime: 100, endTime: 200 },
+    ];
+    const directory = buildActivityDirectory(windows, null, null, null, null);
+    const winter = directory.filter(entry => entry.gameplayKey === 'winterwish');
+    assert.equal(winter.length, 1);
+    assert.equal(winter[0].id, '2026122200');
+    assert.deepEqual(winter[0].activityIds, ['2026122200']);
+    assert.equal(directory.some(entry => entry.activityIds.includes('2026122204')), false);
+});
 
 test('milk tea and identically named share reward instances keep independent directory entries', () => {
     const windows = ['2026110100', '2026110101', '2026110102', '2026110103', '2026110104']
@@ -16,5 +30,14 @@ test('milk tea and identically named share reward instances keep independent dir
         assert.equal(instance.name, '快乐不独享');
         assert.deepEqual(instance.activityIds, [id]);
         assert.equal(instance.detailTarget, 'happy');
+    }
+});
+
+test('snow village share routes defer to the share service even when the sub-activity is hidden', async () => {
+    for (const suffix of ['', '/logs', '/share', '/resolve', '/milestones']) {
+        const allowed = await allowActivityRequest({ path: `/api/activities/share-reward/2026122204${suffix}` }, {
+            status() { assert.fail('The hidden sub-activity must not be rejected by the directory guard'); },
+        }, async () => assert.fail('The share service loads the sub-activity window'));
+        assert.equal(allowed, true);
     }
 });

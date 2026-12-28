@@ -4,12 +4,11 @@ import type { ActivityTabKey } from '@/stores/activity-center'
 import { useDocumentVisibility, useIntervalFn, useSessionStorage } from '@vueuse/core'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { isAccountOfflineCode } from '@/api'
 import { ChuanshuMapTab, ChuanshuMemoryTab, ChuanshuTripTab } from '@/components/activity/gameplays/chuanshu'
 import PetTravelSettings from '@/components/pet/PetTravelSettings.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import { usePanelFloatingScrollbars } from '@/composables/useFloatingScrollbar'
-import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
+import { useAccountPresence, usePanelUnavailable, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useToastStore } from '@/stores/toast'
 import { useTravelStore } from '@/stores/travel'
@@ -37,9 +36,14 @@ const TABS: Array<{ key: TravelTab, label: string }> = [
 const activeTab = useSessionStorage<TravelTab>('pet-travel:active-tab', 'trip')
 const coopRefreshing = ref(false)
 const visibility = useDocumentVisibility()
-const presence = useAccountPanelPresence()
-const showOffline = computed(() => activeTab.value !== 'settings'
-  && (presence.value === 'offline' || (!activity.value && isAccountOfflineCode(error.value))))
+const presence = useAccountPresence()
+const panelUnavailable = usePanelUnavailable()
+const showOffline = computed(() => activeTab.value !== 'settings' && presence.value === 'offline')
+const readSection = computed(() => {
+  if (activeTab.value === 'trip' || activeTab.value === 'coop') return 'trip'
+  return activeTab.value === 'diary' ? 'diaries' : 'memory'
+})
+const sectionReady = computed(() => travelStore.hasSection(accountId(), readSection.value))
 const travelPanel = ref<HTMLElement | null>(null)
 usePanelFloatingScrollbars(travelPanel, panel => (
   panel.classList.contains('pet-travel__body--outer-scrollbar')
@@ -53,20 +57,17 @@ function accountId() {
 
 const pendingMap = computed<Record<string, boolean>>(() => pending.value ?? {})
 
-async function refresh() {
+async function refresh(force = true) {
   const id = accountId()
   const tab = activeTab.value
   if (!id || tab === 'settings' || presence.value === 'offline')
     return false
-  if (travelStore.loadedAccountId !== id)
-    return loading.value ? false : travelStore.load(id, true)
-  const stillRelevant = () => activeTab.value === tab && accountId() === id
-  const section = tab === 'map' || tab === 'memory' || tab === 'diary' ? 'memory' : 'trip'
-  const updated = await travelStore.loadSection(id, section, stillRelevant)
-  if (tab === 'coop' && stillRelevant()) {
-    const invitesUpdated = await travelStore.loadInvites(id, stillRelevant)
-    return updated && invitesUpdated
-      && activity.value?.invites.sentRead === true && activity.value.invites.receivedRead === true
+  const section = readSection.value
+  const stillRelevant = () => activeTab.value !== 'settings' && readSection.value === section && accountId() === id
+  const updated = await travelStore.loadSection(id, section, stillRelevant, force)
+  if (tab === 'coop' && activeTab.value === 'coop' && stillRelevant() && updated) {
+    const invitesUpdated = await travelStore.loadInvites(id, () => activeTab.value === 'coop' && stillRelevant(), force)
+    return invitesUpdated && activity.value?.invites.sentRead === true && activity.value.invites.receivedRead === true
   }
   return updated
 }
@@ -89,9 +90,7 @@ async function checkDepartureStatus() {
   const id = accountId()
   const selectedCompanion = companion.value
   const stillRelevant = () => activeTab.value === 'trip' && accountId() === id && companion.value === selectedCompanion
-  const loaded = travelStore.loadedAccountId === id
-    ? await travelStore.loadSection(id, 'trip', stillRelevant)
-    : await travelStore.load(id, true)
+  const loaded = await travelStore.loadSection(id, 'trip', stillRelevant)
   if (!stillRelevant())
     return undefined
   if (!loaded)
@@ -119,29 +118,24 @@ async function checkDepartureStatus() {
   return activity.value
 }
 
-if (activeTab.value === 'coop' && travelStore.loadedAccountId === accountId())
-  void refresh()
-else
-  void travelStore.load(accountId())
-useReconnectRefresh(refresh, presence)
-
-watch(activeTab, () => { void refresh() })
-useIntervalFn(() => {
-  if (activeTab.value === 'coop' && visibility.value === 'visible' && !coopRefreshing.value)
-    void refresh()
-}, 30_000)
-watch(visibility, (visible) => {
-  if (visible === 'visible' && activeTab.value === 'coop' && !coopRefreshing.value)
-    void refresh()
-})
-
 watch(currentAccountId, (nextId, previousId) => {
+  travelStore.selectAccount(String(nextId || ''))
   companion.value = null
   if (previousId && nextId)
     activeTab.value = 'trip'
-  // 切换账号时同步清空上一账号的页面快照，再为新账号发起全量初始化。
-  void travelStore.load(String(nextId || ''), true)
-}, { flush: 'sync' })
+}, { immediate: true, flush: 'sync' })
+
+useReconnectRefresh(() => refresh(), presence)
+watch([currentAccountId, activeTab], () => { void refresh(false) }, { immediate: true })
+watch(panelUnavailable, unavailable => { if (!unavailable) void refresh(false) })
+useIntervalFn(() => {
+  if (activeTab.value === 'coop' && visibility.value === 'visible' && !coopRefreshing.value)
+    void refresh(false)
+}, 30_000)
+watch(visibility, (visible) => {
+  if (visible === 'visible' && activeTab.value === 'coop' && !coopRefreshing.value)
+    void refresh(false)
+})
 
 function place(input: { foodId: string, foodCount?: number, toyId: string, dogId: string, companionUid?: string, companionTripNumber?: number, inviteCode?: string }) {
   const id = accountId()
@@ -277,11 +271,14 @@ function invite(uid: string) {
       </button>
     </nav>
 
-    <div v-if="!currentAccountId || showOffline || (activeTab !== 'settings' && !activity)" class="pet-travel__state-layout">
+    <div v-if="!currentAccountId || showOffline || (activeTab !== 'settings' && !sectionReady)" class="pet-travel__state-layout">
       <EmptyState v-if="!currentAccountId" title="请先选择账号" icon="i-carbon-user-avatar" />
       <div v-else-if="showOffline" class="page-card-surface">
         <OfflineState />
       </div>
+      <EmptyState v-else-if="panelUnavailable && !loading" title="面板连接暂不可用" description="连接恢复后将自动读取旅行状态" icon="i-carbon-warning">
+        <button type="button" @click="refresh()">重试</button>
+      </EmptyState>
       <div v-else-if="loading || !error" class="pet-travel__state" role="status">
         <span class="sr-only">正在读取旅行状态…</span>
         <div class="pet-travel__skeleton" aria-hidden="true">
@@ -291,7 +288,7 @@ function invite(uid: string) {
       </div>
       <div v-else class="pet-travel__state pet-travel__state--error">
         <span>{{ error }}</span>
-        <button type="button" @click="refresh">
+        <button type="button" @click="refresh()">
           重试
         </button>
       </div>
@@ -337,6 +334,7 @@ function invite(uid: string) {
       <ChuanshuMemoryTab
         v-else-if="activeTab === 'memory' || activeTab === 'diary'"
         :section="activeTab === 'diary' ? 'diary' : 'memory'"
+        :loaded-diaries="activeTab === 'diary' ? travelStore.diaries : undefined"
         :key="currentAccountId"
         :activity="activity"
         :card-holders="travelStore.cardHolders"

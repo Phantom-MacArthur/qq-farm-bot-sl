@@ -64,13 +64,13 @@ function getGrowthSeedPurchaseTarget(tasks: any[]) {
 
 /** 复用农场巡查节拍检查成长奖励。 */
 async function checkAndClaimGrowthTasks(canContinue: () => boolean, { buySeed = false } = {}): Promise<void> {
-    if (!canContinue() || checking || (!buySeed && Date.now() < nextGrowthCheckAt)) return;
+    if (!canContinue() || checking || Date.now() < nextGrowthCheckAt) return;
     checking = true;
     nextGrowthCheckAt = Date.now() + GROWTH_CHECK_INTERVAL_MS;
     try {
         let tasks = await readGrowthTasks();
         const canClaim = () => canContinue() && isAutomationOn('task');
-        const canBuy = () => buySeed && canContinue() && getPlantingStrategy() === 'growth_task';
+        const canBuy = () => buySeed && canContinue() && (isAutomationOn('task') || getPlantingStrategy() === 'growth_task');
         const claimed = new Set<number>();
         let triedBuying = false;
         while (canContinue()) {

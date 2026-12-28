@@ -22,6 +22,7 @@ const TRAVEL_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 const INVITE_CHECK_INTERVAL_MS = 3 * 60 * 1000;
 const RECEIVED_INVITE_RETRY_SEC = 30;
 const COMPANION_WAIT_SEC = 15 * 60;
+const COMPANION_FALLBACK_SLOT_SEC = 60;
 const COLLECTION_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const MAX_COLLECTION_ACTIVATIONS_PER_TICK = 6;
 /** 与节令 19 / 神秘商人 37 / 稀有商店 7 分钟的相位错开。 */
@@ -32,11 +33,12 @@ const STEP_SPACER_MS = 800;
 const MAX_LETTER_CLAIMS_PER_TICK = 5;
 /** 收件箱一轮最多收几件赠卡：收一件重读一次，收满就留到下一轮。 */
 const MAX_CARD_CLAIMS_PER_TICK = 5;
-/** 一轮最多主动邀请几个好友同游：避免密集发送触发网关限流。 */
 let onlinePeerIds = new Set<string>();
+let departureLeaderGid = '';
 
-function setTravelOnlinePeers(gids: unknown): void {
+function setTravelOnlinePeers(gids: unknown, leaderGid?: unknown): void {
     onlinePeerIds = new Set(Array.isArray(gids) ? gids.map(String) : []);
+    departureLeaderGid = String(leaderGid || '');
 }
 /**
  * 本地补丁：读同游名单前先静默 1.5s。
@@ -517,11 +519,18 @@ async function runTravelAutomation(automation: any, deps: any, { inviteOnly = fa
 
     const acceptsInvites = automation.travel_auto_accept_invite === true && !!getTravelInvites;
     const nowSec = () => getServerTimeSec?.() ?? Date.now() / 1000;
+    const leaderGid = deps.getDepartureLeaderGid?.() ?? departureLeaderGid;
+    const leadingDeparture = !!leaderGid && leaderGid === ownUid && !!autoInvite;
+    const coordinatedFollower = !!leaderGid && onlinePeers.has(leaderGid) && !!ownUid;
+    const canWaitForCompanion = acceptsInvites && onlinePeers.size > 0 && !leadingDeparture;
     const waitForOnlineCompanion = () => {
-        if (companionWait && acceptsInvites && onlinePeers.size && !companionWait.until)
-            companionWait.until = nowSec() + COMPANION_WAIT_SEC;
+        if (!companionWait || !canWaitForCompanion || companionWait.until) return;
+        const fallbackSlot = coordinatedFollower
+            ? [...onlinePeers, ownUid].filter(gid => gid !== leaderGid).sort().indexOf(ownUid)
+            : 0;
+        companionWait.until = nowSec() + COMPANION_WAIT_SEC + fallbackSlot * COMPANION_FALLBACK_SLOT_SEC;
     };
-    if (companionWait && (!acceptsInvites || isTraveling(state))) companionWait.until = 0;
+    if (companionWait && (!canWaitForCompanion || isTraveling(state))) companionWait.until = 0;
     if (summary.settle > 0) waitForOnlineCompanion();
     const canDepart = !isTraveling(state) && (settleClearedThisTick || (!state?.settlePending && !state?.trip?.settlePending));
     const incoming = acceptsInvites && canDepart
@@ -534,6 +543,7 @@ async function runTravelAutomation(automation: any, deps: any, { inviteOnly = fa
 
     // 6) 开启旅行自动化的账号会尝试自动出游。
     const traveling = isTraveling(state);
+    if (canDepart && receivedRead && !companion && coordinatedFollower) waitForOnlineCompanion();
     if (traveling) {
         const left = number(state?.trip?.remainingSec);
         skip('traveling', `已有宠物犬在旅行中${left > 0 ? `（剩余 ${Math.ceil(left / 60)} 分钟）` : ''}，跳过本次出发`);
@@ -544,7 +554,7 @@ async function runTravelAutomation(automation: any, deps: any, { inviteOnly = fa
         skip('received-invites-unavailable', '未能读取收到的同游邀请，本轮暂缓出发');
     } else if (!companion && onlinePeers.size && companionWait?.until > nowSec()) {
         summary.nextCheckSec = Math.min(RECEIVED_INVITE_RETRY_SEC, Math.ceil(companionWait.until - nowSec()));
-        skip('wait-companion', '已结算上一趟，等待在线好友下一轮同游邀请');
+        skip('wait-companion', '等待在线好友发出同游邀请');
     } else {
         const automaticFood = !/^[1-9]\d*$/.test(String(automation.travel_auto_food_choice));
         const toyChoice = travelToyChoice(automation);

@@ -122,8 +122,7 @@ async function claimTasks(canClaim: () => boolean = () => true): Promise<void> {
         log('牧场', `领取牧场任务奖励 ${outcome.completed ?? quote.count} 项：${rewardText(outcome.rewards)}`, { module: 'ranch', event: 'ranch_task_claim', result: 'ok' });
     } catch (error: any) {
         if (error?.code === 'RANCH_PATROL_YIELD') throw error;
-        const unknown = isUnknown(error);
-        tasks = { ...tasks, doneToday: unknown, lastAt: now, result: 'error', lastError: taskErrorDetail(error) };
+        tasks = { ...tasks, lastAt: now, result: 'error', lastError: taskErrorDetail(error) };
         log('牧场', `牧场任务奖励领取失败：${tasks.lastError}`, { module: 'ranch', event: 'ranch_task_claim', result: 'error' });
     }
 }

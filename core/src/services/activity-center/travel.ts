@@ -510,7 +510,7 @@ function createTravelService(deps: any) {
         return segments;
     }
 
-    async function readDiaries() {
+    async function readDiaries(strict = false) {
         try {
             const reply = await rpc('GetDiaries', 'TravelGetDiariesRequest', 'TravelGetDiariesReply', { field_1: 0 });
             const rows: any[] = Array.isArray(reply?.diaries) ? reply.diaries : [];
@@ -541,7 +541,8 @@ function createTravelService(deps: any) {
                 })
                 .filter((row: any) => row.createdAt > 0)
                 .sort((a: any, b: any) => b.createdAt - a.createdAt);
-        } catch {
+        } catch (error) {
+            if (strict) throw error;
             return [];
         }
     }
@@ -956,11 +957,18 @@ function createTravelService(deps: any) {
             owned.add(id);
         const counts = countById(bagItems);
         const travelCollections = needMemory && getTravelCollectionItems
-            ? await getTravelCollectionItems().catch(() => [])
+            ? await readOptional('文创藏品', async () => {
+                try {
+                    return await getTravelCollectionItems();
+                } catch {
+                    return getTravelCollectionItems();
+                }
+            }, [])
             : [];
         const collectionStates = new Map<string, {
             ownCount: string;
             activated: boolean;
+            starLevel?: number;
             nextStarCosts: { itemId: number; count: string; name: string; image: string }[];
         }>(
             travelCollections.map((item: any) => [str(item.id), item]),
@@ -1127,7 +1135,8 @@ function createTravelService(deps: any) {
             collections: (catalog.collections || []).map((row: any) => {
                 const id = str(row.id);
                 const state = collectionStates.get(id);
-                const held = state ? num(state.ownCount) : counts.get(id) || 0;
+                const held = Math.max(num(state?.ownCount), counts.get(id) || 0);
+                const activated = state ? state.activated || num(state.starLevel) > 0 : undefined;
                 const city = String(row.city || '');
                 return {
                     id,
@@ -1143,8 +1152,8 @@ function createTravelService(deps: any) {
                     city,
                     /** 获取途径文案：详情弹层直接用，避免前端再拼一遍 */
                     wayDesc: city ? `在川蜀·${city}旅行中有机会带回` : '川蜀旅途中随机获得',
-                    owned: state?.activated === true || held > 0,
-                    activated: state?.activated,
+                    owned: activated === true || held > 0,
+                    activated,
                     nextStarCosts: state?.nextStarCosts,
                     count: held,
                 };
@@ -1982,7 +1991,7 @@ function createTravelService(deps: any) {
     }
 
     async function getTravelDiaries() {
-        return readDiaries();
+        return readDiaries(true);
     }
 
     /** 活动列表里递归找川蜀纪行的节点（活动组下一层才是主活动）。 */

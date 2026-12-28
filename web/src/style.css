@@ -2855,6 +2855,18 @@ progress.ui-progress-track::-webkit-progress-bar {
   overflow: visible;
 }
 
+body:has(.activity-header__toast-anchor) .app-toast-lane .n-message-wrapper,
+body:has(.activity-header__toast-anchor) .app-toast-lane .n-message {
+  max-width: 100%;
+}
+
+body:has(.activity-header__toast-anchor) .app-toast-lane .n-message__content {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .app-toast-lane .n-message__content {
   flex: none;
   overflow: visible;

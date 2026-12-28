@@ -530,9 +530,13 @@ export const useCommerceStore = defineStore('commerce', () => {
     }
   }
 
-  async function fetchDecor(accountId: string) {
+  let decorLoadedAt = 0
+
+  async function fetchDecor(accountId: string, maxAgeMs = 0) {
     const id = String(accountId || '').trim()
     if (!id) return null
+    if (maxAgeMs > 0 && decorAccountId === id && (decorLoading.value || (decor.value && Date.now() - decorLoadedAt < maxAgeMs)))
+      return null
     const ticket = decorRequest.next(id)
     if (decorAccountId !== id) {
       decorAccountId = id
@@ -542,6 +546,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     decorError.value = ''
     try {
       const response = await api.get('/api/decor-state', {
+        timeout: 11000,
         headers: { 'x-account-id': id },
         skipErrorToast: true,
       } as any)
@@ -549,6 +554,7 @@ export const useCommerceStore = defineStore('commerce', () => {
       if (!response.data?.ok)
         throw new Error(getApiErrorMessage(response.data, '场景装扮加载失败'))
       decor.value = response.data.data
+      decorLoadedAt = Date.now()
       return true
     }
     catch (cause: any) {
@@ -602,6 +608,7 @@ export const useCommerceStore = defineStore('commerce', () => {
     try {
       const response = await api.get('/api/pet-decor', {
         headers: { 'x-account-id': id },
+        timeout: 11000,
         skipErrorToast: true,
       } as any)
       if (petDecorRequest.isStale(ticket)) return null

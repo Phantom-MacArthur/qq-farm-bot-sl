@@ -392,6 +392,9 @@ export const useTravelStore = defineStore('travel', () => {
   let sectionQueue: Promise<void> = Promise.resolve()
   let lastSectionStartedAt = 0
   const SECTION_REQUEST_GAP_MS = 650
+  const SECTION_CACHE_MS = 30_000
+  const sectionLoadedAt = ref<Record<string, number>>({})
+  const diaries = ref<TravelDiaryDto[]>([])
   /** 已领信件记录：服务端领完就从 TravelData.field 9 删掉，只能自己在本地留档 */
   const letterLog = ref<TravelLetterLogDto[]>([])
   /** 好友持卡缓存按账号 + 卡片隔离，避免切账号显示前一账号的数据。 */
@@ -435,6 +438,10 @@ export const useTravelStore = defineStore('travel', () => {
     accountRevision++
     requestedAccountId = id
     loadedAccountId.value = ''
+    sectionLoadedAt.value = {}
+    diaries.value = []
+    sectionQueue = Promise.resolve()
+    lastSectionStartedAt = 0
     activity.value = null
     pass.value = null
     letterLog.value = []
@@ -468,48 +475,14 @@ export const useTravelStore = defineStore('travel', () => {
     }
   }
 
-  async function load(accountId: string, force = false) {
+  function selectAccount(accountId: string) {
     const id = String(accountId || '').trim()
     if (requestedAccountId !== id)
       resetForAccount(id)
-    if (!id)
-      return false
-    if (!force) {
-      if (loadedAccountId.value === id && activity.value)
-        return true
-      if (loading.value)
-        return false
-    }
-    const version = ++sequence
-    loading.value = true
-    error.value = ''
-    try {
-      const response = await api.get('/api/activity-center/travel', {
-        headers: { 'x-account-id': id },
-        skipErrorToast: true,
-      } as any)
-      if (version !== sequence)
-        return false
-      const next = payload<TravelActivityDto>(response)
-      const previous = activity.value
-      if (previous && loadedAccountId.value === id) {
-        next.invites = mergeInviteLists(previous, next, next.invites)
-        next.collections = preserveCollectionActivation(next.collections, previous.collections)
-      }
-      activity.value = next
-      loadedAccountId.value = id
-      letterLog.value = readLetterLog(id)
-      return true
-    }
-    catch (loadError) {
-      if (version === sequence)
-        error.value = failMessage(loadError)
-      return false
-    }
-    finally {
-      if (version === sequence)
-        loading.value = false
-    }
+  }
+
+  function hasSection(accountId: string, section: string) {
+    return requestedAccountId === accountId && !!sectionLoadedAt.value[section]
   }
 
   async function loadPass(accountId: string) {
@@ -603,8 +576,8 @@ export const useTravelStore = defineStore('travel', () => {
    * GetDailyQuota 等 6 个只读请求，紧接着的 ListSentInvites 实测会撞网关 1000032；
    * 邀请只改变邀请列表，其余面板字段没必要重读。
    */
-  function loadInvites(accountId: string, stillRelevant?: () => boolean) {
-    return loadSection(accountId, 'invites', stillRelevant)
+  function loadInvites(accountId: string, stillRelevant?: () => boolean, force = true) {
+    return loadSection(accountId, 'invites', stillRelevant, force)
   }
 
   /**
@@ -622,52 +595,89 @@ export const useTravelStore = defineStore('travel', () => {
     ],
   } as const
 
-  async function loadSection(accountId: string, section: keyof typeof SECTION_FIELDS | 'invites', stillRelevant: () => boolean = () => true) {
+  async function loadSection(
+    accountId: string,
+    section: keyof typeof SECTION_FIELDS | 'invites' | 'diaries',
+    stillRelevant: () => boolean = () => true,
+    force = true,
+  ) {
     const id = String(accountId || '').trim()
-    if (!id || !activity.value || loadedAccountId.value !== id)
+    if (!id || requestedAccountId !== id || (section === 'invites' && !activity.value))
       return false
     const version = sequence
+    const isCurrent = () => version === sequence && requestedAccountId === id && stillRelevant()
+    const isFresh = () => !force && Date.now() - (sectionLoadedAt.value[section] || 0) < SECTION_CACHE_MS
+    if (!isCurrent() || isFresh())
+      return isCurrent()
+
     let releaseQueue!: () => void
     const queued = new Promise<void>(resolve => { releaseQueue = resolve })
     const previous = sectionQueue
     sectionQueue = previous.then(() => queued)
     await previous
+    let started = false
     try {
-      if (!stillRelevant() || version !== sequence || loadedAccountId.value !== id || !activity.value)
-        return false
+      if (!isCurrent() || isFresh())
+        return isCurrent()
       const waitMs = Math.max(0, SECTION_REQUEST_GAP_MS - (Date.now() - lastSectionStartedAt))
       if (waitMs)
         await new Promise(resolve => window.setTimeout(resolve, waitMs))
-      if (!stillRelevant() || version !== sequence || loadedAccountId.value !== id || !activity.value)
+      if (!isCurrent())
         return false
       lastSectionStartedAt = Date.now()
+      started = true
+      loading.value = true
+      error.value = ''
       const response = await api.get(`/api/activity-center/travel/${section}`, {
         headers: { 'x-account-id': id },
+        timeout: 11000,
         skipErrorToast: true,
       } as any)
-      if (!stillRelevant() || version !== sequence || loadedAccountId.value !== id || !activity.value)
+      if (version !== sequence || requestedAccountId !== id)
         return false
-      const current = activity.value
-      if (section === 'invites') {
-        const lists = payload<Pick<TravelActivityDto['invites'], 'sent' | 'received' | 'sentRead' | 'receivedRead' | 'degraded'>>(response)
-        activity.value = { ...current, invites: mergeInviteLists(current, current, lists) }
+      if (section === 'diaries') {
+        diaries.value = payload<TravelDiaryDto[]>(response)
+        sectionLoadedAt.value.diaries = Date.now()
         return true
       }
-      const next = payload<Partial<TravelActivityDto>>(response)
+      const current = activity.value
+      if (section === 'invites') {
+        if (!current)
+          return false
+        const lists = payload<Pick<TravelActivityDto['invites'], 'sent' | 'received' | 'sentRead' | 'receivedRead' | 'degraded'>>(response)
+        activity.value = { ...current, invites: mergeInviteLists(current, current, lists) }
+        if (lists.sentRead !== false && lists.receivedRead !== false)
+          sectionLoadedAt.value.invites = Date.now()
+        return true
+      }
+      const next = payload<TravelActivityDto>(response)
       if (!next)
         return false
-      const merged = { ...current }
-      for (const key of SECTION_FIELDS[section])
-        (merged as any)[key] = (next as any)[key]
-      if (section === 'trip')
-        merged.invites = mergeInviteLists(current, merged, merged.invites)
-      if (section === 'memory')
-        merged.collections = preserveCollectionActivation(merged.collections, current.collections)
-      activity.value = merged
+      if (current) {
+        const merged = { ...current }
+        for (const key of SECTION_FIELDS[section])
+          (merged as any)[key] = (next as any)[key]
+        if (section === 'trip')
+          merged.invites = mergeInviteLists(current, merged, merged.invites)
+        if (section === 'memory')
+          merged.collections = preserveCollectionActivation(merged.collections, current.collections)
+        activity.value = merged
+      }
+      else {
+        activity.value = next
+      }
+      loadedAccountId.value = id
+      sectionLoadedAt.value[section] = Date.now()
       return true
-    } catch {
+    }
+    catch (cause) {
+      if (isCurrent() && section !== 'invites')
+        error.value = failMessage(cause)
       return false
-    } finally {
+    }
+    finally {
+      if (started && version === sequence)
+        loading.value = false
       releaseQueue()
     }
   }
@@ -963,6 +973,7 @@ export const useTravelStore = defineStore('travel', () => {
 
   return {
     activity,
+    diaries,
     pass,
     loading,
     passLoading,
@@ -976,7 +987,8 @@ export const useTravelStore = defineStore('travel', () => {
     tripRunning,
     settlePending,
     claimableCount,
-    load,
+    selectAccount,
+    hasSection,
     loadInvites,
     loadSection,
     loadPass,

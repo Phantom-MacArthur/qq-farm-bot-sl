@@ -3,7 +3,6 @@ import { decorPurchaseBlock, decorPurchaseGoods, formatMallLimit } from '@/utils
 import type { ShopDecorDto } from '@/stores/commerce'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { isAccountOfflineCode } from '@/api'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import CommerceShopBar from '@/components/commerce/CommerceShopBar.vue'
 import PurchaseDialog from '@/components/commerce/PurchaseDialog.vue'
@@ -12,7 +11,7 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
-import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
+import { useAccountPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
 import { useToastStore } from '@/stores/toast'
@@ -36,12 +35,13 @@ interface SceneDecor {
   goods?: ShopDecorDto
 }
 
+const { active = true } = defineProps<{ active?: boolean }>()
 const commerceStore = useCommerceStore()
 const toast = useToastStore()
 const { currentAccountId } = storeToRefs(useAccountStore())
 const { decor, decorLoading, equippingSkinId, purchasingGoodsId, error, decorError, notice } = storeToRefs(commerceStore)
-const presence = useAccountPanelPresence()
-const isOffline = computed(() => presence.value === 'offline' || isAccountOfflineCode(decorError.value))
+const presence = useAccountPresence()
+const isOffline = computed(() => presence.value === 'offline')
 const keyword = ref('')
 const selectedPart = ref(0)
 const partNames = ['全部', '小屋', '木牌', '栅栏', '盆栽', '狗屋', '仓库', '道路', '围栏', '远山']
@@ -123,11 +123,11 @@ async function changeEquipment(item: SceneDecor) {
     toast.error(error.value || '装扮操作失败')
 }
 
-async function load(manual = false) {
+async function load(manual = false, maxAgeMs = manual ? 0 : 30_000) {
   const id = String(currentAccountId.value || '')
-  if (!id || (manual && decorLoading.value))
+  if (!active || !id || isOffline.value || (manual && decorLoading.value))
     return
-  const result = await commerceStore.fetchDecor(id)
+  const result = await commerceStore.fetchDecor(id, maxAgeMs)
   if (!manual || result === null || id !== String(currentAccountId.value || ''))
     return
   if (result)
@@ -137,13 +137,15 @@ async function load(manual = false) {
 }
 watch(currentAccountId, () => {
   selectedGoodsId.value = null
-  load()
+})
+watch([currentAccountId, presence, () => active], ([id, next, visible], previous) => {
+  if (visible && next !== 'offline')
+    void load(false, previous?.[0] === id && previous?.[1] === 'offline' ? 0 : 30_000)
 }, { immediate: true })
 watch(isOffline, (offline) => {
   if (offline)
     selectedGoodsId.value = null
 })
-useReconnectRefresh(() => load(), presence)
 </script>
 
 <template>

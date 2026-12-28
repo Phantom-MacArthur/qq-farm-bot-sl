@@ -10,7 +10,7 @@ const { parentPort, workerData } = require('node:worker_threads');
 
 const { CONFIG, updateRuntimeConfig } = require('../config/config');
 const { getLevelExpProgress, loadConfigs } = require('../config/gameConfig');
-const { getAutomation, getPreferredSeed, getPlantingStrategy, getConfigSnapshot, applyConfigSnapshot } = require('../models/store');
+const { getAutomation, getPreferredSeed, getConfigSnapshot, applyConfigSnapshot } = require('../models/store');
 const { checkAndClaimEmails, configureEmailClaim, getEmailDailyState } = require('../services/email');
 const { checkFarm, startFarmCheckLoop, stopFarmCheckLoop, refreshFarmCheckLoop, getLandsDetail, getAvailableSeeds, purchaseSeed, runFarmOperation, runFertilizerByConfig, fertilizeOwnLand, getAllLands } = require('../services/farm');
 const { checkFriends, startFriendCheckLoop, stopFriendCheckLoop, refreshFriendCheckLoop, getFriendsList, getFriendsListCacheOnly, isFriendsListPartial, getFriendLandsDetail, doFriendOperation, deleteFriend } = require('../services/friend');
@@ -42,12 +42,13 @@ const {
     getBagItems,
     openFertilizerGiftPacksSilently,
     openCharitySettlementGiftPacksSilently,
+    openCompanionGiftPacksSilently,
 } = require('../services/warehouse');
 const { checkAndClaimDogSkillGifts } = require('../services/dog-skill-gifts');
 const { isGatewayHealthyForBusiness, isGatewayIdleForLowPriority, nextBusinessBackoffMs } = require('../utils/low-priority-gate');
 const { connect, cleanup, configureHostedSession, activateHostedSession, detachHostedSession, getWs, getUserState, networkEvents, getGatewayLoad } = require('../utils/network');
 const { loadProto } = require('../utils/proto');
-const { runWithRequestClass } = require('../utils/request-context');
+const { runWithRequestClass, runWithRequestDeadline } = require('../utils/request-context');
 const { setLogHook, log, logWarn, toNum, getSystemDateKey, formatSystemDateTime24 } = require('../utils/utils');
 
 // Extend CONFIG with the unified friend-task interval used by this worker.
@@ -222,8 +223,6 @@ function runRanchRoutine(detached = false): Promise<void> {
 const workerScheduler = createScheduler('worker');
 const farmMaintenance = [
     { key: 'farm_auto_sell', intervalMs: 60 * 60_000, enabled: () => getAutomation().sell === true, run: () => sellAllFruits() },
-    { key: 'farm_growth_seed_buy', intervalMs: 60 * 60_000, enabled: () => getPlantingStrategy() === 'growth_task',
-        run: (enabled: () => boolean) => checkAndClaimGrowthTasks(enabled, { buySeed: true }) },
     { key: 'pet_auto_feed', intervalMs: 8 * 60 * 60_000, enabled: () => getAutomation().pet_auto_feed === true, run: runPetCareAutomation },
 ] as const;
 const maintenanceChecks = new Map<string, number>();
@@ -259,7 +258,7 @@ function scheduleFarmMaintenance(): void {
                     try {
                         await job.run(enabled);
                     } catch (error: any) {
-                        const label = { pet_auto_feed: '自动喂养', farm_auto_sell: '自动出售', farm_growth_seed_buy: '成长任务购买种子' }[job.key];
+                        const label = { pet_auto_feed: '自动喂养', farm_auto_sell: '自动出售' }[job.key];
                         logWarn('系统', `${label}失败：${error.message}`);
                     }
                 }
@@ -475,9 +474,10 @@ async function runFarmTick(auto: any): Promise<void> {
         // 自己农场的定时任务统一挂在 farm 班次：优先级高于好友任务，低于用户前台操作。
         await runWithRequestClass('farm', async () => {
             const canContinue = () => loginReady && generation === runtimeGeneration;
-            if (canContinue()) await checkAndClaimGrowthTasks(canContinue);
+            if (canContinue()) await checkAndClaimGrowthTasks(canContinue, { buySeed: true });
             if (auto.farm && canContinue()) await checkFarm();
             if (canContinue()) await checkAndClaimTasks(canContinue);
+            if (auto.open_companion_gift && canContinue()) await openCompanionGiftPacksSilently();
         });
     } catch {
         // ignore
@@ -797,7 +797,6 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
     }
 
     const prevAuto = getAutomation();
-    const prevPlantingStrategy = getPlantingStrategy();
     const accountId = process.env.FARM_ACCOUNT_ID || '';
     const prevStealDelay = snapshot?.stealDelaySeconds !== undefined ? getConfigSnapshot(accountId).stealDelaySeconds : undefined;
     if (snapshot && snapshot.systemTimeZone !== undefined) {
@@ -841,7 +840,6 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
         refreshFarmCheckLoop(200);
         refreshFriendCheckLoop(200);
         resetUnifiedSchedule();
-        if (prevPlantingStrategy !== getPlantingStrategy()) scheduleFarmMaintenance();
 
         const hasAutomationPayload = !!(snapshot && snapshot.automation && typeof snapshot.automation === 'object');
         if (hasAutomationPayload) {
@@ -910,7 +908,7 @@ onMasterMessage(async (msg: any) => {
         } else if (msg.type === 'yishu_shop_accounts') {
             require('../services/activity-center').setYishuOnlineShopAccounts(msg.accounts);
         } else if (msg.type === 'travel_online_peers') {
-            require('../services/travel-auto').setTravelOnlinePeers(msg.gids);
+            require('../services/travel-auto').setTravelOnlinePeers(msg.gids, msg.departureLeaderGid);
         } else if (msg.type === 'reload_config') {
             if (typeof loadConfigs === 'function') loadConfigs();
             // 藏品表由 collections 模块单独缓存，不跟着 loadConfigs 走（热同步会更新它们）。
@@ -1225,6 +1223,13 @@ const interactiveFarmMethods = new Set([
     'getLands', 'doFarmOp', 'fertilizeOwnLand', 'fertilizeAllOwnLands', 'useSelfInteractionItemBatch',
 ]);
 
+// 面板读取可能包含多条 RPC，共用本次 IPC 的剩余时间。
+const boundedPanelReads = new Set([
+    'getPetInfo', 'getPetProtectLogs', 'getPetDecor', 'getPetShop',
+    'getTravelActivity', 'getTravelTrip', 'getTravelMemory', 'getTravelInvites', 'getTravelDiaries',
+    'getDecorState', 'getDailyGiftOverview',
+]);
+
 // 仅允许不依赖当前场景的面板查询绕过自动化队列。
 // 切换场景、进出好友农场及读取无场景 ID 的背包仍需互斥。
 const concurrentPanelReads: ReadonlySet<string> = new Set([
@@ -1249,6 +1254,8 @@ const concurrentPanelReads: ReadonlySet<string> = new Set([
     'getCurrentCharityRedFlowerActivity',
     'getCurrentWeatherActivity',
     'getCurrentYishuHuanfuActivity',
+    'getWinterWishActivity',
+    'getWinterWishHistory',
     'getPetDiaryRecords',
     'getPetDiaryFriend',
     'getTravelActivity',
@@ -1309,14 +1316,19 @@ async function handleApiCall(msg: any): Promise<void> {
                 result = refreshYishuQuotesOnRequest();
             } else if (method === 'getBag') {
                 // 只有不带场景 ID 的背包 RPC 需要等待当前场景任务结束。
-                result = await require('../services/warehouse').getBagDetail(() =>
+                result = await runWithRequestDeadline(deadlineAt, () => require('../services/warehouse').getBagDetail(() =>
                     runExclusiveAutomationTask('api:getBag', () => {
+                        if (Date.now() >= deadlineAt) throw new Error('API Timeout');
                         if (!loginReady || shutdownStarted) throw new Error('账号未连接');
                         return getBag();
-                    }, { interactiveRead: true }));
+                    }, { interactiveRead: true })));
             } else {
+                const quickLandsRead = method === 'getLands' && args[1] === false;
+                const hasReadDeadline = quickLandsRead || boundedPanelReads.has(method);
+                // 只读地块走面板短时限，包含生涯统计的调用仍沿用原时限。
+                const readDeadline = quickLandsRead ? Math.min(deadlineAt, Date.now() + 10000) : deadlineAt;
                 const dispatchPanelMethod = async () => {
-                if (interactiveFarmMethods.has(method) && Date.now() >= deadlineAt) throw new Error('API Timeout');
+                if ((hasReadDeadline || interactiveFarmMethods.has(method)) && Date.now() >= readDeadline) throw new Error('API Timeout');
                 if (!loginReady || shutdownStarted || getWs()?.readyState !== 1) {
                     throw Object.assign(new Error('账号未连接'), { code: shutdownStarted ? shutdownOfflineCode : 'GAME_OFFLINE' });
                 }
@@ -1339,6 +1351,18 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'getCurrentYishuHuanfuActivity':
                     result = await require('../services/activity-center').getCurrentYishuHuanfuActivity();
+                    break;
+                case 'getWinterWishActivity':
+                    result = await require('../services/activity-center').getWinterWishActivity();
+                    break;
+                case 'getWinterWishHistory':
+                    result = await require('../services/activity-center').getWinterWishHistory();
+                    break;
+                case 'drawWinterWish':
+                    result = await require('../services/activity-center').drawWinterWish(args[0]);
+                    break;
+                case 'exchangeWinterWishGoods':
+                    result = await require('../services/activity-center').exchangeWinterWishGoods(args[0], args[1]);
                     break;
                 case 'queryYishuHuanfuCatalog':
                     result = await require('../services/activity-center').queryYishuHuanfuCatalog();
@@ -1866,11 +1890,14 @@ async function handleApiCall(msg: any): Promise<void> {
                 error = 'Unknown method';
                 }
                 };
+                const dispatch = () => hasReadDeadline
+                    ? runWithRequestDeadline(readDeadline, dispatchPanelMethod)
+                    : dispatchPanelMethod();
                 if (concurrentPanelReads.has(method)) {
-                    await dispatchPanelMethod();
+                    await dispatch();
                 } else {
-                    await runExclusiveAutomationTask(`api:${method}`, dispatchPanelMethod, {
-                        interactive: interactiveFarmMethods.has(method)
+                    await runExclusiveAutomationTask(`api:${method}`, dispatch, {
+                        interactive: method === 'getPetInfo' || interactiveFarmMethods.has(method)
                             || (method === 'getRanchState' && (args[0] === 'dashboard' || args[0] === 'bag')),
                     });
                 }

@@ -14,6 +14,7 @@ export const useBagStore = defineStore('bag', () => {
   let pendingFetch: Promise<any[] | undefined> | null = null
   let pendingAccountId = ''
   let revision = 0
+  let loadedAt = 0
 
   function clearBag() {
     revision++
@@ -36,12 +37,14 @@ export const useBagStore = defineStore('bag', () => {
     return systemItems.value.filter((it: any) => targetIds.has(Number(it.id || 0)))
   })
 
-  async function fetchBag(accountId: string) {
+  async function fetchBag(accountId: string, maxAgeMs = 0) {
     if (!accountId)
       return
     const requestedId = String(accountId)
     if (pendingFetch && pendingAccountId === requestedId)
       return pendingFetch
+    if (loadedAccountId.value === requestedId && Date.now() - loadedAt < maxAgeMs)
+      return dashboardItems.value
     if (loadedAccountId.value && loadedAccountId.value !== requestedId)
       clearBag()
 
@@ -55,6 +58,7 @@ export const useBagStore = defineStore('bag', () => {
     const request = (async () => {
       try {
         const res = await api.get('/api/bag', {
+          timeout: 11000,
           headers: { 'x-account-id': requestedId },
           skipErrorToast: true,
         } as any)
@@ -64,6 +68,7 @@ export const useBagStore = defineStore('bag', () => {
           allItems.value = Array.isArray(res.data.data.items) ? res.data.data.items : []
           originalItems.value = Array.isArray(res.data.data.originalItems) ? res.data.data.originalItems : []
           systemItems.value = Array.isArray(res.data.data.systemItems) ? res.data.data.systemItems : []
+          loadedAt = Date.now()
           loadedAccountId.value = requestedId
           return dashboardItems.value
         }

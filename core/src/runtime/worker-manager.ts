@@ -20,7 +20,6 @@ const API_CALL_TIMEOUTS_MS: Record<string, number> = {
     doFarmOp: 120000,
     fertilizeOwnLand: 60000,
     fertilizeAllOwnLands: 120000,
-    getDecorState: 40000,
     getPetShop: 40000,
     getPetDecor: 40000,
     equipSkin: 40000,
@@ -379,17 +378,22 @@ function createWorkerManager(options: WorkerManagerOptions) {
             const gid = String(profile?.gid || '');
             if (worker.stopping || worker.terminalHandled || !worker.status?.connection?.connected || !/^[1-9]\d*$/.test(gid)) return [];
             const platform = profile.platform === 'wechat' ? 'wx' : profile.platform;
-            return [{ worker, platform, gid, shop: { gid, name: String(worker.name || profile.name || gid), avatar: String(profile.avatarUrl || ''), level: String(profile.level || '0') } }];
+            return [{ worker, platform, gid, travel: worker.status.automation, shop: { gid, name: String(worker.name || profile.name || gid), avatar: String(profile.avatarUrl || ''), level: String(profile.level || '0') } }];
         });
         for (const entry of online) {
             const peers = online.filter(peer => peer.platform === entry.platform && peer.gid !== entry.gid);
             const gids = peers.map(peer => peer.gid);
-            const key = JSON.stringify(gids);
+            // 同平台共用一位自动邀请发起者，避免所有号同时等到超时才出发。
+            const departureLeaderGid = [entry, ...peers]
+                .filter(peer => peer.travel?.travel_auto_enabled === true && peer.travel.travel_auto_invite === true)
+                .map(peer => peer.gid)
+                .sort()[0] || '';
+            const key = JSON.stringify([gids, departureLeaderGid]);
             const accounts = peers.map(peer => peer.shop);
             const shopsKey = JSON.stringify(accounts);
             try {
                 if (entry.worker.travelOnlinePeersKey !== key) {
-                    entry.worker.process.send({ type: 'travel_online_peers', gids });
+                    entry.worker.process.send({ type: 'travel_online_peers', gids, departureLeaderGid });
                     entry.worker.travelOnlinePeersKey = key;
                 }
                 if (entry.worker.yishuShopAccountsKey !== shopsKey) {

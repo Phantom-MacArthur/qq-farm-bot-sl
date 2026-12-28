@@ -421,6 +421,7 @@ async function saveRanchCubs() {
                 <div class="grid grid-cols-2 gap-2">
                   <BaseSwitch v-model="auto.land_upgrade" label="自动升级土地" />
                   <BaseSwitch v-model="auto.fertilizer_gift" label="自动填充化肥" />
+                  <BaseSwitch v-model="auto.open_companion_gift" label="自动打开同气连枝礼包" />
                   <BaseSwitch v-model="auto.fertilizer_buy_organic" label="自动购买有机化肥" />
                   <BaseSwitch v-model="auto.fertilizer_buy_normal" label="自动购买无机化肥" />
                   <BaseSwitch v-model="auto.fertilizer_multi_season" label="多季补肥" />
@@ -536,6 +537,8 @@ async function saveRanchCubs() {
                   </template>
                   <BaseSwitch v-model="auto.ranch_stroke" label="自动抚摸" />
                 </div>
+                <BaseSwitch v-model="auto.friend_close_help_harvest" label="密友 4 级自动帮收" />
+                <BaseSwitch v-model="auto.friend_close_help_plant" label="密友 4 级自动帮种（用背包种子）" />
                 <div v-if="auto.friend_help" class="grid grid-cols-2 gap-2">
                   <BaseSwitch v-model="auto.friend_help_exp_limit" label="农场经验满不帮忙" />
                   <BaseSwitch v-if="auto.friend_help_exp_limit" v-model="auto.friend_help_protect_dog_ignore_exp_limit" label="护主犬经验满仍帮忙" />
@@ -723,6 +726,7 @@ async function saveRanchCubs() {
                   <BaseSwitch v-model="auto.ranch_lab_auto" label="周一／周五自动培育闪耀动物" />
                   <BaseSwitch v-model="auto.ranch_decor_place" label="自动放置闪耀动物" />
                   <BaseSwitch v-model="auto.ranch_decor_gift" label="自动领取闪耀礼包" />
+                  <BaseSwitch v-model="auto.ranch_open_shiny_gift" label="自动打开闪耀礼包" />
                   <BaseSwitch v-model="auto.ranch_daily_benefit" label="每日商城免费礼包" aria-label="牧场每日商城免费礼包" />
                   <BaseSwitch v-model="auto.ranch_coupon_gift_buy" label="自动购买点券限时礼包" aria-label="自动购买牧场点券限时礼包" />
                 </div>

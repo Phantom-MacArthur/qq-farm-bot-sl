@@ -16,7 +16,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
 import { formatNumber } from '@/utils/format-number'
@@ -70,7 +70,7 @@ watch(() => farmStore.farmRefreshError, message => {
     toast.error(message)
 })
 
-const { settings } = storeToRefs(settingStore)
+const { settings, loadedAccountId: settingsAccountId } = storeToRefs(settingStore)
 const { status } = storeToRefs(useStatusStore())
 const detailLandId = ref<number | null>(null)
 const detailLand = computed(() => lands.value.find(land => land.id === detailLandId.value) || null)
@@ -80,7 +80,7 @@ watch(currentAccountId, () => {
   detailUpgradePending.value = false
 })
 
-const presence = useAccountPanelPresence()
+const presence = useAccountPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const currentAccountConnected = computed(() => presence.value === 'online')
 
@@ -829,15 +829,21 @@ async function executeUseInteractionItem() {
     toast.warning(result.message || `所选地块当前均不可使用${item.name}`)
 }
 
-async function refreshFarmData(readLands = true) {
+async function refreshFarmData(readLands = true, maxAgeMs = 0) {
   const accountId = currentAccountId.value
   if (!active || !accountId || !currentAccountConnected.value || farmStore.farmOperationPending)
     return
+  const settingsRead = settingsAccountId.value !== accountId && !settingStore.loading
+    ? settingStore.fetchSettings(accountId).catch(() => false)
+    : undefined
+  if (readLands)
+    await farmStore.fetchLands(accountId, false, maxAgeMs)
+  if (!active || accountId !== currentAccountId.value || !currentAccountConnected.value)
+    return
   await Promise.all([
-    readLands ? farmStore.fetchLands(accountId) : undefined,
     selecting.value && batchAction.value === 'item' ? farmStore.fetchInteractionItems(accountId) : undefined,
-    settingStore.fetchSettings(accountId),
-    bagStore.fetchBag(accountId),
+    settingsRead,
+    bagStore.fetchBag(accountId, maxAgeMs),
   ])
 }
 
@@ -890,7 +896,7 @@ watch(interactionItems, (items) => {
 })
 
 // 首次确认在线、切到在线账号或重连后，都重读土地；不依赖旧请求是否留有错误。
-watch([currentAccountId, presence, () => active], ([, next]) => {
+watch([currentAccountId, presence, () => active], ([id, next, visible], previous) => {
   if (next === 'offline') {
     detailLandId.value = null
     fertilizerConfirmVisible.value = false
@@ -898,8 +904,8 @@ watch([currentAccountId, presence, () => active], ([, next]) => {
     interactionConfirmVisible.value = false
     farmStore.clearFarmAccountState()
   }
-  else if (next === 'online')
-    void refreshFarmData()
+  else if (visible && next === 'online')
+    void refreshFarmData(true, previous?.[0] === id && previous?.[1] === 'offline' ? 0 : 30_000)
 }, { immediate: true })
 
 const { pause, resume } = useIntervalFn(() => {
@@ -1021,7 +1027,9 @@ onUnmounted(() => {
               <div class="ui-loading-ring text-green-500" />
             </div>
 
-            <OfflineState v-else-if="error" :retry="() => farmStore.fetchLands(currentAccountId)" />
+            <EmptyState v-else-if="error" bare title="土地读取失败" :description="farmStore.farmRefreshError" icon="i-carbon-warning" tone="error">
+              <RefreshButton label="重试" :loading="manualRefreshing" @click="refreshFarm" />
+            </EmptyState>
 
             <EmptyState v-else-if="!loaded" bare title="尚未读取土地" icon="i-carbon-data-view-alt">
               <NButton secondary @click="refreshFarm">

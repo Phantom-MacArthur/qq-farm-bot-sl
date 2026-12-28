@@ -6,7 +6,7 @@ import DailyOverview from '@/components/DailyOverview.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
 
@@ -16,7 +16,7 @@ const accountStore = useAccountStore()
 const { dailyGifts, dailyGiftsLoading, dailyGiftsError, status, loading: statusLoading, error: statusError } = storeToRefs(statusStore)
 const { currentAccountId, currentAccount } = storeToRefs(accountStore)
 
-const presence = useAccountPanelPresence()
+const presence = useAccountPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const isConnected = computed(() => presence.value === 'online')
 const displayedGifts = computed(() => {
@@ -39,12 +39,12 @@ const displayedGifts = computed(() => {
   }
 })
 
-async function refresh() {
+async function refresh(maxAgeMs = 0) {
   const id = currentAccountId.value
   if (id && presence.value === 'unknown')
     await statusStore.fetchStatus(id)
   if (id === currentAccountId.value && isConnected.value)
-    await statusStore.fetchDailyGifts(id)
+    await statusStore.fetchDailyGifts(id, maxAgeMs)
 }
 
 /** 只有用户点击刷新才让图标转圈；挂载和账号切换引起的自动加载不碰按钮，避免刷新图标闪烁。 */
@@ -63,9 +63,9 @@ async function refreshTasksOnDemand() {
   }
 }
 
-watch([currentAccountId, presence, () => active], ([id, next, visible]) => {
+watch([currentAccountId, presence, () => active], ([id, next, visible], previous) => {
   if (visible && id && (next === 'online' || (next === 'unknown' && !statusLoading.value)))
-    void refresh()
+    void refresh(previous?.[0] === id && previous?.[1] === 'offline' ? 0 : 30_000)
 }, { immediate: true })
 </script>
 
@@ -86,15 +86,19 @@ watch([currentAccountId, presence, () => active], ([id, next, visible]) => {
       <div class="panel-scroll-body panel-scroll-body--bleed panel-end-space">
         <EmptyState v-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
         <OfflineState v-else-if="isOffline" />
-        <OfflineState v-else-if="presence === 'unknown' && statusError && !statusLoading" :title="statusError" :retry="refresh" />
+        <EmptyState v-else-if="presence === 'unknown' && statusError && !statusLoading" bare title="账号状态读取失败" :description="statusError" icon="i-carbon-warning" tone="error">
+          <RefreshButton label="重试" :loading="manualRefreshing" @click="refreshTasksOnDemand" />
+        </EmptyState>
         <div v-else-if="(dailyGiftsLoading && !displayedGifts) || presence === 'unknown'" class="flex justify-center py-12">
           <span class="ui-loading-ring" />
         </div>
-        <OfflineState v-else-if="dailyGiftsError && !displayedGifts" :title="dailyGiftsError" :retry="refresh" />
+        <EmptyState v-else-if="dailyGiftsError && !displayedGifts" bare title="农场奖励读取失败" :description="dailyGiftsError" icon="i-carbon-warning" tone="error">
+          <RefreshButton label="重试" :loading="manualRefreshing" @click="refreshTasksOnDemand" />
+        </EmptyState>
         <template v-else>
           <div v-if="dailyGiftsError" class="task-error flex shrink-0 items-center justify-between gap-3 ui-text-medium-14" role="alert">
             <span>{{ dailyGiftsError }}</span>
-            <button class="shrink-0 text-green-600" @click="refresh">
+            <button class="shrink-0 text-green-600" @click="refresh()">
               重新加载
             </button>
           </div>

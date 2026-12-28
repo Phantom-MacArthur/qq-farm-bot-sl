@@ -144,14 +144,14 @@ test('本轮连续补领已达标的下一档，服务端返回旧档时不会�
     assert.equal(repeatedClaims, 1);
 });
 
-test('小时检查只补买指定种子的任务差额，刷新进度后连续领奖', async () => {
+test('农场巡查开启任务自动化时补买指定种子的差额，刷新进度后连续领奖', async () => {
     let progress = 4;
     let claims = 0;
     let purchases = 0;
     const service = loadTaskService(() => ({
         growth_tasks: [{ id: 100007, desc: '购买6个大白菜种子', progress, total_progress: 6, is_unlocked: true }],
     }), {
-        strategy: 'growth_task',
+        strategy: 'level',
         purchase: async (name, remaining, stillNeeded) => {
             purchases++;
             assert.equal(name, '大白菜');
@@ -164,8 +164,6 @@ test('小时检查只补买指定种子的任务差额，刷新进度后连续�
             growth_tasks: claims++ === 0 ? [{ id: 100008, progress: 6, total_progress: 6, is_unlocked: true }] : [],
         }),
     });
-    await service.checkAndClaimGrowthTasks(() => true);
-    assert.equal(purchases, 0);
     await service.checkAndClaimGrowthTasks(() => true, { buySeed: true });
     assert.equal(purchases, 1);
     assert.equal(claims, 2);

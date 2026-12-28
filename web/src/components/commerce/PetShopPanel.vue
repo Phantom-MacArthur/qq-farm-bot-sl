@@ -8,10 +8,9 @@ import DecorShopCard from './DecorShopCard.vue'
 import DecorShopFrame from './DecorShopFrame.vue'
 import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { isAccountOfflineCode } from '@/api'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
-import { useAccountPanelPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
+import { useAccountPresence, usePanelUnavailable, useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useToastStore } from '@/stores/toast'
 import { useAccountStore } from '@/stores/account'
 import { useCommerceStore } from '@/stores/commerce'
@@ -28,8 +27,9 @@ const skins = computed(() => petDecor.value?.skins || [])
 const fashion = computed(() => petDecor.value?.fashion || [])
 const items = computed(() => [...skins.value, ...fashion.value].sort((a, b) => b.rarity - a.rarity || a.itemId - b.itemId))
 
-const presence = useAccountPanelPresence()
-const isOffline = computed(() => presence.value === 'offline' || isAccountOfflineCode(petDecorError.value))
+const presence = useAccountPresence()
+const panelUnavailable = usePanelUnavailable()
+const isOffline = computed(() => presence.value === 'offline')
 
 const selectedGoodsId = ref<number | null>(null)
 const selectedGoods = computed(() => skins.value.find(goods => goods.goodsId === selectedGoodsId.value))
@@ -51,7 +51,7 @@ async function confirmBuy(count: number) {
 
 async function load(manual = false) {
   const id = String(currentAccountId.value || '')
-  if (!id || (manual && petDecorLoading.value))
+  if (!id || presence.value === 'offline' || (manual && petDecorLoading.value))
     return
   const result = await commerceStore.fetchPetDecor(id, manual)
   if (!manual || result === null || id !== String(currentAccountId.value || ''))
@@ -69,13 +69,15 @@ watch(isOffline, (offline) => {
   if (offline)
     selectedGoodsId.value = null
 })
-useReconnectRefresh(() => load(), presence)
+watch(panelUnavailable, unavailable => { if (!unavailable) void load() })
+useReconnectRefresh(() => load(true), presence)
 </script>
 
 <template>
   <DecorShopFrame embedded class="mall-typography" :loading="petDecorLoading" :disabled="!currentAccountId || isOffline || purchasingGoodsId !== null" @refresh="load(true)">
     <EmptyState v-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
     <OfflineState v-else-if="isOffline" />
+    <EmptyState v-else-if="panelUnavailable && !petDecorLoading && !items.length" bare title="面板连接暂不可用" icon="i-carbon-warning" />
     <EmptyState v-else-if="petDecorError && !items.length" bare title="宠物装扮加载失败" :description="petDecorError" icon="i-carbon-warning" tone="error" />
     <EmptyState v-else-if="!items.length" bare :title="petDecorLoading ? '正在读取宠物装扮' : '暂无宠物装扮'" icon="i-carbon-paint-brush" />
     <template v-else>

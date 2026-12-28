@@ -333,6 +333,10 @@ function activityDisplayName(activity: ActivityDirectoryItemDto) {
   return activity.gameplayKey === 'pet' ? '萌宠日记' : activity.name
 }
 function activityIconSrc(activity: ActivityDirectoryItemDto) {
+  if (activity.gameplayKey === 'winterwish' || activity.detailTarget === 'winterwish')
+    return '/activity-assets/winter-wish/icon_skinLottery.png'
+  if (activity.gameplayKey === 'qingmei' || activity.detailTarget === 'qingmei')
+    return '/activity-assets/qingmei/icon.png'
   if (activity.gameplayKey === 'muge')
     return '/activity-assets/muge/icon.png'
   if (activity.activityIds.some(id => ['2026111800', '2026111801'].includes(id)))

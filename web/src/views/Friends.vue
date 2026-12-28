@@ -614,7 +614,7 @@ function toggleFriend(friendId: string) {
 
 const runningFriendOps = new Set<string>()
 
-async function handleOp(friendId: string, type: 'steal' | 'farming' | 'bad', e: Event) {
+async function handleOp(friendId: string, type: 'steal' | 'farming' | 'bad' | 'helpHarvest' | 'helpPlant', e: Event) {
   e.stopPropagation()
   const accountId = currentAccountId.value
   if (!accountId)
@@ -627,21 +627,31 @@ async function handleOp(friendId: string, type: 'steal' | 'farming' | 'bad', e: 
     steal: '偷取',
     farming: '一键务农',
     bad: '捣乱',
+    helpHarvest: '帮收',
+    helpPlant: '帮种',
   }
 
-  runningFriendOps.add(key)
-  try {
-    if (type === 'bad')
-      toast.info('已在捣乱中，间隔较长，请稍后返回好友土地查看')
-    const result = await friendStore.operate(accountId, friendId, type)
-    if (!result?.ok)
-      toast.error(result?.message || `${opNames[type]}失败`)
-    else if (type !== 'bad')
-      toast.success(result.message || `${opNames[type]}完成`)
+  const run = async () => {
+    if (runningFriendOps.has(key))
+      return
+    runningFriendOps.add(key)
+    try {
+      if (type === 'bad')
+        toast.info('已在捣乱中，间隔较长，请稍后返回好友土地查看')
+      const result = await friendStore.operate(accountId, friendId, type)
+      if (!result?.ok)
+        toast.error(result?.message || `${opNames[type]}失败`)
+      else if (type !== 'bad')
+        toast.success(result.message || `${opNames[type]}完成`)
+    }
+    finally {
+      runningFriendOps.delete(key)
+    }
   }
-  finally {
-    runningFriendOps.delete(key)
-  }
+  if (type === 'helpPlant')
+    confirmAction('确定帮种吗？此操作会消耗自己背包里的种子。', run)
+  else
+    await run()
 }
 
 async function handleToggleBlacklist(friend: any, e: Event) {
@@ -733,6 +743,34 @@ function getFriendLevel(friend: any) {
   if (!Number.isFinite(level) || level <= 0)
     return 0
   return level
+}
+
+function getCloseFriendLevel(friend: any) {
+  const level = Number(friend?.closeFriendLevel ?? friend?.closeFriend?.relationLevel ?? 0)
+  if (!Number.isFinite(level) || level <= 0)
+    return 0
+  return Math.trunc(level)
+}
+
+function closeFriendTitle(friend: any) {
+  const level = getCloseFriendLevel(friend)
+  const relation = String(friend?.closeFriendTypeName || '').trim()
+  const remark = String(friend?.closeFriendRemark || '').trim()
+  return `密友${relation ? `（${remark || relation}）` : ''} ${level} 级`
+}
+
+function closeFriendHelpDisabled(friend: any, kind: 'helpHarvest' | 'helpPlant') {
+  const setting = friend?.closeFriendPrivilegeSetting || friend?.closeFriend?.privilegeSetting
+  if (kind === 'helpHarvest') {
+    return setting?.disableHelpHarvest === true || friend?.closeFriendCanHelpHarvest === false
+  }
+  return setting?.disableHelpPlant === true || friend?.closeFriendCanHelpPlant === false
+}
+
+function closeFriendHelpDisabledTitle(friend: any, kind: 'helpHarvest' | 'helpPlant') {
+  return closeFriendHelpDisabled(friend, kind)
+    ? `对方已关闭${kind === 'helpHarvest' ? '帮收' : '帮种'}权限`
+    : ''
 }
 
 function getFriendGold(friend: any) {
@@ -1199,6 +1237,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                   <div class="friend-main">
                     <div class="friend-name-row">
                       <span class="friend-name" :title="friend.name">{{ friend.name }}</span>
+                      <span v-if="getCloseFriendLevel(friend) > 0" class="f-tag f-tag--close-friend" :title="closeFriendTitle(friend)">密友 Lv.{{ getCloseFriendLevel(friend) }}</span>
                       <NTooltip v-if="friendCareer[friend.gid]">
                         <template #trigger>
                           <span class="friend-career-ratio">
@@ -1257,6 +1296,32 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
                       </NButton>
                     </NDropdown>
                     <span class="layout-flex-spacer" aria-hidden="true" />
+                    <template v-if="getCloseFriendLevel(friend) >= 4">
+                      <NButton
+                        size="small"
+                        secondary
+                        :disabled="closeFriendHelpDisabled(friend, 'helpHarvest')"
+                        :title="closeFriendHelpDisabledTitle(friend, 'helpHarvest') || '帮密友收获成熟作物'"
+                        @click="handleOp(friend.gid, 'helpHarvest', $event)"
+                      >
+                        <template #icon>
+                          <span class="i-carbon-wheat" />
+                        </template>
+                        帮收
+                      </NButton>
+                      <NButton
+                        size="small"
+                        secondary
+                        :disabled="closeFriendHelpDisabled(friend, 'helpPlant')"
+                        :title="closeFriendHelpDisabledTitle(friend, 'helpPlant') || '帮密友空地播种（消耗自己背包种子）'"
+                        @click="handleOp(friend.gid, 'helpPlant', $event)"
+                      >
+                        <template #icon>
+                          <span class="i-carbon-sprout" />
+                        </template>
+                        帮种
+                      </NButton>
+                    </template>
                     <NButton class="friend-expand" size="small" quaternary circle :aria-expanded="expandedFriends.has(String(friend.gid))" :aria-label="`${expandedFriends.has(String(friend.gid)) ? '收起' : '展开'}${friend.name}的土地`" @click="toggleFriend(friend.gid)">
                       <template #icon><span class="friend-chevron i-carbon-chevron-down" /></template>
                     </NButton>
@@ -1738,6 +1803,12 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
 
 .f-tag--level {
   color: var(--ui-ink);
+  font-weight: var(--fw-600);
+}
+
+.f-tag--close-friend {
+  color: var(--ui-violet);
+  background: var(--ui-violet-soft);
   font-weight: var(--fw-600);
 }
 

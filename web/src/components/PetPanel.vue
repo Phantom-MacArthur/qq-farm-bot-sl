@@ -16,7 +16,7 @@ import PageTabs from '@/components/PageTabs.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPresence, usePanelUnavailable } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useBagStore } from '@/stores/bag'
 import { usePetStore } from '@/stores/pet'
@@ -65,7 +65,8 @@ const buyingPetId = ref<number | null>(null)
 let offerRequestVersion = 0
 let offersRequestedFor = ''
 
-const presence = useAccountPanelPresence()
+const presence = useAccountPresence()
+const panelUnavailable = usePanelUnavailable()
 const isOffline = computed(() => presence.value === 'offline')
 const isConnected = computed(() => presence.value === 'online')
 /** 宠物总数与 core/src/services/pets.ts 的 PET_IDS 一致；离线或尚未读到快照时用它撑起标题计数。 */
@@ -208,19 +209,18 @@ function isPetLocked(pet: PetInfo) {
   return !pet.owned && !pet.activatable && !hasPurchaseEntry(pet)
 }
 
-async function loadPetOffers(accountId: string) {
+async function loadPetOffers(accountId: string, includeFallbacks = false) {
   if (!accountId || !isConnected.value)
     return
   offersRequestedFor = accountId
   const version = ++offerRequestVersion
-  petOffers.value = []
   petOfferError.value = ''
   const shops = [
     { url: '/api/pet-shop', params: undefined, slotType: 0, shop: 'pet' as const },
     { url: '/api/game-mall', params: { slotType: 1, subSlotType: 1 }, slotType: 1, shop: 'mall' as const },
     { url: '/api/props-shop', params: undefined, slotType: 0, shop: 'props' as const },
   ]
-  const results = await Promise.allSettled(shops.map(async (shop) => {
+  const results = await Promise.allSettled((includeFallbacks ? shops : shops.slice(0, 1)).map(async (shop) => {
     const response = await api.get(shop.url, { headers: { 'x-account-id': accountId }, params: shop.params, skipErrorToast: true } as any)
     if (!response.data?.ok)
       throw new Error(getApiErrorMessage(response.data, '商城加载失败'))
@@ -234,7 +234,7 @@ async function loadPetOffers(accountId: string) {
   if (failed?.status === 'rejected') {
     petOfferError.value = failed.reason instanceof Error ? failed.reason.message : '宠物商店加载失败'
   }
-  else if (!petOffers.value.some(offer => [90002, 90003, 90011].some(id => offer.goods.rewards.some(reward => reward.id === id)))) {
+  else if (includeFallbacks && !petOffers.value.some(offer => [90002, 90003, 90011].some(id => offer.goods.rewards.some(reward => reward.id === id)))) {
     petOfferError.value = '当前商店未返回牧羊犬、斑点狗或柯基的商品，请核对当前账号的商店目录'
   }
 }
@@ -260,7 +260,7 @@ async function purchasePet(count: number) {
       return
     selectedOffer.value = null
     toastStore.success(`购买成功：${offer.goods.name} ×${count}`)
-    await Promise.all([petStore.fetchPetInfo(accountId), bagStore.fetchBag(accountId), loadPetOffers(accountId)])
+    await Promise.all([petStore.fetchPetInfo(accountId), bagStore.fetchBag(accountId), loadPetOffers(accountId, true)])
   }
   catch (cause) {
     if (accountId === currentAccountId.value && isConnected.value)
@@ -280,7 +280,7 @@ async function handlePetOperation(pet: PetInfo) {
     if (!offer) {
       buyingPetId.value = pet.id
       try {
-        await loadPetOffers(accountId)
+        await loadPetOffers(accountId, true)
         if (accountId !== currentAccountId.value || !isConnected.value)
           return
         offer = purchasableOffer(pet)
@@ -333,12 +333,11 @@ async function refreshPetInfo() {
 
   manualRefreshing.value = true
   try {
-    // 守护记录依赖宠物快照；还没快照时先读宠物，拿到快照后由 watch 补读记录
-    if (activePetTab.value === 'protect-logs' && snapshot.value) {
+    if (activePetTab.value === 'protect-logs') {
       await loadProtectLogs()
       return
     }
-    await Promise.all([petStore.fetchPetInfo(id), loadPetOffers(id)])
+    await petStore.fetchPetInfo(id)
   }
   finally {
     manualRefreshing.value = false
@@ -383,7 +382,7 @@ async function handleUseFood(food: DogFoodInfo) {
 
 async function loadProtectLogs() {
   const id = String(currentAccountId.value || '')
-  if (!id || !isConnected.value || !snapshot.value?.guardianRecordsSupported || protectLogsLoading.value)
+  if (!id || !isConnected.value || protectLogsLoading.value)
     return
   const ok = await petStore.fetchProtectLogs(id)
   if (!ok && id === currentAccountId.value && !isOffline.value && protectLogsLoaded.value)
@@ -395,10 +394,6 @@ function setUseCount(food: DogFoodInfo, value: number | null) {
 }
 
 onMounted(loadStatusIfNeeded)
-watch([activePetTab, snapshot], ([tab, petSnapshot]) => {
-  if (tab === 'protect-logs' && petSnapshot?.guardianRecordsSupported)
-    void loadProtectLogs()
-})
 watch(currentAccountId, () => {
   showFeedingModal.value = false
   selectedFoodId.value = null
@@ -410,7 +405,7 @@ watch(currentAccountId, () => {
   loadStatusIfNeeded()
 })
 
-watch([currentAccountId, presence, activePetTab], ([id, next, tab]) => {
+watch([currentAccountId, presence, activePetTab, panelUnavailable], ([id, next, tab, unavailable], previous) => {
   if (next === 'offline') {
     showFeedingModal.value = false
     selectedOffer.value = null
@@ -419,12 +414,18 @@ watch([currentAccountId, presence, activePetTab], ([id, next, tab]) => {
     offersRequestedFor = ''
     petStore.clear()
   }
-  else if (next === 'online' && (tab === 'details' || tab === 'protect-logs')) {
-    if (!snapshot.value && !loading.value)
+  else if (next === 'online' && (!unavailable || previous?.[0] !== id || previous?.[2] !== tab)) {
+    if (tab === 'details' && !snapshot.value && !loading.value)
       void petStore.fetchPetInfo(id)
-    if (tab === 'details' && offersRequestedFor !== id)
-      void loadPetOffers(id)
+    if (tab === 'protect-logs' && !protectLogsLoaded.value && !protectLogsLoading.value)
+      void loadProtectLogs()
   }
+}, { immediate: true })
+
+watch([snapshot, activePetTab, panelUnavailable, presence], ([petSnapshot, tab, unavailable, next]) => {
+  const id = currentAccountId.value
+  if (petSnapshot && id && tab === 'details' && !unavailable && next === 'online' && offersRequestedFor !== id)
+    void loadPetOffers(id)
 }, { immediate: true })
 </script>
 
@@ -482,8 +483,13 @@ watch([currentAccountId, presence, activePetTab], ([id, next, tab]) => {
       <template v-if="activePetTab === 'details'">
       <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后查看宠物与狗粮" icon="i-carbon-dog-walker" />
       <OfflineState v-else-if="isOffline" />
-      <EmptyState v-else-if="loading || (statusLoading && !snapshot) || presence === 'unknown'" title="正在读取宠物信息" icon="ui-loading-ring" />
-      <OfflineState v-else-if="error && !snapshot" :retry="refreshPetInfo" />
+      <EmptyState v-else-if="panelUnavailable && !snapshot && !loading" title="面板连接暂不可用" icon="i-carbon-warning">
+        <RefreshButton label="重试" :loading="manualRefreshing" @click="refreshPetInfo" />
+      </EmptyState>
+      <EmptyState v-else-if="!snapshot && (loading || statusLoading || presence === 'unknown')" title="正在读取宠物信息" icon="ui-loading-ring" />
+      <EmptyState v-else-if="error && !snapshot" title="宠物信息读取失败" :description="error" icon="i-carbon-warning" tone="error">
+        <RefreshButton label="重试" :loading="manualRefreshing" @click="refreshPetInfo" />
+      </EmptyState>
 
       <!-- 宠物名册只在拿到快照后展示；离线时拿不到宠物信息，不能显示“暂无宠物” -->
       <template v-else-if="snapshot">
@@ -554,11 +560,13 @@ watch([currentAccountId, presence, activePetTab], ([id, next, tab]) => {
     <section v-else class="protect-log-panel">
       <EmptyState v-if="!currentAccountId" title="请先选择账号" description="选择账号后查看守护记录" icon="i-carbon-security" />
       <OfflineState v-else-if="isOffline" />
-      <EmptyState v-else-if="loading || statusLoading || presence === 'unknown'" title="正在读取宠物信息" icon="ui-loading-ring" />
-      <OfflineState v-else-if="error && !snapshot" :retry="refreshPetInfo" />
-      <EmptyState v-else-if="!snapshot?.guardianRecordsSupported" title="暂不支持守护记录" icon="i-carbon-security" />
-      <EmptyState v-else-if="protectLogsLoading && !protectLogsLoaded" title="正在读取守护记录" icon="ui-loading-ring" />
-      <OfflineState v-else-if="protectLogsError && !protectLogsLoaded" :retry="loadProtectLogs" />
+      <EmptyState v-else-if="panelUnavailable && !protectLogsLoaded && !protectLogsLoading" title="面板连接暂不可用" icon="i-carbon-warning">
+        <RefreshButton label="重试" :loading="protectLogsLoading" @click="loadProtectLogs" />
+      </EmptyState>
+      <EmptyState v-else-if="!protectLogsLoaded && (protectLogsLoading || presence === 'unknown')" title="正在读取守护记录" icon="ui-loading-ring" />
+      <EmptyState v-else-if="protectLogsError && !protectLogsLoaded" title="守护记录读取失败" :description="protectLogsError" icon="i-carbon-warning" tone="error">
+        <RefreshButton label="重试" :loading="protectLogsLoading" @click="loadProtectLogs" />
+      </EmptyState>
       <EmptyState v-else-if="!protectLogs.length" class="protect-log-empty" bare title="暂无守护记录" icon="i-carbon-security" />
       <template v-else>
         <ul class="protect-log-list panel-list list-divider">

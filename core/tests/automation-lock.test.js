@@ -4,7 +4,7 @@ const test = require('node:test');
 const {
     runExclusiveAutomationTask,
 } = require('../dist/services/automation-lock');
-const { getAmbientRequestClass, runWithRequestClass } = require('../dist/utils/request-context');
+const { getAmbientRequestClass, runWithRequestClass, getAmbientRequestDeadline, runWithRequestDeadline } = require('../dist/utils/request-context');
 
 test('automation lock serializes top-level tasks', async () => {
     let active = 0;
@@ -78,4 +78,15 @@ test('前台读取在当前任务结束后优先执行，并保留各任务的�
     await Promise.all([active, read, background]);
     assert.deepEqual(callsWhileLocked, ['active']);
     assert.deepEqual(calls, ['active', 'foreground', 'farm']);
+});
+
+test('pet panel reads keep their deadline through nested request contexts and skip expired RPCs', async () => {
+    const { sendMsgAsync } = require('../dist/utils/network');
+    const deadline = Date.now() - 1;
+    await runWithRequestDeadline(deadline, () => runWithRequestClass('foreground', async () => {
+        assert.equal(getAmbientRequestDeadline(), deadline);
+        assert.equal(getAmbientRequestClass(), 'foreground');
+        await assert.rejects(sendMsgAsync('gamepb.dogpb.DogService', 'GetDogInfo', Buffer.alloc(0)), /^Error: API Timeout$/);
+    }));
+    assert.equal(getAmbientRequestDeadline(), undefined);
 });

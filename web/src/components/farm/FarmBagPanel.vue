@@ -14,7 +14,7 @@ import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
-import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
+import { useAccountPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { useFarmStore } from '@/stores/farm'
 import { useBagStore } from '@/stores/bag'
@@ -35,7 +35,7 @@ const { items, loading: bagLoading, originalItems, loadedAccountId: bagLoadedAcc
 const { snapshot: petSnapshot, activeDog, error: petError } = storeToRefs(petStore)
 const { loading: statusLoading, error: statusError } = storeToRefs(statusStore)
 
-const presence = useAccountPanelPresence()
+const presence = useAccountPresence()
 const isOffline = computed(() => presence.value === 'offline')
 const isConnected = computed(() => presence.value === 'online')
 const firstReadFailed = computed(() => (
@@ -807,14 +807,14 @@ watch(currentAccountId, () => {
 })
 
 // 首次确认在线或重连时直接读背包，不等轮询。
-watch([currentAccountId, presence, () => active], ([id, next, visible]) => {
+watch([currentAccountId, presence, () => active], ([id, next, visible], previous) => {
   if (next === 'offline')
     confirmModal.value.show = false
   if (visible && id && next === 'unknown' && !statusLoading.value)
     void statusStore.fetchStatus(id)
   if (visible && next === 'online') {
     imageErrors.value = {}
-    void bagStore.fetchBag(id)
+    void bagStore.fetchBag(id, previous?.[0] === id && previous?.[1] === 'offline' ? 0 : 30_000)
   }
 }, { immediate: true })
 
@@ -842,7 +842,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
             size="medium"
             :type="multiSelectEnabled ? 'default' : 'primary'"
             :secondary="!multiSelectEnabled"
-            :disabled="!isConnected || firstReadFailed"
+            :disabled="!isConnected"
             :aria-label="multiSelectEnabled ? '取消' : '多选'"
             :title="multiSelectEnabled ? '取消' : '多选'"
             @click="toggleMultiSelect"
@@ -854,7 +854,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
             title="刷新背包"
             size="medium"
             :loading="manualRefreshing"
-            :disabled="!isConnected || firstReadFailed"
+            :disabled="!isConnected"
             @click="refreshBagOnDemand"
           />
         </div>
@@ -863,11 +863,9 @@ useIntervalFn(() => active && void loadBag(), 60000)
       <div class="bag-body panel-scroll-body panel-scroll-body--bleed panel-end-space">
         <EmptyState v-if="!currentAccountId" bare title="请先选择账号" icon="i-carbon-user-avatar" />
         <OfflineState v-else-if="isOffline" />
-        <OfflineState
-          v-else-if="firstReadFailed"
-          :title="bagError || statusError || '背包读取失败'"
-          :retry="refreshBagOnDemand"
-        />
+        <EmptyState v-else-if="firstReadFailed" bare title="背包读取失败" :description="bagError || statusError" icon="i-carbon-warning" tone="error">
+          <RefreshButton label="重试" :loading="manualRefreshing" @click="refreshBagOnDemand" />
+        </EmptyState>
 
       <div v-else-if="(bagLoading && bagLoadedAccountId !== currentAccountId) || presence === 'unknown'" class="flex justify-center py-12">
         <span class="ui-loading-ring" />

@@ -19,6 +19,9 @@ export async function allowActivityRequest(
     const [, , route, id] = match;
     if (directoryRoutes.has(route)) return true;
 
+    // 雪乡围炉的同享子活动不在展示目录中，操作由分享服务读取子活动窗口后校验。
+    if (route === 'share-reward' && id === '2026122204') return true;
+
     const space = route === 'muge' ? 'ranch' : 'farm';
     const gameplay = seasonRoutes.has(route) ? 'stellar' : route === 'autumn' ? id : timeLimitedRoutes[route];
     if (!gameplay && route !== 'share-reward' && route !== 'yishuhuanfu') return true;

@@ -15,6 +15,7 @@ const props = defineProps<{
   showRefresh?: boolean
   followTheme?: boolean
   showRefreshLabel?: boolean
+  toastAnchor?: boolean
 }>()
 
 defineEmits<{
@@ -77,11 +78,14 @@ const meta = computed(() => {
         </p>
       </div>
 
+      <span v-if="toastAnchor" class="page-header__toast-anchor activity-header__toast-anchor" aria-hidden="true" />
+
       <div class="activity-header__actions">
         <div v-if="balance !== undefined" class="activity-header__balance" :title="currencyName">
           <img v-if="currencyImage" :src="currencyImage" alt="">
           <b>{{ balance || '--' }}</b>
         </div>
+        <slot name="before-refresh" />
         <RefreshButton
           v-if="showRefresh"
           :icon-only="!showRefreshLabel"
@@ -183,6 +187,22 @@ h1 {
   font-size: var(--ui-font-size-tiny-12);
   font-weight: var(--fw-600);
   line-height: 18px;
+}
+
+@supports (left: anchor(left)) {
+  @media (min-width: 800px) {
+    .activity-header__title:has(+ .activity-header__toast-anchor) {
+      flex: 0 1 auto;
+    }
+
+    .activity-header__toast-anchor {
+      anchor-name: --app-toast-lane;
+      align-self: stretch;
+      flex: 1 1 0;
+      min-width: 0;
+      pointer-events: none;
+    }
+  }
 }
 
 .activity-header__actions {

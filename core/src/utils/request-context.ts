@@ -16,7 +16,8 @@ const { normalizeRequestClass } = require('./request-priority');
  */
 
 interface RequestContextStore {
-    requestClass: string;
+    requestClass?: string;
+    deadlineAt?: number;
 }
 
 const storage: any = new AsyncLocalStorage();
@@ -25,7 +26,17 @@ const storage: any = new AsyncLocalStorage();
 function runWithRequestClass<T>(requestClass: any, fn: () => T): T {
     const normalized = normalizeRequestClass(requestClass);
     if (!normalized) return fn();
-    return storage.run({ requestClass: normalized } as RequestContextStore, fn);
+    return storage.run({ ...storage.getStore(), requestClass: normalized } as RequestContextStore, fn);
+}
+
+function runWithRequestDeadline<T>(deadlineAt: number, fn: () => T): T {
+    if (!Number.isFinite(deadlineAt)) return fn();
+    const current: RequestContextStore | undefined = storage.getStore();
+    return storage.run({ ...current, deadlineAt: Math.min(current?.deadlineAt ?? Infinity, deadlineAt) }, fn);
+}
+
+function getAmbientRequestDeadline(): number | undefined {
+    return storage.getStore()?.deadlineAt;
 }
 
 function getAmbientRequestClass(): string | null {
@@ -54,6 +65,8 @@ function classForSchedulerNamespace(namespace: any): string | null {
 
 module.exports = {
     runWithRequestClass,
+    runWithRequestDeadline,
+    getAmbientRequestDeadline,
     getAmbientRequestClass,
     classForSchedulerNamespace,
 };

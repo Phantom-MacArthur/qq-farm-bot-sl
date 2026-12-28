@@ -25,6 +25,7 @@ import QingMeiActivityPage from './QingMeiActivityPage.vue'
 import QixiActivityPage from './QixiActivityPage.vue'
 import ShareRewardActivity from './ShareRewardActivity.vue'
 import StellarActivityPage from './StellarActivityPage.vue'
+import WinterWishPage from '@/views/activity-center/WinterWishPage.vue'
 import WeatherActivityPage from './WeatherActivityPage.vue'
 
 const props = withDefaults(defineProps<{ space?: 'farm' | 'ranch' }>(), { space: 'farm' })
@@ -81,7 +82,7 @@ async function openActivity(activity: ActivityDirectoryItemDto) {
 async function loadSelectedActivity() {
   const activity = selectedActivity.value
   const id = accountId()
-  if (!activity || !id || isOffline.value || ['pet', 'wish', 'happy', 'milk', 'muge'].includes(activity))
+  if (!activity || !id || isOffline.value || ['pet', 'wish', 'happy', 'milk', 'muge', 'winterwish'].includes(activity))
     return
   const detailsLoaded = await activityStore.loadDetails(id, activity)
   if (!detailsLoaded || isOffline.value || id !== accountId() || activity !== selectedActivity.value)
@@ -208,6 +209,7 @@ onBeforeUnmount(() => {
     v-else-if="selectedActivity === 'charity'"
     @back="goBack"
   />
+  <WinterWishPage v-else-if="selectedActivity === 'winterwish'" @back="goBack" />
   <WeatherActivityPage
     v-else-if="selectedActivity === 'weather'"
     @back="goBack"

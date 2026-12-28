@@ -38,6 +38,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_lab_auto: true,
     ranch_decor_place: true,
     ranch_decor_gift: true,
+    // 每日自动打开背包里的闪耀礼包（300001）：当天开过就不再翻背包，跨日再开。
+    ranch_open_shiny_gift: true,
     ranch_check_minutes: 5,
     ranch_check_min_seconds: 300,
     ranch_check_max_seconds: 300,

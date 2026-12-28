@@ -84,6 +84,7 @@ export const usePetStore = defineStore('pet', () => {
   const accountId = ref('')
   let requestSequence = 0
   let protectLogsSequence = 0
+  let protectLogsAccountId = ''
   let giftRequestSequence = 0
 
   const dogs = computed(() => snapshot.value?.dogs || [])
@@ -93,6 +94,7 @@ export const usePetStore = defineStore('pet', () => {
   function clear() {
     requestSequence++
     protectLogsSequence++
+    protectLogsAccountId = ''
     giftRequestSequence++
     snapshot.value = null
     loading.value = false
@@ -111,17 +113,24 @@ export const usePetStore = defineStore('pet', () => {
 
   async function fetchProtectLogs(requestedAccountId: string) {
     const id = String(requestedAccountId || '').trim()
-    if (!id || accountId.value !== id || protectLogsLoading.value)
+    if (!id || (protectLogsAccountId === id && protectLogsLoading.value))
       return false
+    if (protectLogsAccountId !== id) {
+      protectLogsAccountId = id
+      protectLogs.value = []
+      protectLogsTotal.value = 0
+      protectLogsLoaded.value = false
+    }
     const sequence = ++protectLogsSequence
     protectLogsLoading.value = true
     protectLogsError.value = ''
     try {
       const res = await api.get('/api/pets/protect-logs', {
         headers: { 'x-account-id': id },
+        timeout: 11000,
         skipErrorToast: true,
       } as any)
-      if (sequence !== protectLogsSequence || accountId.value !== id)
+      if (sequence !== protectLogsSequence || protectLogsAccountId !== id)
         return false
       if (!res.data?.ok)
         throw new Error(getApiErrorMessage(res.data, '获取守护记录失败'))
@@ -131,7 +140,7 @@ export const usePetStore = defineStore('pet', () => {
       return true
     }
     catch (cause: any) {
-      if (sequence === protectLogsSequence && accountId.value === id)
+      if (sequence === protectLogsSequence && protectLogsAccountId === id)
         protectLogsError.value = getApiErrorMessage(cause, '获取守护记录失败')
       return false
     }
@@ -143,7 +152,7 @@ export const usePetStore = defineStore('pet', () => {
 
   async function fetchPetInfo(requestedAccountId: string) {
     const id = String(requestedAccountId || '').trim()
-    if (!id)
+    if (!id || (loading.value && accountId.value === id))
       return false
 
     const sequence = ++requestSequence
@@ -154,6 +163,7 @@ export const usePetStore = defineStore('pet', () => {
     try {
       const res = await api.get('/api/pets', {
         headers: { 'x-account-id': id },
+        timeout: 11000,
         skipErrorToast: true,
       } as any)
       if (sequence !== requestSequence || accountId.value !== id)

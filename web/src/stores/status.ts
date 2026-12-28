@@ -48,8 +48,10 @@ export const useStatusStore = defineStore('status', () => {
   const dailyGiftsLoading = ref(false)
   const dailyGiftsError = ref('')
   let dailyGiftsSequence = 0
+  let dailyGiftsLoadedAt = 0
   watch(() => accountStore.currentAccountId, () => {
     dailyGiftsSequence++
+    dailyGiftsLoadedAt = 0
     dailyGifts.value = null
     dailyGiftsLoading.value = false
     dailyGiftsError.value = ''
@@ -393,20 +395,24 @@ export const useStatusStore = defineStore('status', () => {
     }
   }
 
-  async function fetchDailyGifts(accountId: string) {
+  async function fetchDailyGifts(accountId: string, maxAgeMs = 0) {
     if (!accountId || accountId !== String(accountStore.currentAccountId || '') || dailyGiftsLoading.value)
+      return
+    if (dailyGifts.value && Date.now() - dailyGiftsLoadedAt < maxAgeMs)
       return
     const sequence = ++dailyGiftsSequence
     dailyGiftsLoading.value = true
     dailyGiftsError.value = ''
     try {
       const { data } = await api.get('/api/daily-gifts', {
+        timeout: 11000,
         headers: { 'x-account-id': accountId },
         skipErrorToast: true,
       } as any)
       if (sequence !== dailyGiftsSequence)
         return
       if (data.ok) {
+        dailyGiftsLoadedAt = Date.now()
         const overview: DailyGiftsResponse = data.data
         const current = mergeFarmTasks(overview, {
           growth: dailyGifts.value?.growth,

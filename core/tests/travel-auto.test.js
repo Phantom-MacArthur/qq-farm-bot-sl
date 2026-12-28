@@ -562,6 +562,54 @@ test('补领结算后重新查邀请，有邀请就同行，等满后可单人�
     }
 });
 
+test('三个账号同时就绪时发起者先出发邀请，其余账号等待并错开单飞兜底', async () => {
+    const gids = ['10001', '10002', '10003'];
+    const received = new Map();
+    let now = 1796980000;
+    const flags = { ...DEFAULT_FLAGS, travel_auto_invite: true, travel_auto_accept_invite: true, travel_auto_guard_swap: false };
+    const peers = gids.map(gid => {
+        const h = harness(baseState(), {
+            'place-item': state => ({
+                ...state,
+                trip: { dogId: '90031', beginTime: now, remainingSec: 3600 },
+                invites: { inviteOpen: true },
+            }),
+        });
+        h.deps.getOwnUid = () => gid;
+        h.deps.getOnlinePeerIds = () => new Set(gids.filter(peer => peer !== gid));
+        h.deps.getDepartureLeaderGid = () => gids[0];
+        h.deps.getServerTimeSec = () => now;
+        h.deps.companionWait = { until: 0 };
+        h.deps.getCurrentTravelTrip = h.deps.getTravelActivity;
+        h.deps.getTravelInvites = async which => which === 'received'
+            ? { receivedRead: true, received: received.get(gid) || [] }
+            : { sentRead: true, sent: gid === gids[0] ? [{ uid: gids[1], state: 1 }] : [] };
+        h.deps.sendTravelInvite = async uid => {
+            received.set(uid, [{ uid: gid, state: 1, inviteCode: 'live-invite' }]);
+            return { status: 1 };
+        };
+        const placeTravelItem = h.deps.placeTravelItem;
+        h.deps.placeTravelItem = async input => ({ ...await placeTravelItem(input), companionConfirmed: !!input.companionUid });
+        return { ...h, tick: () => runTravelAutomation(flags, h.deps) };
+    });
+    const [leader, first, second] = peers;
+
+    assert.equal((await first.tick()).trip, 0);
+    assert.equal((await second.tick()).trip, 0);
+    assert.equal(first.deps.companionWait.until - now, 15 * 60);
+    assert.equal(second.deps.companionWait.until - first.deps.companionWait.until, 60);
+
+    const departure = await leader.tick();
+    assert.equal(departure.trip, 1);
+    assert.equal(departure.invited, 1);
+    assert.equal((await first.tick()).accepted, 1);
+    assert.equal(first.calls.find(call => call.name === 'place-item').value.companionUid, gids[0]);
+    now = second.deps.companionWait.until - 1;
+    assert.equal((await second.tick()).trip, 0);
+    now++;
+    assert.equal((await second.tick()).trip, 1);
+});
+
 test('三分钟同游复查只处理邀请，常规旅行检查不重复读名单', async () => {
     assert.equal(auto.INVITE_CHECK_INTERVAL_MS, 3 * 60 * 1000);
     assert.equal(auto.TRAVEL_CHECK_INTERVAL_MS, 10 * 60 * 1000);

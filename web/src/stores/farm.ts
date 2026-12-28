@@ -68,6 +68,7 @@ export const useFarmStore = defineStore('farm', () => {
   const career = ref<CareerHarvestSteal | null>(null)
   const loading = ref(false)
   const loaded = ref(false)
+  let landsLoadedAt = 0
   const error = ref(false)
   const farmRefreshError = ref('')
   const interactionItems = ref<FriendInteractionItemDto[]>([])
@@ -197,11 +198,13 @@ export const useFarmStore = defineStore('farm', () => {
     lands.value = applyLandOverlay(mergeLandUpdateList(lands.value, updatedLands))
   }
 
-  async function fetchLands(accountId: string, afterOperation = false): Promise<boolean> {
+  async function fetchLands(accountId: string, afterOperation = false, maxAgeMs = 0): Promise<boolean> {
     if (!ownsFarmAccount(accountId) || (pendingFarmAccounts.value.includes(accountId) && !afterOperation))
       return false
     if (farmReadPromise)
       return farmReadPromise
+    if (loaded.value && Date.now() - landsLoadedAt < maxAgeMs)
+      return true
     const version = ++farmReadRequestVersion
     const isCurrentFarmRead = () => ownsFarmAccount(accountId) && version === farmReadRequestVersion
     refreshing.value = true
@@ -213,7 +216,7 @@ export const useFarmStore = defineStore('farm', () => {
         const { data } = await api.get('/api/lands', {
           headers: { 'x-account-id': accountId },
           params: { includeCareer: 0 },
-          timeout: 65000,
+          timeout: 11000,
           skipErrorToast: true,
         } as any)
         if (!isCurrentFarmRead())
@@ -223,6 +226,7 @@ export const useFarmStore = defineStore('farm', () => {
           socialEvents.value = Array.isArray(data.data.socialEvents) ? data.data.socialEvents : []
           if ('career' in data.data)
             career.value = data.data.career || null
+          landsLoadedAt = Date.now()
           loaded.value = true
           return true
         }
@@ -518,7 +522,7 @@ export const useFarmStore = defineStore('farm', () => {
   async function operate(accountId: string, opType: string, landId: number | number[] | null = null, seedIds?: number[]) {
     return runFarmWrite(accountId, async (isCurrentFarmOperation) => {
       try {
-        const res = await api.post('/api/farm/operate', { opType, landId, seedIds }, {
+        const res = await api.post('/api/farm/operate', { opType, landId, ...(seedIds === undefined ? {} : { seedIds }) }, {
           headers: { 'x-account-id': accountId },
           timeout: opType === 'all' ? 605000 : 125000,
           skipErrorToast: true,
