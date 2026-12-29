@@ -13,6 +13,7 @@ import BookToolbar from '@/components/illustrated/BookToolbar.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { vLazySrc } from '@/directives/lazy-src'
@@ -101,10 +102,10 @@ const bookItems = computed(() => {
   return MUTANT_GROUPS.flatMap(entry => sorted.filter(item => item.group === entry.key))
 })
 const groupOptions = computed(() => [
-  { value: 'all', label: `全部果实 (${bookItems.value.length})` },
+  { value: 'all', label: `全部果实 ${bookItems.value.length}` },
   ...MUTANT_GROUPS.map(entry => ({ value: entry.key, label: entry.label, count: bookItems.value.filter(item => item.group === entry.key).length }))
     .filter(entry => entry.count)
-    .map(entry => ({ value: entry.value, label: `${entry.label} (${entry.count})` })),
+    .map(entry => ({ value: entry.value, label: `${entry.label} ${entry.count}` })),
 ])
 const visibleItems = computed(() => bookItems.value.filter(item => matches(item) && (!isMutant.value || group.value === 'all' || item.group === group.value)))
 
@@ -286,11 +287,13 @@ watch([currentAccountId, isConnected], () => {
             :icon="isMutant ? 'i-carbon-gem' : 'i-carbon-sprout'"
             :badge-value="isOffline ? 0 : book?.level || 0"
             badge-label="等级"
-            :caption="isOffline ? '已收藏 0 / —' : `已收藏 ${collectedCount} / ${items.length}`"
             :progress-text="isOffline ? '经验 0' : `${book?.progress || 0} / ${book?.nextLevelProgress || '—'}`"
             :percent="isOffline ? 0 : progressPercent(book?.progress, book?.nextLevelProgress)"
             :hint="isOffline ? '' : progressHint"
           >
+            <template #heading>
+              <PanelStat label="已收藏" :value="isOffline ? 0 : collectedCount" :total="isOffline ? undefined : items.length" />
+            </template>
             <template #actions>
               <NButton secondary :disabled="isOffline" @click="detailsOpen = true">
                 {{ isMutant ? '加成详情' : '奖励详情' }}

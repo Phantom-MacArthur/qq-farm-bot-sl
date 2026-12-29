@@ -16,9 +16,9 @@ function gift(overrides = {}) {
     };
 }
 
-function setup({ catalog = [gift()], total = '200', locked = '0', reserved = '0', unlocked = true, validReceipt = true } = {}) {
+function setup({ catalog = [gift()], total = '200', locked = '0', unlocked = true, validReceipt = true } = {}) {
     const calls = [];
-    const pending = [];
+    const pending = new Map();
     const snapshot = { catalog, now, day: 1, completedDay: 0 };
     const signature = items => items.map(item => `${item.id}:${item.count}`).sort().join('|');
     const dependencies = {
@@ -26,7 +26,18 @@ function setup({ catalog = [gift()], total = '200', locked = '0', reserved = '0'
         '../daily-completion': {
             beginDailyCheck: action => { assert.equal(action, 'ranch_coupon_gift_buy'); return snapshot.day; },
             isDailyComplete: action => { assert.equal(action, 'ranch_coupon_gift_buy'); return snapshot.completedDay === snapshot.day; },
-            recordDailyMark: (ticket, status) => { assert.equal(status, 'completed'); snapshot.completedDay = ticket; },
+            getDailyMark: (action, item) => {
+                assert.equal(action, 'ranch_coupon_gift_buy');
+                return pending.get(`${snapshot.day}:${item}`);
+            },
+            recordDailyMark: (ticket, status, options) => {
+                if (status === 'pending_confirmation') {
+                    pending.set(`${ticket}:${options.item}`, { status, count: options.count });
+                    return;
+                }
+                assert.equal(status, 'completed');
+                snapshot.completedDay = ticket;
+            },
         },
         './transport': {
             isUnlocked: () => unlocked,
@@ -35,6 +46,7 @@ function setup({ catalog = [gift()], total = '200', locked = '0', reserved = '0'
                 assert.equal(route, 'buyCan');
                 assert.equal(writing, true);
                 calls.push([params.goods_id, params.count]);
+                if (snapshot.purchaseError) throw snapshot.purchaseError;
                 return { success: validReceipt, goods_id: params.goods_id, reward_items: [{ id: 80033, count: params.count * 3 }] };
             },
         },
@@ -45,12 +57,9 @@ function setup({ catalog = [gift()], total = '200', locked = '0', reserved = '0'
         },
         './model': { error: (code, message) => Object.assign(new Error(message), { code }), quantity: String, signature },
         './operation-state': { forCurrentAccount: () => ({
-            pending: () => pending,
-            reserved: () => reserved,
             async spend(plan, run) {
                 calls.push([plan.target, plan.costs[0].resourceKey, plan.costs[0].amount]);
-                try { return await run(); }
-                catch (error) { pending.push({ target: plan.target }); throw error; }
+                return run();
             },
         }) },
     };
@@ -79,7 +88,7 @@ test('ranch coupon gifts skip spending when disabled, locked, or short of availa
     const locked = setup({ unlocked: false });
     assert.equal(await locked.buy(() => true), 0);
     assert.deepEqual(locked.calls, []);
-    const low = setup({ total: '140', locked: '10', reserved: '15' });
+    const low = setup({ total: '140', locked: '21' });
     assert.equal(await low.buy(() => true), 0);
     assert.deepEqual(low.calls, ['scene', 'catalog', 'bag']);
 });
@@ -89,6 +98,27 @@ test('a ranch coupon purchase with an unconfirmed receipt is not submitted again
     await assert.rejects(buy(() => true), { code: 'RANCH_RESULT_UNKNOWN' });
     assert.equal(await buy(() => true), 0);
     assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] === '21001'), [['21001', 3]]);
+});
+
+test('an uncertain send blocks only that gift for the current game day', async () => {
+    const { buy, calls, snapshot } = setup();
+    snapshot.purchaseError = Object.assign(new Error('timeout'), { outcomeUnknown: true });
+    await assert.rejects(buy(() => true), /timeout/);
+    snapshot.purchaseError = null;
+    snapshot.catalog.push(gift({ goods_id: 21002 }));
+    assert.equal(await buy(() => true), 3);
+    assert.deepEqual(calls.filter(row => Array.isArray(row) && row.length === 2), [['21001', 3], ['21002', 3]]);
+    snapshot.day++;
+    snapshot.catalog = [gift()];
+    assert.equal(await buy(() => true), 3);
+});
+
+test('a definite rejection does not block a later purchase', async () => {
+    const { buy, snapshot } = setup();
+    snapshot.purchaseError = new Error('rejected');
+    await assert.rejects(buy(() => true), /rejected/);
+    snapshot.purchaseError = null;
+    assert.equal(await buy(() => true), 3);
 });
 
 test('ranch coupon gifts keep checking until a later offer is also exhausted, then resume the next game day', async () => {

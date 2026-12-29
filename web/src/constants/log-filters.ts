@@ -14,6 +14,7 @@ export const LOG_MODULES: LogFilterOption[] = [
   { label: '所有模块', value: '' },
   { label: '农场', value: 'farm' },
   { label: '牧场', value: 'ranch' },
+  { label: '餐厅', value: 'restaurant' },
   { label: '任务', value: 'task' },
   { label: '系统', value: 'system' },
 ]
@@ -55,6 +56,7 @@ export const SUBMODULE_EVENTS: Record<string, string[]> = {
 export const PARENT_MODULE_QUERY: Record<string, string> = {
   farm: 'farm,friend,warehouse',
   ranch: 'ranch',
+  restaurant: 'restaurant',
   task: 'task',
   system: 'system',
 }
@@ -118,6 +120,25 @@ export const LOG_EVENTS: LogFilterOption[] = [
   { label: '牧场任务', value: 'ranch_task_claim' },
   { label: '牧场分享礼包', value: 'ranch_daily_share' },
   { label: '牧场每日福利', value: 'ranch_daily_benefit' },
+  { label: '餐厅托管', value: 'restaurant_routine' },
+  { label: '开业大吉', value: 'restaurant_activity_claim' },
+  { label: '爆单计划', value: 'restaurant_battle_pass_claim' },
+  { label: '餐厅开张', value: 'restaurant_create' },
+  { label: '餐厅补货', value: 'restaurant_restock' },
+  { label: '更换菜品', value: 'restaurant_replaceDish' },
+  { label: '菜品研发', value: 'restaurant_research' },
+  { label: '菜品试做', value: 'restaurant_trial' },
+  { label: '查看试做配方', value: 'restaurant_revealRecipe' },
+  { label: '雇佣员工', value: 'restaurant_hire' },
+  { label: '使用餐厅道具', value: 'restaurant_use_item' },
+  { label: '蹭饭', value: 'restaurant_mooch' },
+  { label: '清理餐厅垃圾', value: 'restaurant_clean' },
+  { label: '处理餐厅订单', value: 'restaurant_processOrders' },
+  { label: '领取餐厅任务', value: 'restaurant_task_claim' },
+  { label: '派遣偷师', value: 'restaurant_study_dispatch' },
+  { label: '召回偷师', value: 'restaurant_study_recall' },
+  { label: '保存装修布局', value: 'restaurant_layout_save' },
+  { label: '购买餐厅商城商品', value: 'restaurant_mall_buy' },
 ]
 
 export const LOG_LEVELS: LogFilterOption[] = [
@@ -150,11 +171,18 @@ export function getModulePath(log: any): string {
       return `${moduleLabel(parent)} / ${submoduleLabel(child)}`
     }
   }
-  if (module === 'ranch' || event.startsWith('ranch_') || tag === '牧场') return '牧场'
-  if (module === 'task') return '任务'
-  if (module === 'system' || tag === '系统' || tag === '错误') return '系统'
-  if (module === 'friend') return '农场 / 好友'
-  if (module === 'warehouse') return '农场 / 仓库'
+  if (module === 'ranch' || event.startsWith('ranch_') || tag === '牧场')
+    return '牧场'
+  if (module === 'restaurant' || event.startsWith('restaurant_') || tag === '餐厅')
+    return '餐厅'
+  if (module === 'task')
+    return '任务'
+  if (module === 'system' || tag === '系统' || tag === '错误')
+    return '系统'
+  if (module === 'friend')
+    return '农场 / 好友'
+  if (module === 'warehouse')
+    return '农场 / 仓库'
   return '农场'
 }
 
@@ -164,7 +192,8 @@ function moduleLabel(value: string): string {
 function submoduleLabel(value: string): string {
   for (const list of Object.values(SUBMODULES_BY_PARENT)) {
     const found = list.find(s => s.value === value)
-    if (found) return found.label
+    if (found)
+      return found.label
   }
   return value
 }
@@ -178,7 +207,7 @@ export function getPublicLogMessage(log: { msg?: unknown, meta?: Record<string, 
   }
 
   let message = rawMessage.replace(
-    /(?:\b(?:friendGid|visitorGid|hostGid|targetGid|gid)\b|好友\s*(?:ID|编号)|访客\s*(?:ID|编号))["']?\s*[:：=]?\s*["']?\d+\b["']?/gi,
+    /(?:\b(?:friendGid|visitorGid|hostGid|targetGid|gid)\b|好友\s*(?:ID|编号)|访客\s*(?:ID|编号))["']?\s*(?:[:：=]\s*)?["']?\d+\b["']?/gi,
     '未命名好友',
   )
   for (const key of ['friendGid', 'visitorGid', 'hostGid', 'targetGid']) {

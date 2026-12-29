@@ -219,7 +219,9 @@ function emitLog(kind: 'info' | 'warn', arg1: string, arg2: string | object | nu
         }
     }
 
-    coreLogger[kind](finalMsg, { tag: displayTag, ...safeMeta });
+    // 模拟购买等测试日志不能混入真实账号流水。工作进程的落盘记录带上账号，便于追溯消耗。
+    if (!process.env.NODE_TEST_CONTEXT)
+        coreLogger[kind](finalMsg, { tag: displayTag, accountId: process.env.FARM_ACCOUNT_ID, ...safeMeta });
     if (logHook) {
         try { logHook(displayTag, finalMsg, kind === 'warn', safeMeta); } catch {}
     }

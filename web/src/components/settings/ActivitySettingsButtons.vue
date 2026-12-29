@@ -89,7 +89,7 @@ const activityOptions = {
   solar: SOLAR_REWARD_OPTIONS,
 }
 type SettingsActivity = { id: string, name: string, kind: keyof typeof activityOptions, to: RouteLocationRaw }
-const calendarSettings: SettingsActivity = { id: 'solar', name: '节令日历', kind: 'solar', to: { name: 'solar-calendar' } }
+const calendarSettings: SettingsActivity = { id: 'solar', name: '节令', kind: 'solar', to: { name: 'solar-calendar' } }
 const selectedActivity = ref<SettingsActivity | null>(null)
 const options = computed(() => selectedActivity.value ? activityOptions[selectedActivity.value.kind] : [])
 const switches = ref<Record<string, boolean>>({})

@@ -11,7 +11,7 @@ const { RANCH_SWITCH_KEYS, RANCH_MARKET_SWITCH_KEYS, RANCH_MARKET_SWITCH_BY_CURR
 const { getAutomation, getRanchFriendBlacklist, getStealDelaySeconds } = require('../../models/store');
 const { inScene, isUnlocked } = require('./transport');
 const { loadRaw, loadBag, isPendingShed, isPendingLab, shedAwaitingActivation, snapshot, inventory, catalog, market, readMarketRotation, balance } = require('./state');
-const { animalMap, cubMap, quantity, levelInfo } = require('./model');
+const { animalMap, cubMap, canMap, itemMap, quantity, levelInfo } = require('./model');
 const { labFacility, LAB_REQUIRED_LEVEL } = require('./lab');
 const { prepareAction, operate } = require('./actions');
 const { getServerTimeSec, log, randomDelay } = require('../../utils/utils');
@@ -19,6 +19,12 @@ const { getShopGoodsById } = require('../../config/gameConfig');
 const { getAmbientSendContext, runWithSendContext } = require('./context');
 const daily = require('./daily');
 const interactions = require('./friends');
+
+const canBucketFullAt = new Map<number, bigint>();
+function canBucketId(itemId: number): number {
+    const config = canMap.get(Number(itemId));
+    return config?.feed_type === '有机罐头' ? 7004 : 7003;
+}
 
 let nextCheckAt = 0;
 let lastCycleEndAt = 0;
@@ -50,8 +56,16 @@ const SHINY_GIFT_PACK_ID = 300001;
 const FRIEND_ENTRY_RETRY_MS = 30 * 60_000;
 const MARKET_EXCHANGES = [
     { currencyId: 7002, rewardPriority: [80012, 80011], minBalance: 3n },
-    { currencyId: 1008, rewardPriority: [80013, 80012, 80011], minBalance: 1n },
+    { currencyId: 1008, rewardPriority: [80013, 80012, 80011, 1007], minBalance: 1n },
 ].map(exchange => ({ ...exchange, key: RANCH_MARKET_SWITCH_BY_CURRENCY[exchange.currencyId] }));
+// 每种货币单独保留余额。优先商品暂时买不起时，不用同一笔余额购买普通商品。
+function* marketPurchaseOrder(goods: any[], priority: number[]) {
+    const preferred = goods.filter(good => priority.includes(Number(good.reward.id)));
+    yield* preferred;
+    if (preferred.some(good => good.remaining !== 0)) return;
+    yield* goods.filter(good => !priority.includes(Number(good.reward.id)));
+}
+
 type MarketRotation = { periodDay: string; roundIndex: number; startsAt: number; endsAt: number; present: boolean };
 let marketCheckPending = true;
 let marketRunId = 0;
@@ -495,7 +509,9 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                     if (canLabel) {
                         logCanFeed(canLabel, `喂养完成，目标 ${quote.count} 只，消耗 ${result.costs[0].count} 秒，桶内剩余 ${result.bucketRemainingSeconds} 秒`, 'ok');
                     } else {
-                        log('牧场', `${quote.label}${result.notice ? `：${result.notice}` : '完成'}`, { module: 'ranch', event: `ranch_${action}`, result: 'ok' });
+                        const coupons = result.costs?.find((cost: any) => Number(cost.id) === 1002);
+                        const spending = coupons ? '，消耗 ' + coupons.count + ' 点券' : '';
+                        log('牧场', `${quote.label}${result.notice ? `：${result.notice}` : '完成'}${spending}`, { module: 'ranch', event: `ranch_${action}`, result: 'ok' });
                     }
                     if (!rewardsOnly) {
                         raw = await loadRaw();
@@ -506,6 +522,10 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                     // 状态或余额变化交给下一次巡查重新报价。
                     const canBucketFull = action === 'useCan' && error.code === 1003002
                         && /罐头容器已(?:达到上限|满)/.test(error.errorMessage ?? error.message);
+                    if (canBucketFull) {
+                        const bucket = canBucketId(input.itemId);
+                        canBucketFullAt.set(bucket, available(bucket));
+                    }
                     if (canBucketFull || ['INSUFFICIENT_BALANCE', 'RANCH_OFFER_CHANGED', 'RANCH_EXCHANGE_UNAVAILABLE', 'GOODS_UNAVAILABLE', 'RANCH_STATE_CHANGED', 'RANCH_FEED_UNCONFIRMED', 'RANCH_DECOR_FULL', 'RANCH_DECOR_NOT_FOUND', 'RANCH_DECOR_NO_GIFT', 'RANCH_LAB_LOCKED', 'RANCH_LAB_EXHAUSTED'].includes(error.code)) {
                         completedSteps.add(step);
                         markStep(action);
@@ -589,12 +609,14 @@ async function run(options: RoutineOptions = {}): Promise<void> {
                     current = await market(raw);
                 }
                 if (current && marketIsOpen(rotation) && current.opened && current.present && sameMarketRound(current, rotation)) {
+                    const settings = getAutomation();
+                    const priority = settings.ranch_market_strategy === 'priority' ? settings.ranch_market_priority : [];
                     for (const { key, currencyId, rewardPriority } of MARKET_EXCHANGES) {
                         if (!enabled(key)) continue;
                         const goods = current.goods.filter((entry: any) => entry.available && Number(entry.price.id) === currencyId
                             && BigInt(entry.price.count) > 0n && rewardPriority.includes(Number(entry.reward.id)));
                         goods.sort((a: any, b: any) => rewardPriority.indexOf(Number(a.reward.id)) - rewardPriority.indexOf(Number(b.reward.id)));
-                        for (const good of goods) {
+                        for (const good of marketPurchaseOrder(goods, priority)) {
                             while (enabled(key) && good.remaining !== 0 && marketIsOpen(rotation)) {
                                 const stock = available(currencyId);
                                 const count = affordable(good, Math.min(good.remaining ?? 2147483647, 2147483647));
@@ -845,8 +867,14 @@ async function run(options: RoutineOptions = {}): Promise<void> {
             await phase('cans', async () => {
                 if (enabled('ranch_fill_cans')) {
                     for (const item of inventory(raw).filter((item: any) => item.can && !item.locked)) {
-                        const count = Number(BigInt(item.count) < available(item.id) ? BigInt(item.count) : available(item.id));
-                        if (count > 0) await act('ranch_fill_cans', 'useCan', { uid: item.uid, count });
+                        const bucket = canBucketId(item.id);
+                        const current = available(bucket);
+                        const fullAt = canBucketFullAt.get(bucket);
+                        if (fullAt !== undefined && current >= fullAt) continue;
+                        canBucketFullAt.delete(bucket);
+                        const room = Number(itemMap.get(bucket)?.max_count) - Number(current);
+                        const count = Math.min(Number(item.count), Number(available(item.id)), Math.floor(room / item.can.speed_up_secs));
+                        if (count > 0) await act('ranch_fill_cans', 'useCan', { uid: item.uid, itemId: item.id, count });
                     }
                 }
             });
@@ -898,9 +926,11 @@ async function run(options: RoutineOptions = {}): Promise<void> {
 }
 
 module.exports = {
-    run, getRoutineState, selectAnimal, requestMarketCheck, noteMarketVisit, noteRanchFacilities,
+    canBucketId,
+    marketPurchaseOrder, run, getRoutineState, selectAnimal, requestMarketCheck, noteMarketVisit, noteRanchFacilities,
     resetFriendSchedule: () => { nextFriendPatrolAt = 0; resetFriendCycle(); },
     resetSchedule: () => {
+        canBucketFullAt.clear();
         requestMarketCheck();
         nextCheckAt = 0;
         lastMarketRotation = null;

@@ -50,6 +50,7 @@ const logContainer = ref<HTMLElement | null>(null)
 const autoScroll = ref(true)
 const clearingLogs = ref(false)
 
+const simpleLog = computed(() => ['farm', 'ranch', 'restaurant'].includes(props.defaultModule))
 const filter = reactive({ module: '', submodule: '', event: '', keyword: '', level: '' })
 const hasActiveLogFilter = computed(() =>
   !!(filter.module || filter.submodule || filter.keyword || filter.level),
@@ -429,8 +430,8 @@ function formatLogTime(timeStr: string) {
 
       <div class="run-log-filters">
         <BaseSelect v-model="filter.module" fit-width :options="modules" @change="onLogFilterChange" />
-        <BaseSelect v-model="filter.submodule" fit-width :options="submoduleOptions" @change="onLogFilterChange" />
-        <BaseSelect v-model="filter.event" fit-width :options="eventOptions" aria-label="筛选事件" />
+        <BaseSelect v-if="!simpleLog" v-model="filter.submodule" fit-width :options="submoduleOptions" @change="onLogFilterChange" />
+        <BaseSelect v-if="!simpleLog" v-model="filter.event" fit-width :options="eventOptions" aria-label="筛选事件" />
         <BaseSelect v-model="filter.level" fit-width :options="levels" @change="onLogFilterChange" />
         <BaseInput v-model="filter.keyword" type="search" :search-text-width="6" placeholder="关键词" clearable />
         <BaseButton variant="secondary" class="run-log-filters__icon" title="清空日志" aria-label="清空日志" :loading="clearingLogs" @click="clearLogs">
@@ -452,11 +453,11 @@ function formatLogTime(timeStr: string) {
         <div v-if="!allLogs.length" class="pt-8 text-center text-gray-400">暂无日志</div>
         <template v-for="(group, index) in logGroups" :key="group.uid">
           <div v-if="showDateDivider(index)" class="run-log-date">{{ dateLabel(group.dateKey) }}</div>
-          <div class="log-row">
+          <div class="log-row" :class="{ 'log-row--simple': simpleLog }">
             <span class="log-row__time">{{ formatLogTime(group.log.time) }}</span>
-            <span class="log-row__tag">{{ getModulePath(group.log) }}</span>
+            <span v-if="!simpleLog" class="log-row__tag">{{ getModulePath(group.log) }}</span>
             <span class="log-row__body">
-              <span v-if="getEventLabel(group.log.meta?.event)" class="log-row__event">{{ getEventLabel(group.log.meta.event) }}</span>
+              <span v-if="!simpleLog && getEventLabel(group.log.meta?.event)" class="log-row__event">{{ getEventLabel(group.log.meta.event) }}</span>
               <span class="log-row__msg">{{ getPublicLogMessage(group.log) }}</span>
               <span v-if="group.count > 1" class="log-row__repeat-slot">
                 <button class="log-row__repeat" :title="`${formatLogTime(group.firstTime)} 起重复 ${group.count} 次`" @click="toggleGroup(group.uid)">
@@ -468,8 +469,8 @@ function formatLogTime(timeStr: string) {
           <div v-if="group.count > 1 && expandedGroups[group.uid]" class="run-log-expanded-slot"><div class="run-log-expanded">
             <div v-for="(sub, si) in group.logs" :key="si" class="run-log-expanded__row">
               <span class="log-row__time">{{ formatLogTime(sub.time) }}</span>
-              <span class="run-log-expanded__path">{{ getModulePath(sub) }}</span>
-              <span class="log-row__msg">{{ getEventLabel(sub.meta?.event) }} {{ getPublicLogMessage(sub) }}</span>
+              <span v-if="!simpleLog" class="run-log-expanded__path">{{ getModulePath(sub) }}</span>
+              <span class="log-row__msg"><template v-if="!simpleLog">{{ getEventLabel(sub.meta?.event) }} </template>{{ getPublicLogMessage(sub) }}</span>
             </div>
           </div></div>
         </template>
@@ -499,6 +500,9 @@ function formatLogTime(timeStr: string) {
 .run-log-list { position: relative; display: flex; flex: 1 1 0; flex-direction: column; min-height: 120px; overflow: clip; contain: size; }
 .run-log-date { padding: 6px 10px 4px; color: var(--ui-subtle); font-size: var(--ui-font-size-tiny-11); font-weight: var(--fw-400); }
 .log-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; gap: 10px; padding: 5px 8px 5px 10px; content-visibility: auto; contain-intrinsic-size: auto 28px; }
+.log-row--simple {
+  grid-template-columns: auto minmax(0, 1fr);
+}
 .log-row + .log-row { padding-block-start: 7px; }
 .log-row:last-child, .run-log-expanded-slot:last-child .run-log-expanded__row:last-child { padding-block-end: 0; }
 .log-row__time { color: var(--ui-subtle); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: var(--ui-font-size-tiny-12); white-space: nowrap; user-select: none; }

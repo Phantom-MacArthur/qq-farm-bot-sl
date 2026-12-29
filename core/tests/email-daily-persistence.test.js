@@ -205,6 +205,7 @@ test('mailbox runs with hourly rewards across midnight and respects its own swit
         '../services/ranch/transport': { isUnlocked: () => false },
         '../services/status': { setRecordGoldExpHook: noop },
         '../services/farm-activity-events': { farmActivityEvents: { on: noop } },
+        '../services/daily-stagger': { getDailyStaggerUntilMs: () => 0 },
         '../services/daily-completion': {
             REWARD_CHECK_INTERVAL_MS: hour,
             getLastRewardCheckAt: () => savedAt,

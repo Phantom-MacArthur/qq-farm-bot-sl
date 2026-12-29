@@ -87,21 +87,33 @@ test('an unsuccessful production refresh lets the next operation proceed from a 
     assert.deepEqual(h.activity, [['produce', 1, 'ranch']]);
 });
 
-test('legacy production records are removed while purchase reservations remain', (t) => {
+test('legacy records do not reserve live balances or trigger a replay', async (t) => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'farm-production-records-'));
     t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
     const account = 'test-production';
     const file = path.join(dataDir, 'ranch-operations', `${crypto.createHash('sha256').update(account).digest('hex')}.json`);
     fs.mkdirSync(path.dirname(file));
     const purchase = { id: 'purchase', target: 'ranch:buy:10', costs: [{ resourceKey: 'item:1001', amount: '15' }] };
-    fs.writeFileSync(file, JSON.stringify([
+    const legacy = [
         { id: 'produce', target: 'ranch:produce:all', costs: [] },
         { id: 'old-produce', target: 'ranch:legacy', label: '孵化生产', costs: [] },
         purchase,
-    ]));
+    ];
+    fs.writeFileSync(file, JSON.stringify(legacy));
     const ledger = loadRanchModule('operation-state', { '../../config/runtime-paths': { getDataDir: () => dataDir } }, {
         process: { env: { FARM_ACCOUNT_ID: account } },
     }).forCurrentAccount();
-    assert.equal(ledger.reserved('item:1001'), '15');
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [purchase]);
+    const wallet = { resourceKey: 'item:1001', total: '20', locked: '5', state: 'known' };
+    const plan = { ...purchase, balances: [wallet] };
+    const context = require('../dist/services/ranch/context');
+    let sends = 0;
+    await assert.rejects(ledger.spend(plan, async () => {
+        context.getAmbientSendContext().onSent('mall', 'Purchase');
+        sends++;
+        throw new Error('timeout');
+    }), { outcomeUnknown: true });
+    assert.equal(sends, 1);
+    wallet.total = '19';
+    await assert.rejects(ledger.spend(plan, () => assert.fail('insufficient balance')), { code: 'INSUFFICIENT_BALANCE' });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), legacy);
 });

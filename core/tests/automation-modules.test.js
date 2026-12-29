@@ -170,3 +170,19 @@ test('independent stroke settings take priority over the legacy stealing setting
     assert.equal(normalizeAccountConfig({ automation: { ranch_friend_steal: false } }).automation.ranch_stroke, false);
     assert.equal(normalizeAccountConfig({ automation: { ranch_friend_steal: false, ranch_stroke: true } }).automation.ranch_stroke, true);
 });
+
+test('牧场集市可多选，优先商品剩余限购次数未清零时不花余额买普通商品', () => {
+    const { marketPurchaseOrder } = require('../dist/services/ranch/automation');
+    const { normalizeRanchSetting } = require('../dist/config/ranch-automation');
+    const ids = normalizeRanchSetting('ranch_market_priority', [80011, 1007, 1007, 999]);
+    assert.deepEqual(ids, [80011, 1007]);
+    const goods = [80012, 80011, 1007].map(id => ({ reward: { id }, remaining: 2 }));
+    assert.deepEqual([...marketPurchaseOrder(goods, [])], goods);
+    assert.deepEqual([...marketPurchaseOrder(goods, ids)], goods.slice(1));
+    const order = marketPurchaseOrder(goods, ids);
+    assert.equal(order.next().value, goods[1]);
+    goods[1].remaining = 0;
+    assert.equal(order.next().value, goods[2]);
+    goods[2].remaining = 0;
+    assert.equal(order.next().value, goods[0]);
+});

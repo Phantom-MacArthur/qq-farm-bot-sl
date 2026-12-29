@@ -5,6 +5,28 @@ import api, { getApiErrorMessage } from '@/api'
 export type RanchFeedStage = 'any' | 'longest' | 'to_production' | 'near_harvest'
 
 export interface AutomationConfig {
+  restaurant_enabled?: boolean
+  restaurant_interval_seconds?: number
+  restaurant_reserve?: number
+  restaurant_clean?: boolean
+  restaurant_mooch?: boolean
+  restaurant_friend_clean?: boolean
+  restaurant_friend_hire?: boolean
+  restaurant_checkout?: boolean
+  restaurant_restock?: boolean
+  restaurant_place?: boolean
+  restaurant_upgrade?: boolean
+  restaurant_study?: boolean
+  restaurant_host?: string
+  restaurant_research?: boolean
+  restaurant_hire?: boolean
+  restaurant_wages?: boolean
+  restaurant_hours?: number
+  restaurant_tasks?: boolean
+  restaurant_opening?: boolean
+  restaurant_pass?: boolean
+  restaurant_free_gifts?: boolean
+  restaurant_buy_barley?: boolean
   planting_enabled?: boolean
   fertilizer_enabled?: boolean
   ranch_production_enabled?: boolean
@@ -16,6 +38,8 @@ export interface AutomationConfig {
   ranch_buy?: boolean
   ranch_upgrade?: boolean
   ranch_sell?: boolean
+  ranch_market_strategy?: 'available' | 'priority'
+  ranch_market_priority?: number[]
   ranch_market_organic?: boolean
   ranch_market_organic_poop?: boolean
   ranch_market_organic_pinecone?: boolean
@@ -97,9 +121,6 @@ export interface AutomationConfig {
   rare_shop_auto_refresh?: boolean
   rare_shop_allow_gold?: boolean
   rare_shop_allow_diamond?: boolean
-  rare_shop_purchase_notify?: boolean
-  rare_shop_execute_time?: string
-  rare_shop_stagger_minutes?: number
   rare_shop_only_missing_illustrated?: boolean
   skip_own_weed_bug?: boolean
   /** 巡田时跳过清理农场里已放置的互动道具（烟花/兔子/大葱），留给农场主手动点燃。 */

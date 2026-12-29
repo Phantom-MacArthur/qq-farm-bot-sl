@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package gamepb.careerpb;
 
+import "corepb.proto";
+
 service CareerService {
     rpc CareerInfoGet(CareerInfoGetRequest) returns (CareerInfoGetReply);
 }
@@ -29,6 +31,24 @@ message RanchCareerInfo {
     int64 exp = 6;
 }
 
+message RestaurantCareerInfo {
+    string name = 1;
+    int64 level = 2;
+    int64 exp = 3;
+    int64 cuisine_id = 4;
+    int64 decor_level = 5;
+    int64 decor_score = 6;
+    int64 next_decor_level_score = 7;
+    int64 total_sold = 8;
+    int64 total_main_sold = 9;
+    int64 total_side_sold = 10;
+    int64 freeload_count = 11;
+    repeated corepb.Item sold_dishes = 12;
+    repeated corepb.Item main_sold_dishes = 13;
+    repeated corepb.Item side_sold_dishes = 14;
+    int64 received_flower_count = 15;
+}
+
 message CareerInfoGetReply {
     repeated CareerHarvestItem harvest_items = 1;
     int64 total_harvest_count = 2;
@@ -41,4 +61,5 @@ message CareerInfoGetReply {
     int32 platform = 13;
     string open_id = 15;
     RanchCareerInfo ranch = 16;
+    RestaurantCareerInfo restaurant = 18;
 }

@@ -48,7 +48,8 @@ async function request(id: number, owner: number, params: any) {
     const beforeSend = () => bound && epoch === owner && !job.cancelled ? null : released();
     const scene = service === 'gamepb.globalscenepb.GlobalSceneService' && method === 'PlayerSceneLogin';
     const visiting = service === 'gamepb.visitpb.VisitService';
-    const enterType = visiting && (method === 'Enter' ? types.VisitEnterRequest : method === 'EnterHomestead' ? types.RanchEnterHomesteadRequest : null);
+    const enterType = visiting && (method === 'Enter' ? types.VisitEnterRequest : method === 'EnterHomestead' ? types.RanchEnterHomesteadRequest
+        : method === 'EnterScene' ? types.RestaurantEnterSceneRequest : null);
     const entry = enterType ? { method, gid: enterType.decode(body).host_gid.toString() } : undefined;
     const previousVisit = visit;
     const previousSceneUncertain = sceneUncertain;
@@ -73,12 +74,11 @@ async function request(id: number, owner: number, params: any) {
         if (scene) {
             const decoded = types.PlayerSceneLoginReply.decode(reply.body);
             const requested = types.PlayerSceneLoginRequest.decode(body).global_scene_id;
-            const sceneData = requested === 2 ? decoded.big_farm_scene_ext_data : decoded.farm_scene_ext_data;
-            if (decoded.global_scene_id !== requested || !sceneData?.length) throw new Error('游戏场景登录回包不完整');
+            network.validateSceneLogin(decoded, requested);
             network.getUserState().globalSceneId = requested;
             sceneUncertain = false;
         }
-        if (visiting && (method === 'Leave' || method === 'LeaveHomestead')) visit = undefined;
+        if (visiting && (method === 'Leave' || method === 'LeaveHomestead' || method === 'LeaveScene')) visit = undefined;
         return { body: Buffer.from(reply.body).toString('base64'), meta: reply.meta?.toJSON?.() || reply.meta };
     } catch (err: any) {
         if (sent && err.name === 'GatewayError') {
@@ -96,9 +96,11 @@ async function resume(owner: number) {
     check();
     if (visit) {
         const ranch = visit.method === 'EnterHomestead';
-        const type = ranch ? types.RanchLeaveHomesteadRequest : types.VisitLeaveRequest;
-        const body = type.encode(type.fromObject({ host_gid: visit.gid })).finish();
-        await network.sendMsgAsync('gamepb.visitpb.VisitService', ranch ? 'LeaveHomestead' : 'Leave', body);
+        const restaurant = visit.method === 'EnterScene';
+        const type = restaurant ? types.RestaurantLeaveSceneRequest : ranch ? types.RanchLeaveHomesteadRequest : types.VisitLeaveRequest;
+        const method = restaurant ? 'LeaveScene' : ranch ? 'LeaveHomestead' : 'Leave';
+        const body = type.encode(type.fromObject({ host_gid: visit.gid, global_scene_id: restaurant ? 3 : undefined })).finish();
+        await network.sendMsgAsync('gamepb.visitpb.VisitService', method, body);
         visit = undefined;
     }
     check();

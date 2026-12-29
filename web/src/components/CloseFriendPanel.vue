@@ -10,6 +10,7 @@ import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
@@ -419,15 +420,16 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
           <img class="cf-summary__emblem" src="/friend-assets/badge-heart.png" alt="" width="32" height="25">
           <span class="cf-summary__item">
             <span class="cf-summary__icon i-carbon-friendship" />
-            <strong>{{ friends.length }}</strong> 密友
+            <PanelStat label="密友" :value="friends.length" />
           </span>
           <span class="cf-summary__item" :class="{ 'is-warn': unreadApplications > 0 }">
             <span class="cf-summary__icon i-carbon-user-follow" />
-            待处理 <strong>{{ applications.length }}</strong> 条<template v-if="unreadApplications"> · {{ unreadApplications }} 未读</template>
+            <PanelStat label="待处理" :value="applications.length" />
+            <PanelStat v-if="unreadApplications" label="未读" :value="unreadApplications" />
           </span>
           <span class="cf-summary__item">
             <span class="cf-summary__icon i-carbon-user-multiple" />
-            可建立 <strong>{{ candidates.length }}</strong> 人
+            <PanelStat label="可建立" :value="candidates.length" />
           </span>
           <RefreshButton
             class="cf-summary__refresh"
@@ -449,8 +451,9 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
           <section class="cf-card">
             <header class="cf-card__head">
               <img class="cf-card__icon" src="/friend-assets/icon-relation.png" alt="" width="26" height="26">
-              <h3>密友关系</h3>
-              <span class="cf-badge" :class="{ 'cf-badge--muted': friends.length === 0 }">{{ friends.length }} 人</span>
+              <h3>
+                <PanelStat label="密友关系" :value="friends.length" />
+              </h3>
             </header>
 
             <p v-if="overview?.friendsError" class="cf-error">{{ overview.friendsError }}</p>
@@ -550,9 +553,10 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
           <section class="cf-card">
             <header class="cf-card__head">
               <img class="cf-card__icon" src="/friend-assets/icon-apply.png" alt="" width="26" height="26">
-              <h3>收到的密友申请</h3>
+              <h3>
+                <PanelStat label="收到的密友申请" :value="applications.length" />
+              </h3>
               <span v-if="unreadApplications" class="cf-badge cf-badge--warn">{{ unreadApplications }} 条未读</span>
-              <span class="cf-badge" :class="{ 'cf-badge--muted': applications.length === 0 }">{{ applications.length }} 条</span>
             </header>
 
             <p v-if="overview?.applicationsError" class="cf-error">{{ overview.applicationsError }}</p>
@@ -600,8 +604,9 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
           <section class="cf-card">
             <header class="cf-card__head">
               <img class="cf-card__icon" src="/friend-assets/icon-add.png" alt="" width="26" height="26">
-              <h3>可建立关系的好友</h3>
-              <span class="cf-badge" :class="{ 'cf-badge--muted': candidates.length === 0 }">{{ candidates.length }} 人</span>
+              <h3>
+                <PanelStat label="可建立关系的好友" :value="candidates.length" />
+              </h3>
             </header>
 
             <p v-if="overview?.candidatesError" class="cf-error">{{ overview.candidatesError }}</p>
@@ -642,8 +647,9 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
           <section class="cf-card">
             <header class="cf-card__head">
               <img class="cf-card__icon" src="/friend-assets/icon-share.png" alt="" width="26" height="26">
-              <h3>互助记录</h3>
-              <span class="cf-badge" :class="{ 'cf-badge--muted': interactions.length === 0 }">{{ interactions.length }} 条</span>
+              <h3>
+                <PanelStat label="互助记录" :value="interactions.length" />
+              </h3>
             </header>
 
             <p v-if="overview?.interactionsError" class="cf-error">{{ overview.interactionsError }}</p>
@@ -952,11 +958,6 @@ watch([currentAccountId, currentAccountRunning], ([id, running], [previousId]) =
   background: var(--cf-pink-soft);
   color: var(--cf-pink-deep);
   font-variant-numeric: tabular-nums;
-}
-
-.cf-badge--muted {
-  background: color-mix(in srgb, var(--ui-muted) 14%, transparent);
-  color: var(--ui-muted);
 }
 
 .cf-badge--warn {

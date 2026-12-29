@@ -14,6 +14,8 @@ export interface CareerHarvestItem {
 }
 
 export interface RanchCareerInfo {
+    level: number;
+    exp: number;
     harvest: number;
     mature: number;
     steal: number;
@@ -32,6 +34,31 @@ export interface CareerInfo {
     platform: number;
     openId: string;
     ranch: RanchCareerInfo | null;
+    restaurant: ReturnType<typeof restaurantCareer>;
+}
+
+function restaurantCareer(info: any) {
+    if (!info) return null;
+    const { dishInfo, cuisineName } = require('./restaurant/model');
+    // 总表与主菜、配餐分表统计的是同一批销量，不重复相加。
+    const sold = info.sold_dishes?.length ? info.sold_dishes : [...(info.main_sold_dishes || []), ...(info.side_sold_dishes || [])];
+    return {
+        name: String(info.name || ''),
+        level: toNum(info.level),
+        exp: toNum(info.exp),
+        cuisine: cuisineName(info.cuisine_id),
+        decorLevel: toNum(info.decor_level),
+        decorScore: toNum(info.decor_score),
+        totalSold: toNum(info.total_sold),
+        mainSold: toNum(info.total_main_sold),
+        sideSold: toNum(info.total_side_sold),
+        moochCount: toNum(info.freeload_count),
+        flowers: toNum(info.received_flower_count),
+        items: sold.map((item: any) => {
+            const dish = dishInfo(item.id);
+            return { seedId: dish.recipeId, name: dish.name, image: dish.hasIcon ? dish.icon : '', harvestCount: toNum(item.count) };
+        }),
+    };
 }
 
 async function getCareerInfo(gid: number): Promise<CareerInfo> {
@@ -72,7 +99,10 @@ async function getCareerInfo(gid: number): Promise<CareerInfo> {
         exp: toNum(reply.exp),
         platform: toNum(reply.platform),
         openId: String((reply.open_id ?? reply.openId) || ''),
+        restaurant: restaurantCareer(reply.restaurant),
         ranch: ranch ? {
+            level: toNum(ranch.level),
+            exp: toNum(ranch.exp),
             harvest: toNum(ranch.total_harvest_count),
             mature: toNum(ranch.total_mature_count),
             steal: toNum(ranch.total_steal_count),

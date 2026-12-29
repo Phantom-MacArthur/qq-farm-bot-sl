@@ -212,9 +212,9 @@ const scopeOptions = computed(() => {
   const normal = list.value.filter((s: any) => !isLimited(s)).length
   const limited = list.value.filter((s: any) => isLimited(s)).length
   return [
-    { value: '', label: `全部作物 (${list.value.length})` },
-    { value: 'normal', label: `仅普通作物 (${normal})` },
-    { value: 'limited', label: `仅限定作物 (${limited})` },
+    { value: '', label: `全部作物 ${list.value.length}` },
+    { value: 'normal', label: `仅普通作物 ${normal}` },
+    { value: 'limited', label: `仅限定作物 ${limited}` },
   ]
 })
 

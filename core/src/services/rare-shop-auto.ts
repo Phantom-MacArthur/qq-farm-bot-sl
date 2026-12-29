@@ -24,9 +24,6 @@ const RARE_SHOP_AUTOMATION_KEYS = [
     'rare_shop_auto_refresh',
     'rare_shop_allow_gold',
     'rare_shop_allow_diamond',
-    'rare_shop_purchase_notify',
-    'rare_shop_execute_time',
-    'rare_shop_stagger_minutes',
     'rare_shop_only_missing_illustrated',
 ] as const;
 
@@ -39,7 +36,7 @@ interface RareShopState {
 }
 
 interface RareShopDecision {
-    skipped?: 'disabled' | 'waiting';
+    skipped?: 'disabled';
     shouldRefresh: boolean;
     buyCandidates: any[];
     dateKey: string;
@@ -47,8 +44,6 @@ interface RareShopDecision {
 }
 
 interface TickOptions {
-    accountId?: string;
-    nowMinutes?: number;
     /** 图鉴已解锁的种子 ID 集合；null / 未提供表示未知，此时不按图鉴过滤。 */
     unlockedIllustratedSeedIds?: Set<number> | null;
     /** 货架轮次键；不传时由 shop.nextRefreshTime（缺失则 dateKey）推导。 */
@@ -83,39 +78,6 @@ function rareShopConfigChanged(prevAuto: any = {}, nextAuto: any = {}): boolean 
     return RARE_SHOP_AUTOMATION_KEYS.some(key => (prevAuto[key] ?? null) !== (nextAuto[key] ?? null));
 }
 
-/** 只接受 "HH:MM"；非法或空串返回 ''（表示不限制执行时刻）。 */
-function normalizeExecuteTime(value: unknown): string {
-    const match = /^(\d{1,2}):(\d{2})$/.exec(String(value ?? '').trim());
-    if (!match) return '';
-    const hour = Number(match[1]);
-    const minute = Number(match[2]);
-    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return '';
-    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-}
-
-function hashAccountId(accountId: string): number {
-    let hash = 5381;
-    for (let i = 0; i < accountId.length; i++) hash = ((hash * 33) ^ accountId.charCodeAt(i)) >>> 0;
-    return hash;
-}
-
-/**
- * 每日执行目标分钟数（0..1439）。配置为空返回 0，表示随轮询立即执行。
- * 错峰按账号派生固定偏移（同一账号每天同一时刻），避免多账号同一分钟撞服务端。
- */
-function resolveExecuteMinutes(automation: any = {}, accountId = ''): number {
-    const time = normalizeExecuteTime(automation && automation.rare_shop_execute_time);
-    if (!time) return 0;
-    const [hour, minute] = time.split(':').map(Number);
-    const stagger = Math.max(0, Math.min(59, Math.floor(Number(automation && automation.rare_shop_stagger_minutes) || 0)));
-    const offset = stagger > 0 ? hashAccountId(String(accountId || 'default')) % (stagger + 1) : 0;
-    return Math.min(24 * 60 - 1, hour * 60 + minute + offset);
-}
-
-function currentMinutesOfDay(date: Date = new Date()): number {
-    return date.getHours() * 60 + date.getMinutes();
-}
-
 function isCurrencyAllowed(currencyId: number, automation: any = {}): boolean {
     if (currencyId === GOLD_ITEM_ID) return automation.rare_shop_allow_gold !== false;
     if (currencyId === DIAMOND_ITEM_ID) return automation.rare_shop_allow_diamond === true;
@@ -142,15 +104,10 @@ function normalizeState(raw: any, dateKey: string, cycleKey?: string): RareShopS
     };
 }
 
-/** 纯决策函数：便于单测覆盖「每轮次一次」「执行时刻」「币种/图鉴开关」「已买过不再重复买」。 */
+/** 纯决策函数：便于单测覆盖「每轮次一次」「币种/图鉴开关」「已买过不再重复买」。 */
 function decideRareShopTick(shop: any, automation: any = {}, state: RareShopState = emptyState(), dateKey: string = getSystemDateKey(), options: TickOptions = {}): RareShopDecision {
     const cycleKey = String(options.cycleKey || resolveCycleKey(shop, dateKey));
     if (!isRareShopAutomationEnabled(automation)) return { skipped: 'disabled', shouldRefresh: false, buyCandidates: [], dateKey, cycleKey };
-    const executeMinutes = resolveExecuteMinutes(automation, String(options.accountId || 'default'));
-    const nowMinutes = Number.isFinite(options.nowMinutes) ? Number(options.nowMinutes) : currentMinutesOfDay();
-    if (executeMinutes > 0 && nowMinutes < executeMinutes) {
-        return { skipped: 'waiting', shouldRefresh: false, buyCandidates: [], dateKey, cycleKey };
-    }
     const normalized = normalizeState(state, dateKey, cycleKey);
     const bought = new Set(normalized.bought);
     const onlyMissing = automation.rare_shop_only_missing_illustrated === true;
@@ -263,13 +220,7 @@ async function checkRareShopTick(options: StateOptions & {
 
     const accountId = String(options.accountId || process.env.FARM_ACCOUNT_ID || 'default');
     const dateKey = getSystemDateKey();
-    // 到点前直接返回，省掉每 30 分钟一次的商店/图鉴读取。
-    const executeMinutes = resolveExecuteMinutes(automation, accountId);
-    if (executeMinutes > 0 && currentMinutesOfDay() < executeMinutes) {
-        return { skipped: 'waiting', bought: [], notifications: [] };
-    }
     const tickOptions: TickOptions = {
-        accountId,
         unlockedIllustratedSeedIds: automation.rare_shop_only_missing_illustrated === true
             ? await loadUnlockedIllustratedSeedIds()
             : null,
@@ -293,10 +244,6 @@ async function checkRareShopTick(options: StateOptions & {
     const state = loadAccountState(accountId, dateKey, options, cycleKey);
 
     let decision = decideRareShopTick(shop, automation, state, dateKey, tickOptions);
-    if (decision.skipped === 'waiting') {
-        // 还没到配置的执行时刻，下一轮再查。
-        return { skipped: 'waiting', bought: [], notifications: [] };
-    }
     const bought = await buySlots(decision.buyCandidates, buy, state);
 
     let refreshed = false;
@@ -336,7 +283,7 @@ async function checkRareShopTick(options: StateOptions & {
     saveAccountState(accountId, state, options);
 
     const notifications: PushNotification[] = [];
-    if (bought.length && automation.rare_shop_purchase_notify === true) {
+    if (bought.length) {
         const lines = bought.map(({ slot, result }) => {
             const reward = result?.purchase?.reward || slot.reward;
             return `${reward?.name || '稀有种子'} x${reward?.count || 1}`;
@@ -362,9 +309,6 @@ module.exports = {
     isRareShopAutomationEnabled,
     rareShopConfigChanged,
     isCurrencyAllowed,
-    normalizeExecuteTime,
-    resolveExecuteMinutes,
-    currentMinutesOfDay,
     decideRareShopTick,
     checkRareShopTick,
 };

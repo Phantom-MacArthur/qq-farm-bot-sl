@@ -289,8 +289,8 @@ test('宠物页：离线只显示“账号未运行”，名册与“暂无宠�
   assert.match(pet, /<template v-else-if="snapshot">\s*<section id="pet-roster"/)
   assert.match(pet, /<EmptyState v-else-if="error && !snapshot" title="宠物信息读取失败"[^]*?<RefreshButton label="重试"[^]*?@click="refreshPetInfo"/)
   assert.match(pet, /<EmptyState v-else-if="protectLogsError && !protectLogsLoaded" title="守护记录读取失败"[^]*?<RefreshButton label="重试"[^]*?@click="loadProtectLogs"/)
-  assert.match(pet, /\$\{isConnected\.value \? ownedCount\.value : 0\}\/\$\{dogs\.value\.length \|\| PET_TOTAL\}/, '离线计数显示 0/总数')
-  assert.match(pet, /全部宠物<small>\(\{\{ rosterCount \}\}\)<\/small>/)
+  assert.match(pet, /<PanelStat label="全部宠物" :value="isConnected \? ownedCount : 0" :total="dogs.length \|\| PET_TOTAL"/, '离线计数显示 0/总数')
+  assert.match(pet, /<PanelStat label="守护记录" :value="protectLogsTotal"/)
 })
 
 test('宠物管理：可购买的未拥有宠物显示购买入口并刷新购买结果', () => {

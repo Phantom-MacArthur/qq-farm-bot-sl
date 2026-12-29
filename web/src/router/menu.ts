@@ -1,5 +1,6 @@
 import type { Component } from 'vue'
 import type { RouteLocationNormalized } from 'vue-router'
+import type { GameSpace } from '@/components/space-transition'
 import Illustrated from '@/views/Illustrated.vue'
 
 export interface MenuItem {
@@ -10,7 +11,8 @@ export interface MenuItem {
   component: Component | (() => Promise<Component>)
   meta?: {
     fullBleed?: boolean
-    gameSpace?: 'ranch'
+    gameSpace?: GameSpace
+    restaurantSection?: 'overview' | 'personal' | 'recipes' | 'warehouse' | 'work' | 'friends' | 'mall'
     ranchSection?: 'ranch' | 'illustrated' | 'mall' | 'friends' | 'activity'
     settingsPage?: 'account' | 'system'
   }
@@ -84,7 +86,7 @@ export const menuRoutes: MenuItem[] = [
   {
     path: 'farm/solar-calendar',
     name: 'solar-calendar',
-    label: '节令日历',
+    label: '节令',
     icon: 'i-carbon-calendar',
     component: () => import('@/views/SolarCalendar.vue'),
   },
@@ -107,12 +109,35 @@ export const ranchMenuRoutes: MenuItem[] = [
   { path: 'ranch/game-mall', name: 'ranch-game-mall', label: '游戏商城', icon: 'i-carbon-shopping-cart', component: () => import('@/views/Ranch.vue'), meta: { gameSpace: 'ranch', ranchSection: 'mall' } },
 ]
 
-export const allMenuRoutes = [...menuRoutes, ...ranchMenuRoutes]
+export const restaurantMenuRoutes: MenuItem[] = [
+  { path: 'restaurant', name: 'restaurant-overview', label: '概览', icon: 'i-carbon-dashboard', component: () => import('@/views/Restaurant.vue'), meta: { gameSpace: 'restaurant', restaurantSection: 'overview' } },
+  { path: 'restaurant/personal', name: 'restaurant-personal', label: '装扮', icon: 'i-carbon-paint-brush', component: () => import('@/views/Restaurant.vue'), meta: { gameSpace: 'restaurant', restaurantSection: 'personal' } },
+  { path: 'restaurant/recipes', name: 'restaurant-recipes', label: '菜谱', icon: 'i-carbon-book', component: () => import('@/views/Restaurant.vue'), meta: { gameSpace: 'restaurant', restaurantSection: 'recipes' } },
+  { path: 'restaurant/warehouse', name: 'restaurant-warehouse', label: '仓库', icon: 'i-carbon-cube', component: () => import('@/views/Restaurant.vue'), meta: { gameSpace: 'restaurant', restaurantSection: 'warehouse' } },
+  { path: 'restaurant/mall', name: 'restaurant-mall', label: '商城', icon: 'i-carbon-shopping-cart', component: () => import('@/views/Restaurant.vue'), meta: { gameSpace: 'restaurant', restaurantSection: 'mall' } },
+  { path: 'restaurant/work', name: 'restaurant-work', label: '工作', icon: 'i-carbon-user-multiple', component: () => import('@/views/Restaurant.vue'), meta: { gameSpace: 'restaurant', restaurantSection: 'work' } },
+  { path: 'restaurant/friends', name: 'restaurant-friends', label: '好友', icon: 'i-carbon-user-avatar', component: () => import('@/views/Restaurant.vue'), meta: { gameSpace: 'restaurant', restaurantSection: 'friends' } },
+]
 
-export function isRanchRoute(route: Pick<RouteLocationNormalized, 'meta' | 'query'>) {
-  return route.meta.gameSpace === 'ranch' || (Boolean(route.meta.settingsPage) && route.query.space === 'ranch')
+export const allMenuRoutes = [...menuRoutes, ...ranchMenuRoutes, ...restaurantMenuRoutes]
+
+export function settingsLocation(name: string, space: GameSpace) {
+  return {
+    name,
+    params: { settingsSpace: space === 'restaurant' ? space : '' },
+    query: { space: space === 'ranch' ? space : undefined },
+  }
 }
 
-export function getSpaceMenu(inRanch: boolean) {
-  return inRanch ? [overviewMenuItem, ...ranchMenuRoutes, ...settingsMenuRoutes] : menuRoutes
+export function routeSpace(route: Pick<RouteLocationNormalized, 'meta' | 'query' | 'params'>): GameSpace {
+  if (route.meta.settingsPage && route.params.settingsSpace === 'restaurant')
+    return 'restaurant'
+  const space = route.meta.settingsPage ? route.query.space : route.meta.gameSpace
+  return space === 'ranch' || space === 'restaurant' ? space : 'farm'
+}
+
+export function getSpaceMenu(space: GameSpace) {
+  if (space === 'restaurant')
+    return [...restaurantMenuRoutes, ...settingsMenuRoutes]
+  return space === 'ranch' ? [overviewMenuItem, ...ranchMenuRoutes, ...settingsMenuRoutes] : menuRoutes
 }

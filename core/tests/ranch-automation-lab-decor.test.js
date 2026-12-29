@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
 
-function harness() {
+function harness(cans = []) {
+    const buckets = { 7003: 0, 7004: 0 };
     const clock = { now: 1_000_000 };
     const auto = { ranch_lab_auto: true, ranch_decor_place: true, ranch_decor_gift: true, ranch_check_minutes: 5 };
     const quotes = [];
@@ -23,7 +24,7 @@ function harness() {
     const modules = {
         '../../models/store': { getAutomation: () => auto },
         './transport': { isUnlocked: () => true, inScene: fn => fn({}) },
-        './state': { loadRaw: async () => raw, snapshot: () => ({ facilities: [], serverTime: clock.now }), inventory: () => [], balance: () => ({ total: 0 }), shedAwaitingActivation: () => null },
+        './state': { loadRaw: async () => raw, snapshot: () => ({ facilities: [], serverTime: clock.now }), inventory: () => cans, balance: (_, id) => ({ total: buckets[id] ?? 50, locked: 0 }), shedAwaitingActivation: () => null },
         './lab': {
             labFacility: () => null,
             getLabInfo: async () => ({
@@ -45,6 +46,7 @@ function harness() {
         './actions': {
             prepareAction: async (action, input) => {
                 quotes.push({ action, input });
+                if (action === 'useCan') throw Object.assign(new Error('罐头容器已达到上限'), { code: 1003002 });
                 if (action === 'research') {
                     if (labState.blockAfterThree && labState.used === 3)
                         throw Object.assign(new Error('点券不足'), { code: 'INSUFFICIENT_BALANCE' });
@@ -84,7 +86,7 @@ function harness() {
         Date: class extends Date { static now() { return clock.now; } },
         require: key => Object.hasOwn(modules, key) ? modules[key] : realRequire(key),
     }, { filename });
-    return { clock, auto, quotes, writes, routine: module.exports, decorState, labState, logs };
+    return { clock, auto, buckets, quotes, writes, routine: module.exports, decorState, labState, logs };
 }
 
 test('牧场自动化：每周培育方案、自动放置和领取闪耀礼包按开关顺序执行', async () => {
@@ -124,4 +126,21 @@ test('牧场自动化：新功能开关关闭时不发起培育、放置和领�
     await h.routine.run();
     assert.deepEqual(h.writes, []);
     assert.deepEqual(h.quotes, []);
+});
+test('桶满按桶跨轮跳过，同类不同堆栈不重试，消耗后按剩余容量恢复', async () => {
+    const h = harness([80021, 80021, 80031].map((id, i) => ({
+        uid: String(i + 1), id, count: '50', can: { speed_up_secs: 3600 },
+    })));
+    Object.assign(h.auto, { ranch_lab_auto: false, ranch_decor_place: false, ranch_decor_gift: false, ranch_fill_cans: true });
+    h.buckets[7003] = 3596399;
+    const calls = () => h.quotes.filter(row => row.action === 'useCan').map(row => [row.input.uid, row.input.count]);
+    await h.routine.run();
+    assert.deepEqual(calls(), [['1', 1], ['3', 50]], JSON.stringify(h.logs));
+    h.clock.now = h.routine.getRoutineState().nextCheckAt;
+    await h.routine.run();
+    assert.equal(calls().length, 2);
+    h.buckets[7003] -= 3600;
+    h.clock.now = h.routine.getRoutineState().nextCheckAt;
+    await h.routine.run();
+    assert.deepEqual(calls().slice(2), [['1', 2]]);
 });

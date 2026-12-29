@@ -224,17 +224,21 @@ function normalizeShop(entry: any, balances: Map<string, string>) {
 }
 
 function ruleLines(entry: any): string[] {
-    const raw = text(entry?.activity?.extra);
-    if (!raw) return [];
-    try {
-        const parsed = JSON.parse(raw);
-        const desc = typeof parsed?.desc === 'string' ? JSON.parse(parsed.desc) : parsed?.desc;
-        return (Array.isArray(desc?.tips) ? desc.tips : [])
-            .map((line: any) => String(line || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim())
-            .filter(Boolean);
-    } catch {
-        return [];
-    }
+    const parse = (value: any) => {
+        if (typeof value !== 'string') return value;
+        try { return JSON.parse(value); } catch { return null; }
+    };
+    const lines = (desc: any): string[] => {
+        const tips = parse(desc)?.tips;
+        const rows = Array.isArray(tips) ? tips : tips?.txt;
+        return Array.isArray(rows) ? rows.map(line => String(line || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').trim()).filter(Boolean) : [];
+    };
+    // 客户端把主规则和特殊祈愿说明分在两条 ActivityWishText 中。
+    const config = readConfig('ActivityWishText', []);
+    const rows = Array.isArray(config) ? config.filter(row => Number(row.activity_id) === WISH_ACTIVITY_ID) : [];
+    const live = lines(parse(entry?.activity?.extra)?.desc);
+    const main = live.length ? live : rows.filter(row => row.id === 1002).flatMap(row => lines(row.desc));
+    return main.concat(rows.filter(row => row.id === 1003).flatMap(row => lines(row.desc)));
 }
 
 function normalizeShare(entry: any) {

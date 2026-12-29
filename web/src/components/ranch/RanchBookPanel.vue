@@ -11,6 +11,7 @@ import { formatCount, useRanchActions, useRanchLoader } from '@/components/ranch
 import RanchGate from '@/components/ranch/RanchGate.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useRanchStore } from '@/stores/ranch'
@@ -144,10 +145,12 @@ async function scrollToNext() {
               :icon="bookIcon"
               :badge-value="0"
               badge-label="等级"
-              caption="已收集 0 / —"
               progress-text="经验 0"
               :percent="0"
             >
+              <template #heading>
+                <PanelStat label="已收集" :value="0" />
+              </template>
               <template #actions>
                 <NButton secondary disabled>奖励详情</NButton>
               </template>
@@ -172,11 +175,13 @@ async function scrollToNext() {
               :icon="bookIcon"
               :badge-value="overview.badge"
               :badge-label="overview.badgeLabel"
-              :caption="`已收集 ${ownedCount} / ${animals.length}`"
               :progress-text="overview.progressText"
               :percent="overview.percent"
               :hint="overview.hint"
             >
+              <template #heading>
+                <PanelStat label="已收集" :value="ownedCount" :total="animals.length" />
+              </template>
               <template #actions>
                 <NButton secondary @click="detailsOpen = true">奖励详情</NButton>
                 <NButton v-if="claimable" type="primary" :disabled="disabled" @click="request('claimIllustrated', { kind })">领取奖励</NButton>

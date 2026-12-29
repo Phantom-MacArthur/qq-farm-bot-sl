@@ -480,12 +480,17 @@ function getDailyShareInfo(id: number): any {
     return state?.dateKey === dateKey ? { ...state } : { shareCount: '0', claimed: false, dateKey };
 }
 
+function validateSceneLogin(scene: any, globalSceneId: number): void {
+    const data = globalSceneId === 2 ? scene.big_farm_scene_ext_data
+        : globalSceneId === 3 ? scene.restaurant_scene_ext_data : scene.farm_scene_ext_data;
+    if (scene.global_scene_id !== globalSceneId || !data?.length) throw new Error('游戏场景登录回包不完整');
+}
+
 async function loginGameScene(globalSceneId: number): Promise<any> {
     const body = types.PlayerSceneLoginRequest.encode({ global_scene_id: globalSceneId }).finish();
     const response = await sendMsgAsync('gamepb.globalscenepb.GlobalSceneService', 'PlayerSceneLogin', body);
     const scene = types.PlayerSceneLoginReply.decode(response.body);
-    const data = globalSceneId === 2 ? scene.big_farm_scene_ext_data : scene.farm_scene_ext_data;
-    if (scene.global_scene_id !== globalSceneId || !data?.length) throw new Error('游戏场景登录回包不完整');
+    validateSceneLogin(scene, globalSceneId);
     userState.globalSceneId = globalSceneId;
     if (toNum(scene.server_time) > 0) syncServerTime(toNum(scene.server_time));
     return scene;
@@ -1650,7 +1655,7 @@ module.exports = {
     sendMsgAsync, sendMsgNoReply,
     getGatewayLoad, isGatewayIdleForBackground, waitForGatewayIdle,
     GatewayError, GatewayBusyError,
-    getUserState, loginGameScene, invalidateGameScene, applyShareInfos, getDailyShareInfo,
+    getUserState, validateSceneLogin, loginGameScene, invalidateGameScene, applyShareInfos, getDailyShareInfo,
     getWsErrorState,
     networkEvents,
 };

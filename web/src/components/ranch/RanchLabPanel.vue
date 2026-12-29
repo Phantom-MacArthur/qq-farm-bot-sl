@@ -78,7 +78,7 @@ function research(animal: any) {
           <div class="lab-quota" aria-label="剩余培育次数">
             <span v-for="quota in quotas" :key="quota.id" class="lab-currency lab-currency--quota" :title="`${quota.name}次数 ${quota.count}`">
               <CommerceItemImage :src="quota.image" :alt="`${quota.name}次数`" size="sm" />
-              <b>{{ quota.count }}</b>
+              <span>{{ quota.count }}</span>
             </span>
           </div>
           <div class="page-toolbar__actions lab-refresh">
@@ -211,7 +211,8 @@ function research(animal: any) {
 
 .lab-currency--quota {
   height: 34px;
-  font-size: var(--ui-font-size-small-13);
+  color: var(--ui-muted);
+  font-size: var(--ui-font-size-tiny-12);
 }
 
 .lab-currency :deep(.item-image) {

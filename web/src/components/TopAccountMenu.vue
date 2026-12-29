@@ -8,7 +8,7 @@ import AccountCareerModal from '@/components/AccountCareerModal.vue'
 import AccountModal from '@/components/AccountModal.vue'
 import RemarkModal from '@/components/RemarkModal.vue'
 import { useAccountPresence, useReconnectRefresh } from '@/composables/useReconnectRefresh'
-import { isRanchRoute } from '@/router/menu'
+import { routeSpace, settingsLocation } from '@/router/menu'
 import { getPlatformClass, getPlatformLabel, useAccountStore } from '@/stores/account'
 import { useStatusStore } from '@/stores/status'
 
@@ -406,7 +406,7 @@ function openCareer() {
             <span>添加账号</span>
           </button>
           <router-link
-            :to="{ name: 'Settings', query: isRanchRoute(route) ? { space: 'ranch' } : {} }"
+            :to="settingsLocation('Settings', routeSpace(route))"
             class="row-start-5 w-full flex items-center gap-2 px-3 py-2 ui-text-medium-14 transition-colors hover:bg-[var(--ui-surface-soft)]"
             :style="{ color: 'var(--ui-primary)' }"
             @click="closeDropdown"
@@ -436,6 +436,7 @@ function openCareer() {
       <AccountCareerModal
         :show="showCareerModal"
         :account="currentAccount"
+        :initial-space="routeSpace(route)"
         :profile="careerProfile"
         :items="careerItems"
         :loading="careerLoading"

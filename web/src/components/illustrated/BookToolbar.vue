@@ -22,7 +22,7 @@ const hasBody = computed(() => !!slots.body)
 // 选项直接带数量，与「种子详情」的作物范围下拉框一致
 const filterOptions = computed(() => props.filters.map(entry => ({
   value: entry.value,
-  label: props.disabled || entry.count === undefined ? entry.label : `${entry.label} (${entry.count})`,
+  label: props.disabled || entry.count === undefined ? entry.label : `${entry.label} ${entry.count}`,
 })))
 </script>
 

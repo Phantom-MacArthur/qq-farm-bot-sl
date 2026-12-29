@@ -12,6 +12,8 @@ export const RANCH_AUTOMATION_DEFAULTS = {
     ranch_upgrade: true,
     ranch_sell: true,
     // 旧总开关仅用于兼容旧配置；运行时分别检查两种货币开关。
+    ranch_market_strategy: 'available' as 'available' | 'priority',
+    ranch_market_priority: [] as number[],
     ranch_market_organic: true,
     ranch_market_organic_poop: true,
     ranch_market_organic_pinecone: true,
@@ -59,6 +61,11 @@ export const RANCH_ANIMAL_OPTIONS = [...animalMap.values()].filter(animal => ani
 
 export function normalizeRanchSetting(key: string, value: unknown): boolean | number | string | number[] {
     // 免费解锁随设施维护启用，兼容旧版本仍提交的独立开关。
+    if (key === 'ranch_market_strategy') return value === 'priority' ? 'priority' : 'available';
+    if (key === 'ranch_market_priority') {
+        if (!Array.isArray(value)) return [];
+        return [...new Set<number>(value.filter(id => [80011, 80012, 80013, 1007].includes(id)))];
+    }
     if (key === 'ranch_activate_shed') return RANCH_AUTOMATION_DEFAULTS.ranch_activate_shed;
     if (key === 'ranch_feed_normal_stage' || key === 'ranch_feed_organic_stage') {
         if (typeof value !== 'string' || !RANCH_FEED_STAGES.includes(value as RanchFeedStage)) {

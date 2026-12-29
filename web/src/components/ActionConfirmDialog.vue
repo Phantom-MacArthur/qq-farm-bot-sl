@@ -15,9 +15,10 @@ const props = defineProps<{
   width?: number
   allowPopupOverflow?: boolean
   flushBody?: boolean
+  disableFocusTrap?: boolean
 }>()
 
-const emit = defineEmits<{ confirm: [], cancel: [], 'after-enter': [] }>()
+const emit = defineEmits<{ confirm: [], cancel: [], afterEnter: [] }>()
 
 function cancel() {
   if (!props.loading)
@@ -26,7 +27,7 @@ function cancel() {
 </script>
 
 <template>
-  <NModal :show="show" :mask-closable="!loading" :close-on-esc="!loading" @update:show="!$event && cancel()" @after-enter="emit('after-enter')">
+  <NModal :show="show" :trap-focus="!disableFocusTrap" :mask-closable="!loading" :close-on-esc="!loading" @update:show="!$event && cancel()" @after-enter="emit('afterEnter')">
     <section
       class="purchase-dialog mall-typography action-confirm"
       :class="{ 'action-confirm--popup-overflow': allowPopupOverflow }"
@@ -36,8 +37,12 @@ function cancel() {
       :aria-label="title"
     >
       <div class="action-confirm__body" :class="{ 'action-confirm__body--flush': flushBody }">
-        <h2 class="purchase-intro">{{ title }}</h2>
-        <p v-if="message" class="action-confirm__message">{{ message }}</p>
+        <h2 class="purchase-intro">
+          {{ title }}
+        </h2>
+        <p v-if="message" class="action-confirm__message">
+          {{ message }}
+        </p>
         <slot />
       </div>
       <TradeDialogActions
@@ -55,6 +60,7 @@ function cancel() {
 </template>
 
 <style scoped src="./commerce/trade-dialog.css" />
+
 <style scoped>
 .action-confirm {
   --trade-dialog-actions-gap: 12px;

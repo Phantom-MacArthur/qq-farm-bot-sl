@@ -792,6 +792,8 @@ test('automatic sale rechecks the configured minimum against the current quote b
         operateReply: cmd => cmd === 93 ? { yshf_sell: { count: '120', price: '430', total: '51600' } } : {},
     });
     const slot = yishuDayStart(harness.built.now) + 22 * 3600;
+    // 模拟时钟可能早于创建夹具时的本地时间，让活动窗口与测试时段一致。
+    harness.built.reply.group.children[0].activity.begin_time = String(slot - 600);
     harness.built.now = slot + 60;
     let minPrice = 500;
     const options = { expectedPrice: '430', withSnapshot: false, auto: {

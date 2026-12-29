@@ -13,6 +13,7 @@ import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
@@ -889,7 +890,7 @@ useIntervalFn(() => active && void loadBag(), 60000)
             </div>
             <div v-if="batchMode" class="farm-selectbar" role="toolbar" aria-label="所选物品操作">
               <div class="farm-selectbar__info" role="status" aria-live="polite">
-                <span>已选 <b>{{ selectedBatchCount }}/{{ batchEligibleCount }}</b></span>
+                <PanelStat label="已选" :value="selectedBatchCount" :total="batchEligibleCount" />
                 <span class="farm-selectbar__links">
                   <button type="button" @click="selectAllEligible">全选</button>
                   <button type="button" @click="selectedForBatch.clear()">清空</button>

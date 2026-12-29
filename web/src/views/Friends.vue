@@ -14,6 +14,7 @@ import CloseFriendPanel from '@/components/CloseFriendPanel.vue'
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import LandCard from '@/components/farm/FarmLandCard.vue'
 import PageTabs from '@/components/PageTabs.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import { usePathTab } from '@/router/usePathTab'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
@@ -1082,10 +1083,10 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
     <CloseFriendPanel v-if="activeTab === 'closefriends'" />
     <section v-else class="friends-card page-card-surface rounded-2xl panel-scroll-layout margin-shell"><span class="margin-content">
       <header class="friends-head panel-titlebar shrink-0 margin-shell" aria-label="好友页面操作栏"><span class="margin-content">
-        <span class="friends-head__summary ui-text-medium-14 text-gray-500">
-          <template v-if="activeTab === 'friends'">共 {{ filteredFriends.length }}<template v-if="filteredFriends.length !== friends.length">/{{ friends.length }}</template> 名好友</template>
-          <template v-else-if="activeTab === 'blacklist'">共 {{ blacklist.length }} 人</template>
-          <template v-else>共 {{ visibleInteractRecords.length }} 条记录</template>
+        <span class="friends-head__summary">
+          <PanelStat v-if="activeTab === 'friends'" label="好友" :value="filteredFriends.length" :total="filteredFriends.length !== friends.length ? friends.length : undefined" />
+          <PanelStat v-else-if="activeTab === 'blacklist'" label="黑名单" :value="blacklist.length" />
+          <PanelStat v-else label="访客记录" :value="visibleInteractRecords.length" />
         </span>
         <div v-if="activeTab === 'friends'" class="page-toolbar__actions friends-toolbar">
           <BaseInput
@@ -1585,7 +1586,7 @@ watch([currentAccountId, presence], ([id, next], [previousId]) => {
           :disabled="!canRemoveUnsynced || unsyncedGidCount === 0"
           @click="handleRemoveUnsyncedGids"
         >
-          删除未同步（{{ unsyncedGidCount }}）
+          删除未同步 {{ unsyncedGidCount }}
         </BaseButton>
       </div>
       <div class="gid-list-scroll" role="region" aria-label="导入好友列表" tabindex="0">

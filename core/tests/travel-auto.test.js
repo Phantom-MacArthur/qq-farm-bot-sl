@@ -513,6 +513,8 @@ test('自动接受排除本人和已处理邀请，并携带好友邀请码出�
     const departures = h.calls.filter(call => call.name === 'place-item');
     assert.equal(departures.length, 1);
     assert.equal(departures[0].value.companionUid, '10003');
+    assert.equal(departures[0].value.foodId, undefined);
+    assert.equal(departures[0].value.toyId, undefined);
     assert.equal(departures[0].value.inviteCode, 'friend-code');
 });
 

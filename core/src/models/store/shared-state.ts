@@ -8,6 +8,7 @@ const { getDataFile, ensureDataDir } = require('../../config/runtime-paths');
 const { createConfigStorage } = require('./config-storage');
 const { storageError } = require('../../services/json-db');
 const { parseHourOfDay } = require('../../utils/hour-of-day');
+const { RESTAURANT_DEFAULTS, normalizeRestaurantSetting } = require('../../config/restaurant-automation');
 const { RANCH_AUTOMATION_DEFAULTS, normalizeRanchSetting, migrateRanchMarketAutomation } = require('../../config/ranch-automation');
 
 const STORE_FILE: string = getDataFile('store.json');
@@ -84,6 +85,7 @@ const DEFAULT_AUTO_CODE_REFRESH: LegacyAutoCodeRefreshConfig = {
 const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
     automation: {
         ...RANCH_AUTOMATION_DEFAULTS,
+        ...RESTAURANT_DEFAULTS,
         ...AUTOMATION_MODULE_DEFAULTS,
         ...FARM_DAILY_DEFAULTS,
         ...MUGE_REWARD_DEFAULTS,
@@ -118,9 +120,6 @@ const DEFAULT_ACCOUNT_CONFIG: AccountConfig = {
         rare_shop_auto_refresh: false,
         rare_shop_allow_gold: true,
         rare_shop_allow_diamond: false,
-        rare_shop_purchase_notify: false,
-        rare_shop_execute_time: '',
-        rare_shop_stagger_minutes: 0,
         rare_shop_only_missing_illustrated: false,
         sell: true,
         pet_auto_feed: false,
@@ -370,9 +369,20 @@ function normalizeFriendBlacklistProfiles(input: unknown, gids: Iterable<number>
     return profiles;
 }
 
+function migrateAutomation(input: Record<string, any>) {
+    const result = migrateRanchMarketAutomation(input);
+    // 旧默认 10 分钟随新默认调整，其他自定义分钟值按原时长迁移。
+    const minutes = Number(result.restaurant_interval);
+    if (result.restaurant_interval_seconds === undefined && Number.isInteger(minutes) && minutes >= 2 && minutes <= 120) {
+        result.restaurant_interval_seconds = minutes === 10 ? RESTAURANT_DEFAULTS.restaurant_interval_seconds : minutes * 60;
+    }
+    delete result.restaurant_interval;
+    return result;
+}
+
 function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFIG): AccountConfig {
     const srcAutomation = (base && base.automation && typeof base.automation === 'object')
-        ? migrateRanchMarketAutomation(base.automation)
+        ? migrateAutomation(base.automation)
         : {} as Partial<AutomationConfig>;
     const automation: AutomationConfig = { ...DEFAULT_ACCOUNT_CONFIG.automation };
     for (const key of Object.keys(automation) as Array<keyof AutomationConfig>) {
@@ -385,7 +395,7 @@ function cloneAccountConfig(base: Partial<AccountConfig> = DEFAULT_ACCOUNT_CONFI
             automation[key] = normalizeFertilizerLandStrategies(srcAutomation[key]);
             continue;
         }
-        if (key === 'ranch_coop_cub_priority' || key === 'ranch_shed_cub_priority') {
+        if (key === 'ranch_market_priority' || key === 'ranch_coop_cub_priority' || key === 'ranch_shed_cub_priority') {
             automation[key] = [...(srcAutomation[key] ?? automation[key])];
             continue;
         }
@@ -443,24 +453,6 @@ function normalizeFertilizerMode(value: unknown, fallback: FertilizerMode): Fert
 }
 
 /**
- * 自动化里的时间项 "HH:MM"（卖薯开始时间、稀有商店执行时段）。
- * 空串 / 非法值一律当「不限时段」，避免把界面输错的东西变成「永远不做」；
- * 历史存档中被 `!!value` 折成 false 的值也必须还原成空串，否则下拉框会显示 "false"。
- */
-function normalizeAutomationTime(value: unknown): string {
-    const raw = String(value ?? '').trim();
-    if (!raw) return '';
-    const match = /^(\d{1,2})\s*[:：]\s*(\d{1,2})$/.exec(raw);
-    if (!match) return '';
-    const hour = Number(match[1]);
-    const minute = Number(match[2]);
-    if (!Number.isFinite(hour) || !Number.isFinite(minute)) return '';
-    const clampedHour = Math.max(0, Math.min(23, hour));
-    const clampedMinute = Math.max(0, Math.min(59, minute));
-    return `${String(clampedHour).padStart(2, '0')}:${String(clampedMinute).padStart(2, '0')}`;
-}
-
-/**
  * 单个 automation 键的归一。两处写入路径（`normalizeAccountConfig` 读账号存档、
  * `applyConfigSnapshot` 保存设置页）必须共用这一份，否则选法配置会被另一处 `!!v` 布尔化：
  * 2026-10-19 的 bug 就是雇佣班次/特长在保存时被折成 true，再读回来落回默认档。
@@ -476,18 +468,12 @@ function normalizeAutomationValue(key: string, value: unknown, current: any): an
     if (key === 'fertilizer_land_strategies') {
         return normalizeFertilizerLandStrategies(value);
     }
+    if (key.startsWith('restaurant_')) return normalizeRestaurantSetting(key, value, current);
     if (key.startsWith('ranch_')) {
         return normalizeRanchSetting(key, value);
     }
     if (key === 'fertilizer_smart_seconds') {
         return Math.max(30, Math.min(3600, Number(value) || 300));
-    }
-    if (key === 'rare_shop_execute_time') {
-        return normalizeAutomationTime(value);
-    }
-    // 稀有商店错峰是数字项，0 不能折成 false；false 读回来会在输入框里显示异常。
-    if (key === 'rare_shop_stagger_minutes') {
-        return Math.max(0, Math.min(59, Math.floor(Number(value) || 0)));
     }
     // 密友自动化的间隔与多选 GID 同理：不显式归一会被下面的 `!!value` 折成 true。
     if (key === 'close_friend_auto_interval_minutes') {
@@ -521,7 +507,7 @@ function normalizeAccountConfig(input: unknown, fallback: AccountConfig = accoun
         if (src.automation.ranch_stroke === undefined && typeof src.automation.ranch_friend_steal === 'boolean') {
             cfg.automation.ranch_stroke = src.automation.ranch_friend_steal;
         }
-        for (const [k, v] of Object.entries(migrateRanchMarketAutomation(src.automation))) {
+        for (const [k, v] of Object.entries(migrateAutomation(src.automation))) {
             if (!ALLOWED_AUTOMATION_KEYS.has(k)) continue;
             (cfg.automation as any)[k] = normalizeAutomationValue(k, v, (cfg.automation as any)[k]);
         }
@@ -870,6 +856,7 @@ module.exports = {
     normalizeIntervals,
     normalizeAutoAcceptFriendMinLevel,
     normalizeAccountConfig,
+    migrateAutomation,
     normalizeAutomationValue,
     cloneAccountConfig,
     resolveAccountId,

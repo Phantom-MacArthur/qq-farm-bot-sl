@@ -10,6 +10,7 @@ import { useAccountStore } from '@/stores/account'
 import { useToastStore } from '@/stores/toast'
 import ActionConfirmDialog from '@/components/ActionConfirmDialog.vue'
 import RanchGate from '@/components/ranch/RanchGate.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import { formatCompactAmount } from '@/utils/format-number'
@@ -444,7 +445,7 @@ function target(animal: any) {
             </div>
             <div class="farm-selectbar">
               <div class="farm-selectbar__info" aria-live="polite">
-                <span>已选 <b>{{ selectedIds.length }}</b> {{ selectingFacilities ? '个设施' : '只动物' }}</span>
+                <PanelStat :label="selectingFacilities ? '已选设施' : '已选动物'" :value="selectedIds.length" />
                 <span class="farm-selectbar__links">
                   <button type="button" :disabled="selectionBusy || disabled" @click="selectAllTargets">全选</button>
                   <button type="button" :disabled="selectionBusy || disabled" @click="selectedIds = []">清空</button>

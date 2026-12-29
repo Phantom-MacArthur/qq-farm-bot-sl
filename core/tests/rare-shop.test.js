@@ -318,80 +318,18 @@ test('每日自动化：按剩余颗数买整格，余额不足时按余额压�
 
     assert.deepEqual(calls, [[1, 3], [2, 3]], '每格买剩余颗数，余额只够 3 颗时买 3 颗');
     assert.equal(result.bought.length, 2);
+    assert.deepEqual(result.notifications.map(item => item.type), ['rareShopPurchase']);
 });
 
-test('执行时段历史 false 归一为不限时段，错峰 0 不被折成 false', () => {
+test('旧存档的稀有商店执行时间和错峰不再阻止轮询', () => {
     const { normalizeAccountConfig } = require('../dist/models/store/shared-state');
-
-    const legacy = normalizeAccountConfig({
-        automation: {
-            rare_shop_execute_time: false,
-            rare_shop_stagger_minutes: 0,
-        },
-    }).automation;
-    assert.equal(legacy.rare_shop_execute_time, '', '历史 false 必须还原成不限时段，否则界面显示 false');
-    assert.equal(legacy.rare_shop_stagger_minutes, 0);
-
-    const valid = normalizeAccountConfig({
-        automation: {
-            rare_shop_execute_time: '08:30',
-            rare_shop_stagger_minutes: 12,
-        },
-    }).automation;
-    assert.equal(valid.rare_shop_execute_time, '08:30');
-    assert.equal(valid.rare_shop_stagger_minutes, 12);
-});
-
-test('执行时段：到点前 waiting，到点后才允许刷新与购买', async () => {
-    const fs = require('node:fs');
-    const os = require('node:os');
-    const { getSystemDateKey } = require('../dist/utils/utils');
-    const filePath = path.join(os.tmpdir(), `rare-shop-time-${process.pid}-${Date.now()}.json`);
-    const dateKey = getSystemDateKey();
-    fs.writeFileSync(filePath, JSON.stringify({ test: { date: '', refreshed: false, refreshedAt: 0, bought: [] } }));
-
-    const shop = {
-        goods: [
-            { index: 1, remaining: 2, totalLimit: 2, reward: { id: 21353, name: '紫薇种子' }, price: { id: 1001, name: '金币', count: 100, balance: 1000 }, available: true, affordable: true },
-        ],
-    };
-    const automation = {
-        rare_shop_auto_refresh: true,
-        rare_shop_allow_gold: true,
-        rare_shop_allow_diamond: false,
-        rare_shop_execute_time: '08:00',
-        rare_shop_stagger_minutes: 0,
-    };
-    const calls = [];
-    const runAt = async (nowMinutes) => {
-        const options = {
-            automation,
-            accountId: 'test',
-            filePath,
-            getShop: async () => shop,
-            refresh: async () => shop,
-            buy: async (index, count) => {
-                calls.push([nowMinutes, index, count]);
-                return { purchase: { reward: { name: '种子', count } } };
-            },
-        };
-        // checkRareShopTick 内部用系统时钟判断，这里直接测决策函数的分支，再单独验证 resolve。
-        return rareAuto.decideRareShopTick(shop, automation, rareAuto.emptyState(), dateKey, { accountId: 'test', nowMinutes });
-    };
-
-    assert.equal(rareAuto.resolveExecuteMinutes(automation, 'test'), 480, '08:00 无错峰 = 480');
-    const before = await runAt(479);
-    assert.equal(before.skipped, 'waiting');
-    assert.equal(before.buyCandidates.length, 0, '到点前不产生购买候选');
-    const at = await runAt(480);
-    assert.equal(at.skipped, undefined);
-    assert.equal(at.buyCandidates.length, 1, '到点后恢复购买候选');
-    assert.equal(at.shouldRefresh, true);
-
-    const staggered = rareAuto.resolveExecuteMinutes({ ...automation, rare_shop_stagger_minutes: 10 }, 'test');
-    assert.ok(staggered >= 480 && staggered <= 490, '错峰落在 0~10 分钟内');
-
-    fs.rmSync(filePath, { force: true });
+    const legacy = { rare_shop_auto_refresh: true, rare_shop_execute_time: '23:59', rare_shop_stagger_minutes: 59 };
+    const { automation } = normalizeAccountConfig({ automation: legacy });
+    assert.equal(automation.rare_shop_execute_time, undefined);
+    assert.equal(automation.rare_shop_stagger_minutes, undefined);
+    const decision = rareAuto.decideRareShopTick({ goods: [] }, legacy, rareAuto.emptyState(), '2026-12-29', { nowMinutes: 0 });
+    assert.equal(decision.skipped, undefined);
+    assert.equal(decision.shouldRefresh, true);
 });
 
 test('仅购买未解锁图鉴：已解锁种子跳过，图鉴未知时不过滤', async () => {

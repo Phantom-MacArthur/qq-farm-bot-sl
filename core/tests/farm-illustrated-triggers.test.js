@@ -30,6 +30,7 @@ function workerHarness(clock = { at: 100_000 }, ledger = { at: 0 }) {
     };
     const worker = load('core/worker', {
         '../models/store': { getAutomation: () => automation },
+        '../services/daily-stagger': { getDailyStaggerUntilMs: () => 0 },
         '../services/daily-completion': {
             REWARD_CHECK_INTERVAL_MS: hour,
             getLastRewardCheckAt: () => ledger.at,
@@ -83,7 +84,7 @@ function workerHarness(clock = { at: 100_000 }, ledger = { at: 0 }) {
 test('farm reward checks share a one-hour schedule and do not repeat after restart', async () => {
     const first = workerHarness();
     await first.check();
-    const expected = ['email', 'charity', 'share', 'month', 'free', 'vip', 'illustrated', 'task', 'fertilizer',
+    const expected = ['email', 'charity', 'share', 'month', 'free', 'vip', 'illustrated', 'task',
         'read:1', 'read:2', 'read:giant'];
     assert.deepEqual(first.checks, expected);
     first.clock.at += hour - 1;
@@ -228,4 +229,34 @@ test('only a confirmed UpgradeLand reply emits the shared upgrade signal', async
     await upgradeLand(4);
     await assert.rejects(upgradeLand(4), /timeout/);
     assert.equal(count, 1);
+});
+
+test('自动填充先开礼包、重读背包并填充同轮产物，保留锁定物品及容器上限', async t => {
+    const { loadProto, types } = require('../dist/utils/proto');
+    await loadProto();
+    const network = require('../dist/utils/network');
+    const calls = [];
+    let bags = 0;
+    t.mock.method(network, 'sendMsgAsync', async (_service, method, body) => {
+        if (method === 'Bag') {
+            const items = ++bags === 1 ? [{ id: 100003, count: 2, uid: 23 }] : [
+                { id: 1011, count: 985 * 3600 }, { id: 1012, count: 990 * 3600 },
+                { id: 80002, count: 3, uid: 24 }, { id: 80001, count: 5, uid: 25 },
+                { id: 80011, count: 2, uid: 26 }, { id: 80001, count: 2, uid: 27, locked: true },
+            ];
+            return { body: types.BagReply.encode({ item_bag: { items } }).finish() };
+        }
+        assert.equal(method, 'BatchUse');
+        const { items } = types.BatchUseRequest.decode(body);
+        for (const item of items) calls.push([Number(item.id), Number(item.count), Number(item.uid)]);
+        return { body: types.BatchUseReply.encode({ used_items: items }).finish() };
+    });
+    const path = require.resolve('../dist/services/warehouse');
+    const old = require.cache[path];
+    delete require.cache[path];
+    t.after(() => { if (old) require.cache[path] = old; else delete require.cache[path]; });
+    const opened = await require(path).openFertilizerGiftPacksSilently();
+    assert.equal(bags, 2);
+    assert.deepEqual(calls, [[100003, 2, 23], [80002, 1, 24], [80001, 1, 25]]);
+    assert.equal(opened, 4);
 });

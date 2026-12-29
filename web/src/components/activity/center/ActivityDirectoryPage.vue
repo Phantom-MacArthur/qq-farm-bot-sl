@@ -10,8 +10,9 @@ import api from '@/api'
 import { activityHasGameplay } from '@/components/activity/gameplays'
 import PageTabs from '@/components/PageTabs.vue'
 import GiftCodeRedeemCard from '@/components/settings/GiftCodeRedeemCard.vue'
-import RefreshButton from '@/components/ui/RefreshButton.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
+import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useReconnectRefresh } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
 import { normalizeActivityDirectory, useActivityCenterStore } from '@/stores/activity-center'
@@ -324,10 +325,10 @@ const activeEntries = computed(() => [
 /** 标题栏计数：按当前页签切换口径，「进行中」统计页签内的活动数，「往期活动」统计已结束数。 */
 const activitySummary = computed(() => {
   if (!catalogAvailable.value && !hasActivities.value && !showGiftCode.value)
-    return '活动目录'
+    return null
   return currentTab.value === 'past'
-    ? `已结束的活动：${pastActivities.value.length}`
-    : `进行中的活动：${activeCards.value.length + Number(showGiftCode.value)}`
+    ? { label: '已结束的活动', value: pastActivities.value.length }
+    : { label: '进行中的活动', value: activeCards.value.length + Number(showGiftCode.value) }
 })
 function activityDisplayName(activity: ActivityDirectoryItemDto) {
   return activity.gameplayKey === 'pet' ? '萌宠日记' : activity.name
@@ -404,7 +405,10 @@ useReconnectRefresh(() => load(true))
          卡片本身不设内边距，由各行自己带水平边距，分割线才能铺满整张卡。 -->
     <div class="activity-card panel-scroll-layout">
       <div class="activity-toolbar panel-titlebar panel-titlebar--flush margin-shell"><span class="margin-content">
-        <span class="activity-toolbar__summary">{{ activitySummary }}</span>
+        <span class="activity-toolbar__summary">
+          <PanelStat v-if="activitySummary" v-bind="activitySummary" />
+          <template v-else>活动目录</template>
+        </span>
         <RefreshButton
           title="刷新活动"
           :loading="loading"
@@ -575,12 +579,11 @@ useReconnectRefresh(() => load(true))
   justify-content: space-between;
 }
 
-/* 左侧计数文案：放大字号并加粗，与 farm-summary 同字号色阶，不与刷新键抢视觉重心。 */
 .activity-toolbar__summary {
   min-width: 0;
   overflow: hidden;
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-large-15);
+  color: var(--ui-muted);
+  font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-400);
   text-overflow: ellipsis;
   white-space: nowrap;

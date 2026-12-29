@@ -4,7 +4,7 @@ import { Comment, computed, useSlots } from 'vue'
 /** 图鉴概览：等级（或评分）徽章、进度条与操作按钮，四个页签共用。 */
 const props = withDefaults(defineProps<{
   title: string
-  icon: string
+  icon?: string
   hideTitle?: boolean
   badgeValue: string | number
   badgeLabel: string
@@ -34,10 +34,14 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
       <b>{{ badgeValue }}</b><small>{{ badgeLabel }}</small>
     </div>
     <div class="book-overview__main">
-      <div v-if="!hideTitle || caption" class="book-overview__heading">
-        <h3 v-if="!hideTitle"><span :class="icon" />{{ title }}</h3>
-        <span v-if="caption" class="book-overview__caption">{{ caption }}</span>
-      </div>
+      <slot name="heading">
+        <div v-if="!hideTitle || caption" class="book-overview__heading">
+          <h3 v-if="!hideTitle">
+            <span :class="icon" />{{ title }}
+          </h3>
+          <span v-if="caption" class="book-overview__caption">{{ caption }}</span>
+        </div>
+      </slot>
       <template v-if="percent !== null">
         <div
           class="book-overview__track ui-progress-track"
@@ -90,9 +94,15 @@ const width = computed(() => `${Math.max(0, Math.min(100, props.percent ?? 0))}%
   box-shadow: none;
 }
 
-.book-overview--embedded > .book-overview__badge { grid-column: 2; }
-.book-overview--embedded > .book-overview__main { grid-column: 4; }
-.book-overview--embedded > .book-overview__actions { grid-column: 6; }
+.book-overview--embedded > .book-overview__badge {
+  grid-column: 2;
+}
+.book-overview--embedded > .book-overview__main {
+  grid-column: 4;
+}
+.book-overview--embedded > .book-overview__actions {
+  grid-column: 6;
+}
 
 .book-overview__badge {
   display: flex;

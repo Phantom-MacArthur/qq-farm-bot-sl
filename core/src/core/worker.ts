@@ -22,6 +22,7 @@ const { performDailyMonthCardGift, getMonthCardDailyState } = require('../servic
 const { performDailyVipGift, getVipDailyState } = require('../services/qqvip');
 const { runExclusiveAutomationTask } = require('../services/automation-lock');
 const { isMysteryShopWatchEnabled, mysteryShopConfigChanged, checkMysteryShopTick, resetMysteryShopPending } = require('../services/mystery-shop-auto');
+const { getDailyStaggerUntilMs, getDailyStaggerOffsetMs, formatStaggerDuration } = require('../services/daily-stagger');
 const ranchAutomation = require('../services/ranch/automation');
 import { runPetCareAutomation } from '../services/pet-care-auto';
 const { isRanchMarketEnabled, RANCH_MARKET_SWITCH_BY_CURRENCY } = require('../config/ranch-automation');
@@ -165,12 +166,43 @@ let initialFarmCheckDone = false;
 let initialFriendCheckDone = false;
 let ranchDeferredUntil = 0;
 
+let lastDailyStaggerNoticeDate = '';
+
+/**
+ * 每日零点错峰：按账号固定延迟当天自动任务，避免全部账号在 00:00 同时恢复
+ * 好友/牧场互动和每日礼包领取，把单条长连接打出几分钟的请求峰值。
+ */
+function dailyStaggerUntilMs(nowMs: number = Date.now()): number {
+    return getDailyStaggerUntilMs(process.env.FARM_ACCOUNT_ID || '', nowMs);
+}
+
+function isDailyStaggerActive(nowMs: number = Date.now()): boolean {
+    return dailyStaggerUntilMs(nowMs) > nowMs;
+}
+
+function logDailyStaggerOnce(reason: string, nowMs: number = Date.now()): void {
+    const today = getSystemDateKey(nowMs);
+    if (lastDailyStaggerNoticeDate === today) return;
+    lastDailyStaggerNoticeDate = today;
+    const offsetMs = getDailyStaggerOffsetMs(process.env.FARM_ACCOUNT_ID || '');
+    if (offsetMs <= 0) return;
+    log('系统', `每日错峰：本账号新一天任务延后 ${formatStaggerDuration(offsetMs)} 执行，当前先跳过${reason}`, {
+        module: 'system',
+        event: '每日任务错峰',
+        result: 'defer',
+        delayMs: offsetMs,
+    });
+}
+
 function ranchNextRunAt(): number {
     // 首轮农场和好友巡查先完成；长好友轮次的访问间隔也不插入场景切换。
     if (!unifiedSchedulerRunning || ranchRoutineQueued || farmTaskRunning || friendTaskRunning
         || !initialFarmCheckDone || !initialFriendCheckDone) return Infinity;
     const state = ranchAutomation.getRoutineState();
-    return Math.max(state.nextCheckAt, ranchDeferredUntil);
+    const now = Date.now();
+    const staggerUntil = dailyStaggerUntilMs(now);
+    if (staggerUntil > now && state.nextCheckAt <= now) logDailyStaggerOnce('牧场巡查', now);
+    return Math.max(state.nextCheckAt, ranchDeferredUntil, staggerUntil);
 }
 
 function wakeRanchMarketExchange({ id }: { id: 7002 | 1008 }): void {
@@ -221,7 +253,15 @@ function runRanchRoutine(detached = false): Promise<void> {
     });
 }
 const workerScheduler = createScheduler('worker');
+const { restaurantEnabled } = require('../config/restaurant-automation');
 const farmMaintenance = [
+    {
+        key: 'restaurant_routine',
+        get intervalMs() { return (getAutomation().restaurant_interval_seconds || 20) * 1000; },
+        enabled: () => restaurantEnabled(getAutomation()),
+        run: (enabled: () => boolean) => require('../services/restaurant/automation').run(enabled),
+    },
+    { key: 'fertilizer_gift', intervalMs: 60 * 60_000, enabled: () => getAutomation().fertilizer_gift === true, run: openFertilizerGiftPacksSilently },
     { key: 'farm_auto_sell', intervalMs: 60 * 60_000, enabled: () => getAutomation().sell === true, run: () => sellAllFruits() },
     { key: 'pet_auto_feed', intervalMs: 8 * 60 * 60_000, enabled: () => getAutomation().pet_auto_feed === true, run: runPetCareAutomation },
 ] as const;
@@ -258,7 +298,7 @@ function scheduleFarmMaintenance(): void {
                     try {
                         await job.run(enabled);
                     } catch (error: any) {
-                        const label = { pet_auto_feed: '自动喂养', farm_auto_sell: '自动出售' }[job.key];
+                        const label = { restaurant_routine: '餐厅托管', fertilizer_gift: '自动填充化肥', pet_auto_feed: '自动喂养', farm_auto_sell: '自动出售' }[job.key];
                         logWarn('系统', `${label}失败：${error.message}`);
                     }
                 }
@@ -302,12 +342,11 @@ const FARM_REWARD_CHECKS: ReadonlyArray<readonly [string, (canContinue: () => bo
     ['farm_vip_gift', () => performDailyVipGift(true)],
     ['farm_illustrated', canContinue => require('../services/farm-illustrated-rewards').claimFarmIllustratedRewards(canContinue)],
     ['task', canContinue => checkAndClaimTasks(canContinue, 'other')],
-    ['fertilizer_gift', () => openFertilizerGiftPacksSilently()],
 ];
 
 function farmRewardsNextAt(): number {
     const lastAt = Math.max(lastFarmRewardCheckAt, getLastRewardCheckAt('farm'));
-    return lastAt ? lastAt + REWARD_CHECK_INTERVAL_MS : 0;
+    return Math.max(lastAt ? lastAt + REWARD_CHECK_INTERVAL_MS : 0, dailyStaggerUntilMs());
 }
 
 async function runFarmRewardChecks(canContinue: () => boolean): Promise<void> {
@@ -474,8 +513,11 @@ async function runFarmTick(auto: any): Promise<void> {
         // 自己农场的定时任务统一挂在 farm 班次：优先级高于好友任务，低于用户前台操作。
         await runWithRequestClass('farm', async () => {
             const canContinue = () => loginReady && generation === runtimeGeneration;
-            if (canContinue()) await checkAndClaimGrowthTasks(canContinue, { buySeed: true });
+            const deferredDaily = isDailyStaggerActive();
+            if (deferredDaily) logDailyStaggerOnce('每日领奖与任务');
+            if (!deferredDaily && canContinue()) await checkAndClaimGrowthTasks(canContinue, { buySeed: true });
             if (auto.farm && canContinue()) await checkFarm();
+            if (deferredDaily) return;
             if (canContinue()) await checkAndClaimTasks(canContinue);
             if (auto.open_companion_gift && canContinue()) await openCompanionGiftPacksSilently();
         });
@@ -500,6 +542,12 @@ async function runFriendTick(auto: any): Promise<void> {
         return;
     }
 
+    const staggerUntil = dailyStaggerUntilMs();
+    if (staggerUntil > Date.now()) {
+        nextFriendRunAt = staggerUntil;
+        logDailyStaggerOnce('好友巡查');
+        return;
+    }
     const friendDeferMs = nextBusinessTickDeferMs('friend');
     if (friendDeferMs > 0) {
         nextFriendRunAt = Date.now() + friendDeferMs;
@@ -876,7 +924,8 @@ function applyRuntimeConfig(snapshot: any, syncNow: boolean = false): number {
             }
             if (SOLAR_CALENDAR_AUTOMATION_KEYS.some((key: string) => nextAuto[key] !== prevAuto[key])) startSolarCalendarTimer();
             if (FARM_REWARD_CHECKS.some(([key]) => prevAuto[key] !== nextAuto[key])) scheduleFarmRewardChecks();
-            if (prevAuto.sell !== nextAuto.sell || prevAuto.pet_auto_feed !== nextAuto.pet_auto_feed) scheduleFarmMaintenance();
+            if (prevAuto.fertilizer_gift !== nextAuto.fertilizer_gift || prevAuto.sell !== nextAuto.sell || prevAuto.pet_auto_feed !== nextAuto.pet_auto_feed
+                || Object.keys(nextAuto).some(key => key.startsWith('restaurant_') && prevAuto[key] !== nextAuto[key])) scheduleFarmMaintenance();
             startRareShopTimer();
             if (require('../services/rare-shop-auto').rareShopConfigChanged(prevAuto, nextAuto)) {
                 workerScheduler.setTimeoutTask('rare_shop_after_save', 800, () => {
@@ -1225,6 +1274,7 @@ const interactiveFarmMethods = new Set([
 
 // 面板读取可能包含多条 RPC，共用本次 IPC 的剩余时间。
 const boundedPanelReads = new Set([
+    'getRestaurantState',
     'getPetInfo', 'getPetProtectLogs', 'getPetDecor', 'getPetShop',
     'getTravelActivity', 'getTravelTrip', 'getTravelMemory', 'getTravelInvites', 'getTravelDiaries',
     'getDecorState', 'getDailyGiftOverview',
@@ -1339,6 +1389,12 @@ async function handleApiCall(msg: any): Promise<void> {
                     break;
                 case 'prepareRanchAction':
                     result = await require('../services/ranch').prepareRanchAction(args[0], args[1]);
+                    break;
+                case 'getRestaurantState':
+                    result = await require('../services/restaurant').getRestaurantState(args[0] || 'overview');
+                    break;
+                case 'operateRestaurant':
+                    result = await require('../services/restaurant').operateRestaurant(args[0], args[1] || {});
                     break;
                 case 'operateRanch':
                     result = await require('../services/ranch').operateRanch(args[0], args[1]);

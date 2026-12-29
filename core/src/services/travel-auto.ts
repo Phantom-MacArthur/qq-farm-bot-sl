@@ -692,7 +692,7 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
     try {
         const toyChoice = travelToyChoice(automation);
         const requiresToy = /^[1-9]\d*$/.test(toyChoice);
-        if (requiresToy && toyChoice !== EMBROIDERY_ID && !pickTravelToy(state, automation)) {
+        if (!companion && requiresToy && toyChoice !== EMBROIDERY_ID && !pickTravelToy(state, automation)) {
             skip('no-toy', '指定玩具缺货且商城无可购买商品，本轮不出发');
             return;
         }
@@ -705,85 +705,86 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
             return;
         }
 
-        // 缺货时按配置的携带份数补买，买完重读确认。
-        let foodState = state;
-        if (ownedCards || visitedCities) {
-            // 背包里的实体卡来自行程快照，卡册补充已收录但背包里没有的卡。
-            const cities = (state?.cities || []).map((city: any) => ({
-                ...city,
-                discovered: city.discovered || visitedCities?.has(String(city.id)) || city.cards?.some((card: any) => ownedCards?.has(String(card.id))) || false,
-                cards: (city.cards || []).map((card: any) => ({
-                    ...card,
-                    owned: card.owned || ownedCards?.has(String(card.id)) || false,
-                })),
-            }));
-            foodState = { ...state, cities };
-        }
-        const toyCollections = (state?.collections || []).map((item: any) => (
-            activatedCollectionIds.has(String(item.id)) ? { ...item, owned: true } : item
-        ));
-        if (toyChoice === EMBROIDERY_ID && !pickTravelToy({ ...foodState, collections: toyCollections }, automation)) {
-            skip('no-toy', '绣花缺货或尚未满足携带条件，本轮不出发');
-            return;
-        }
-        let food = pickTravelFood(foodState, visitedCities ? automation : { ...automation, travel_auto_use_advanced_food: false });
-        if (!food) {
-            skip('no-food', '没有可用库存或可用金币补买的行囊食物，跳过出发');
-            return;
-        }
-        if (number(food.owned) <= 0) {
-            if (!canBuyTravelFood(food, automation)) {
-                skip('no-food', '高等级食物库存为 0 且不允许自动购买，跳过出发');
+        let food, toy, foodCount;
+        if (!companion) {
+            // 缺货时按配置的携带份数补买，买完重读确认。
+            let foodState = state;
+            if (ownedCards || visitedCities) {
+                // 背包里的实体卡来自行程快照，卡册补充已收录但背包里没有的卡。
+                const cities = (state?.cities || []).map((city: any) => ({
+                    ...city,
+                    discovered: city.discovered || visitedCities?.has(String(city.id)) || city.cards?.some((card: any) => ownedCards?.has(String(card.id))) || false,
+                    cards: (city.cards || []).map((card: any) => ({
+                        ...card,
+                        owned: card.owned || ownedCards?.has(String(card.id)) || false,
+                    })),
+                }));
+                foodState = { ...state, cities };
+            }
+            const toyCollections = (state?.collections || []).map((item: any) => (
+                activatedCollectionIds.has(String(item.id)) ? { ...item, owned: true } : item
+            ));
+            if (toyChoice === EMBROIDERY_ID && !pickTravelToy({ ...foodState, collections: toyCollections }, automation)) {
+                skip('no-toy', '绣花缺货或尚未满足携带条件，本轮不出发');
                 return;
             }
-            const buyCount = Math.max(1, Math.min(
+            food = pickTravelFood(foodState, visitedCities ? automation : { ...automation, travel_auto_use_advanced_food: false });
+            if (!food) {
+                skip('no-food', '没有可用库存或可用金币补买的行囊食物，跳过出发');
+                return;
+            }
+            if (number(food.owned) <= 0) {
+                if (!canBuyTravelFood(food, automation)) {
+                    skip('no-food', '高等级食物库存为 0 且不允许自动购买，跳过出发');
+                    return;
+                }
+                const buyCount = Math.max(1, Math.min(
+                    Math.floor(number(automation.travel_auto_food_count)) || 1,
+                    number(food.placeMax) || 1,
+                    number(food.shop.oneBuyCount) || 1,
+                ));
+                const bought = await run(`购买「${food.name || food.id}」`, 'buy-food', () => deps.buyTravelFood(food.shop.goodsId, buyCount));
+                if (!bought) return;
+                summary.bought++;
+                tlog(`已购买「${food.name || food.id}」×${buyCount}`, 'success', { action: 'buy-food', goodsId: food.shop.goodsId });
+                await pause(STEP_SPACER_MS);
+                try { state = await refresh(); }
+                catch (error: any) {
+                    summary.errors++;
+                    tlog(`购买后刷新状态失败: ${error?.message || error}，本轮不出发`, 'error', { action: 'refresh' });
+                    return;
+                }
+                const fresh = (state?.foods || []).find((row: any) => String(row.id) === String(food.id));
+                if (!fresh || number(fresh.owned) <= 0) {
+                    summary.errors++;
+                    tlog(`购买后「${food.name || food.id}」库存仍为 0，本轮不出发`, 'error', { action: 'buy-food' });
+                    return;
+                }
+                food = fresh;
+                // 买完可能同时改了狗/玩具状态（服务端回包是全量状态），重新按加点确认出游狗。
+                const afterBuy = rankTravelDogs(state?.dogs);
+                if (!afterBuy.some((row: any) => String(row.id) === String(dog.id) && canTravel(row))) {
+                    skip('dog-state-changed', '购买后宠物犬状态变化，本轮不出发，下一轮重新选狗');
+                    return;
+                }
+            }
+
+            toy = pickTravelToy({ ...state, cities: foodState.cities, collections: toyCollections }, automation);
+            if (requiresToy && !toy) {
+                skip('no-toy', '指定玩具缺货或尚未满足携带条件，本轮不出发');
+                return;
+            }
+            foodCount = Math.max(1, Math.min(
                 Math.floor(number(automation.travel_auto_food_count)) || 1,
                 number(food.placeMax) || 1,
-                number(food.shop.oneBuyCount) || 1,
+                number(food.owned),
             ));
-            const bought = await run(`购买「${food.name || food.id}」`, 'buy-food', () => deps.buyTravelFood(food.shop.goodsId, buyCount));
-            if (!bought) return;
-            summary.bought++;
-            tlog(`已购买「${food.name || food.id}」×${buyCount}`, 'success', { action: 'buy-food', goodsId: food.shop.goodsId });
-            await pause(STEP_SPACER_MS);
-            try { state = await refresh(); }
-            catch (error: any) {
-                summary.errors++;
-                tlog(`购买后刷新状态失败: ${error?.message || error}，本轮不出发`, 'error', { action: 'refresh' });
-                return;
-            }
-            const fresh = (state?.foods || []).find((row: any) => String(row.id) === String(food.id));
-            if (!fresh || number(fresh.owned) <= 0) {
-                summary.errors++;
-                tlog(`购买后「${food.name || food.id}」库存仍为 0，本轮不出发`, 'error', { action: 'buy-food' });
-                return;
-            }
-            food = fresh;
-            // 买完可能同时改了狗/玩具状态（服务端回包是全量状态），重新按加点确认出游狗。
-            const afterBuy = rankTravelDogs(state?.dogs);
-            if (!afterBuy.some((row: any) => String(row.id) === String(dog.id) && canTravel(row))) {
-                skip('dog-state-changed', '购买后宠物犬状态变化，本轮不出发，下一轮重新选狗');
-                return;
-            }
         }
-
-        const toy = pickTravelToy({ ...state, cities: foodState.cities, collections: toyCollections }, automation);
-        if (requiresToy && !toy) {
-            skip('no-toy', '指定玩具缺货或尚未满足携带条件，本轮不出发');
-            return;
-        }
-        const foodCount = Math.max(1, Math.min(
-            Math.floor(number(automation.travel_auto_food_count)) || 1,
-            number(food.placeMax) || 1,
-            number(food.owned),
-        ));
         const trip = await run(companion ? '接受邀请并同游出发' : '自动出发', 'place-item', () => deps.placeTravelItem({
-            foodId: food.id,
-            toyId: toy ? toy.id : '',
             dogId: dog.id,
-            foodCount,
-            toyCount: 1,
-            ...(companion ? { companionUid: String(companion.uid), companionTripNumber: number(companion.state), inviteCode: companion.inviteCode } : {}),
+            ...(companion
+                ? { companionUid: String(companion.uid), companionTripNumber: number(companion.state), inviteCode: companion.inviteCode }
+                : { foodId: food.id, toyId: toy ? toy.id : '', foodCount, toyCount: 1 }),
         }, acceptsInvites));
         if (!trip) return;
         if (trip.departureDeferred) {
@@ -803,7 +804,8 @@ async function startTrip(automation: any, deps: any, initialState: any, ctx: any
         // autoSettled：出发时撞到 1049003「当前不能调整行囊」，服务层已自动补领上一趟结算并重发成功。
         if (trip.autoSettled)
             tlog('出发前发现上一趟游历结算未领，已自动领取并重新出发', 'success', { action: 'auto-settle', dogId: dog.id });
-        tlog(`已出发：「${dog.name || dog.id}」带「${food.name || food.id}」×${foodCount}${toy ? ` + 「${toy.name || toy.id}」×1` : '（不带玩具）'}`, 'success', {
+        if (companion) tlog(`已结伴出发：「${dog.name || dog.id}」不带行囊`, 'success', { action: 'place-item', dogId: dog.id });
+        else tlog(`已出发：「${dog.name || dog.id}」带「${food.name || food.id}」×${foodCount}${toy ? ` + 「${toy.name || toy.id}」×1` : '（不带玩具）'}`, 'success', {
             action: 'place-item', dogId: dog.id, foodId: food.id, toyId: toy ? toy.id : '',
         });
 

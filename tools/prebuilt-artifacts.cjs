@@ -15,7 +15,7 @@ const REQUIRED_FILES = [
     'core/dist/resources/gameConfig/ItemInfo.json', 'core/dist/resources/gameConfig/Plant.json',
     'core/dist/resources/gameConfig/plant_images/manifest.json',
     'core/dist/resources/proto/activitypb.proto', 'core/dist/resources/proto/ranchlabpb.proto',
-    'core/dist/resources/proto/ranchdecorpb.proto',
+    'core/dist/resources/proto/ranchdecorpb.proto', 'core/dist/resources/proto/restaurantpb.proto',
     'core/dist/resources/utils/tsdk.wasm', 'core/dist/resources/utils/tsdk-wx.wasm',
 ];
 

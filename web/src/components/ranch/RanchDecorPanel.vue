@@ -9,6 +9,7 @@ import RanchGate from '@/components/ranch/RanchGate.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useRanchStore } from '@/stores/ranch'
 
@@ -178,7 +179,7 @@ function recall(entry: any) {
     <div class="margin-content">
       <header class="panel-titlebar panel-titlebar--flush decor-toolbar">
         <div class="decor-toolbar__row">
-          <span v-if="decor">已放置{{ decor.placedCount }}/{{ decor.limit }}</span>
+          <PanelStat v-if="decor" label="已放置" :value="decor.placedCount" :total="decor.limit" />
           <RefreshButton title="刷新牧场装扮" :loading="loading" :disabled="disabled" @click="refresh" />
         </div>
         <div v-if="decor?.buffs?.length" class="decor-toolbar__auras">
@@ -259,13 +260,17 @@ function recall(entry: any) {
             >
               <div v-if="swapPlan" class="swap-confirm">
                 <div v-if="swapPlan.recalls.length" class="swap-confirm__group">
-                  <h4>收回 {{ swapPlan.recalls.length }} 只</h4>
+                  <h4>
+                    <PanelStat label="收回" :value="swapPlan.recalls.length" />
+                  </h4>
                   <p v-for="entry in swapPlan.recalls" :key="`r-${entry.slot}`" class="swap-confirm__line">
                     {{ decorEntryLabel(entry) }}
                   </p>
                 </div>
                 <div v-if="swapPlan.places.length" class="swap-confirm__group">
-                  <h4>放置 {{ swapPlan.places.length }} 只</h4>
+                  <h4>
+                    <PanelStat label="放置" :value="swapPlan.places.length" />
+                  </h4>
                   <p v-for="entry in swapPlan.places" :key="`p-${entry.uid}`" class="swap-confirm__line">
                     {{ decorEntryLabel(entry) }}
                   </p>
@@ -308,7 +313,9 @@ function recall(entry: any) {
             </section>
 
             <section class="decor-section" aria-labelledby="decor-available">
-              <h3 id="decor-available">可放置闪耀动物 <small>{{ available.length }} 只</small></h3>
+              <h3 id="decor-available">
+                <PanelStat label="可放置闪耀动物" :value="available.length" />
+              </h3>
               <div v-if="available.length" class="decor-grid">
                 <BookTile
                   v-for="entry in available"

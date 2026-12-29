@@ -18,6 +18,7 @@ import RanchGate from '@/components/ranch/RanchGate.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
@@ -454,8 +455,8 @@ function putMosquito(friend: { gid: string }) {
       <header class="friends-head panel-titlebar shrink-0 margin-shell" aria-label="牧场好友页面操作栏"><span class="margin-content">
         <span class="friends__count">
           <template v-if="activeTab === 'visitors'">最近访客</template>
-          <template v-else-if="showBlacklist">共 {{ blacklist.length }} 人</template>
-          <template v-else>共 {{ visible.length }}<template v-if="visible.length !== friends.length">/{{ friends.length }}</template> 位好友</template>
+          <PanelStat v-else-if="showBlacklist" label="黑名单" :value="blacklist.length" />
+          <PanelStat v-else label="好友" :value="visible.length" :total="visible.length !== friends.length ? friends.length : undefined" />
         </span>
         <div v-if="activeTab !== 'visitors'" class="page-toolbar__actions friends-toolbar">
           <BaseInput v-if="!showBlacklist" v-model="query" type="search" :search-text-width="8" placeholder="关键词" clearable />

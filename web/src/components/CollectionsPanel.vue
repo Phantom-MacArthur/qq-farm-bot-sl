@@ -16,6 +16,7 @@ import CollectionMaterialList from '@/components/illustrated/CollectionMaterialL
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPanelPresence } from '@/composables/useReconnectRefresh'
 import { vLazySrc } from '@/directives/lazy-src'
@@ -211,11 +212,13 @@ onBeforeUnmount(() => store.reset())
             icon="i-carbon-trophy"
             :badge-value="isOffline ? 0 : data?.activatedCount ?? 0"
             :badge-label="isOffline ? '等级' : '已激活'"
-            :caption="isOffline ? '已收藏 0/0' : `已收藏 ${data?.activatedCount ?? 0}/${data?.totalCount ?? 0}`"
             :progress-text="isOffline || data?.nextRewardScore == null ? '' : `${data.score.toLocaleString()}/${data.nextRewardScore.toLocaleString()}`"
             :percent="isOffline ? 0 : progress"
             :hint="isOffline || !data ? '' : data.nextRewardScore == null ? '评分奖励已全部领取' : `距下一级还差 ${Math.max(0, data.nextRewardScore - data.score).toLocaleString()} 评分`"
           >
+            <template #heading>
+              <PanelStat label="已收藏" :value="isOffline ? 0 : data?.activatedCount ?? 0" :total="isOffline ? undefined : data?.totalCount" />
+            </template>
             <template #actions>
               <NButton secondary :disabled="isOffline" @click="rewardsOpen = true">
                 评分奖励

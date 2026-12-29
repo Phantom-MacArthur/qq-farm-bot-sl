@@ -387,7 +387,7 @@ test('旅行路由用到的每个方法在 provider 与 worker 都有实现', ()
 
 const coop = fixture.coop;
 
-test('同游出发：PlaceItem 带邀请人 uid 与邀请码，报文与抓包 68B 逐字节一致', async () => {
+test('同游出发只发送宠物、邀请人、行程号和邀请码', async () => {
     const types = await loadTypes();
     const { service, sent } = buildHarness(types, { ...replies, PlaceItem: coop.replies.PlaceItem });
     await service.getTravelInvites('received');
@@ -395,11 +395,16 @@ test('同游出发：PlaceItem 带邀请人 uid 与邀请码，报文与抓包 6
         foodId: '8010011',
         toyId: '70110003',
         dogId: '90031',
-        companionUid: '1220537209',
+        companionUid: '1220537209', companionTripNumber: 7,
         inviteCode: '9c5cdb1e-3f0c-483b-8b7a-035e1e84c03b',
     });
     const call = sent.find(entry => entry.method === 'PlaceItem');
-    assert.equal(call.body.toString('hex'), coop.requests.PlaceItem, 'field 4/5/6 = 邀请人 uid / 1 / 邀请码');
+    const body = types.TravelPlaceItemRequest.decode(call.body);
+    assert.equal(body.food, null);
+    assert.equal(body.toy, null);
+    assert.equal(String(body.companion_flag), '7');
+    assert.equal(String(body.companion_uid), '1220537209');
+    assert.equal(body.invite_code, '9c5cdb1e-3f0c-483b-8b7a-035e1e84c03b');
     assert.equal(trip.status, 1);
     assert.equal(trip.companionConfirmed, true);
     await service.getTravelInvites('received');
@@ -411,9 +416,17 @@ test('请求带有同游参数时，回包未列出该好友只确认出发', as
     const { service } = buildHarness(types, { PlaceItem: coop.replies.PlaceItem });
     const trip = await service.placeTravelItem(undefined, {
         foodId: '8010011', toyId: '70110003', dogId: '90031',
-        companionUid: '1220537210', inviteCode: 'test-invite',
+        companionUid: '1220537210', companionTripNumber: 1, inviteCode: 'test-invite',
     });
     assert.equal(trip.companionConfirmed, false);
+});
+
+test('受邀方缺失行程号不会回退到第一趟', async () => {
+    const { service, sent } = buildHarness(await loadTypes(), replies);
+    await assert.rejects(() => service.placeTravelItem(undefined, {
+        dogId: '90031', companionUid: '1220537209', inviteCode: 'test',
+    }), /行程/);
+    assert.equal(sent.length, 0);
 });
 
 test('同游出发缺少邀请码时直接拒绝，不发请求', async () => {
@@ -421,7 +434,7 @@ test('同游出发缺少邀请码时直接拒绝，不发请求', async () => {
     const { service, sent } = buildHarness(types, { PlaceItem: coop.replies.PlaceItem });
     await assert.rejects(
         () => service.placeTravelItem(undefined, {
-            foodId: '8010011', toyId: '70110003', dogId: '90031', companionUid: '1220537209',
+            foodId: '8010011', toyId: '70110003', dogId: '90031', companionUid: '1220537209', companionTripNumber: 7,
         }),
         /缺少邀请码/,
     );
@@ -656,7 +669,7 @@ test('行程分区跳过两份邀请名单，单方向读取只发对应请求',
 test('同游名单分方向缓存，成功发送和接受邀请后均重新读取', async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 10000 });
     const types = await loadTypes();
-    const { service, sent } = buildHarness(types, { ...replies, AcceptInvite: replies.SendInvite });
+    const { service, sent } = buildHarness(types, { ...replies, ListReceivedInvites: coop.replies.ListReceivedInvites, PlaceItem: coop.replies.PlaceItem });
     const checks = () => sent.filter(call => call.method.startsWith('List')).map(call => call.method);
 
     await Promise.all([service.getTravelInvites('sent'), service.getTravelInvites('sent')]);
@@ -675,7 +688,8 @@ test('同游名单分方向缓存，成功发送和接受邀请后均重新读�
     await service.sendTravelInvite(undefined, '1006806548');
     await service.getTravelInvites('both');
     assert.equal(checks().length, 5);
-    await service.acceptTravelInvite(undefined, '1006806548');
+    await service.acceptTravelInvite(undefined, '1220537209');
+    assert.ok(sent.some(call => call.method === 'PlaceItem'));
     await service.getTravelInvites('both');
     assert.equal(checks().length, 7);
 });

@@ -613,9 +613,10 @@ function createCouponGiftBuyer(deps: any): (force?: boolean) => Promise<number> 
                     ? dailyPurchaseExhausted(receipt.purchase_limit)
                     : dailyPurchaseExhausted(item.purchase_limit, count);
                 if (exhausted) completion.recordDailyMark(check, 'completed');
-                balance -= parseMallPriceInfo(item.price).price * count;
+                const cost = parseMallPriceInfo(item.price).price * count;
+                balance -= cost;
                 bought += count;
-                report(`自动购买点券限时礼包：${item.name} x${count}`, 'success');
+                report(`自动购买点券限时礼包：${item.name} x${count}，消耗 ${cost} 点券`, 'success');
                 if (exhausted) break;
             }
         } catch (error: any) {

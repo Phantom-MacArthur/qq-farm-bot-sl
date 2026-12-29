@@ -173,7 +173,7 @@ if (process.argv.includes('install')) {
     write('core/dist/config/config.js', "const DEFAULT_CLIENT_VERSION = 'QQ-test';\nconst DEFAULT_WX_CLIENT_VERSION = 'WX-test';");
     for (const file of [
         'gameConfig/ItemInfo.json', 'gameConfig/Plant.json', 'gameConfig/plant_images/manifest.json',
-        'proto/activitypb.proto', 'proto/ranchlabpb.proto', 'proto/ranchdecorpb.proto',
+        'proto/activitypb.proto', 'proto/ranchlabpb.proto', 'proto/ranchdecorpb.proto', 'proto/restaurantpb.proto',
         'utils/tsdk.wasm', 'utils/tsdk-wx.wasm',
     ]) {
         write(`core/src/${file}`, 'fixture');

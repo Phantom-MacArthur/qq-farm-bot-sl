@@ -4,14 +4,12 @@ export {};
 
 const sharedState = require('./shared-state');
 const { assertEmailClaimHour } = require('../../utils/hour-of-day');
-// 集市兑换迁移只在写入路径跑；条目归一统一走 shared-state.normalizeAutomationValue
-// （它内部已委托 normalizeRanchSetting 处理 ranch 键，无需在此单独引入）。
-const { migrateRanchMarketAutomation } = require('../../config/ranch-automation');
 const { readKnownFriendGidsCache, writeKnownFriendGidsCache } = require('./gid-cache');
 
 const {
     globalConfig,
     normalizeAccountConfig,
+    migrateAutomation,
     normalizeAutomationValue,
     cloneAccountConfig,
     normalizeFertilizerLandTypes,
@@ -149,7 +147,7 @@ function applyConfigSnapshot(snapshot: Record<string, any> | undefined, options:
     const next = normalizeAccountConfig(current, sharedState.accountFallbackConfig);
 
     if (cfg.automation && typeof cfg.automation === 'object') {
-        for (const [k, v] of Object.entries(migrateRanchMarketAutomation(cfg.automation))) {
+        for (const [k, v] of Object.entries(migrateAutomation(cfg.automation))) {
             if ((next.automation as any)[k] === undefined) continue;
             (next.automation as any)[k] = normalizeAutomationValue(k, v, (next.automation as any)[k]);
         }

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useIntervalFn } from '@vueuse/core'
-import { storeToRefs } from 'pinia'
 import { NTooltip } from 'naive-ui/es/tooltip'
+import { storeToRefs } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import OverviewAssets from '@/components/OverviewAssets.vue'
 import RunLogPanel from '@/components/RunLogPanel.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPresence } from '@/composables/useReconnectRefresh'
@@ -60,7 +61,8 @@ const plantExpValue = computed(() => cachedPlantExp.value ?? 0)
 const facilitySummaries = computed(() => [6, 7, 8].map((type) => {
   const facility = activeRanch.value?.facilities?.find((item: any) => Number(item.moduleType) === type)
   return {
-    type, label: type === 6 ? '窝' : type === 7 ? '棚' : '牧草机',
+    type,
+    label: type === 6 ? '窝' : type === 7 ? '棚' : '牧草机',
     level: facility?.level ?? '--',
     count: facility ? (type === 8 ? facility.feed?.count : facility.ranch?.count ?? (facility.active ? null : 0)) ?? '--' : '--',
     capacity: facility ? (type === 8 ? facility.capacity : facility.ranch?.capacity ?? (facility.active ? null : 0)) ?? '--' : '--',
@@ -118,15 +120,12 @@ const assetTiles = computed(() => {
     { key: 'fertilizerOrganic', label: '机肥', icon: '/game-config/resource-icons/fertilizer-organic.png', raw: fertilizer(1012), hours: true },
     { key: 'canNormal', label: '普罐', icon: '/game-config/seed_images_named/seed_images/80021.png', raw: bucket(7003), hours: true },
     { key: 'canOrganic', label: '机罐', icon: '/game-config/seed_images_named/seed_images/80031.png', raw: bucket(7004), hours: true },
-  ].map(item => {
+  ].map((item) => {
     const amount = item.raw === null || item.raw === undefined || item.raw === '' ? null : Number(item.raw)
-    return { ...item, amount: amount !== null && Number.isFinite(amount) ? (item.hours ? amount / 3600 : amount) : null }
+    const balance = amount !== null && Number.isFinite(amount) ? (item.hours ? amount / 3600 : amount) : null
+    return { ...item, amount: balance, gain: assetGain(item.key, balance, item.hours) }
   })
 })
-function assetText(amount: number | null, hours?: boolean) {
-  return amount === null ? '--' : `${formatCompactAmount(amount)}${hours ? 'h' : ''}`
-}
-
 function assetGain(key: string, amount: number | null, hours?: boolean) {
   const raw = todayAssetGains.value[key]
   if (amount === null || raw === null || raw === undefined || !Number.isFinite(Number(raw)) || Number(raw) === 0)
@@ -201,68 +200,62 @@ useIntervalFn(() => {
 <template>
   <div class="dashboard-page fixed-content-page page-stack">
     <div class="overview-grid">
-      <section class="ov-card ov-account margin-shell"><span class="margin-content">
-        <div v-if="isOffline" class="ov-account__head">
-          <RefreshButton
-            class="account-reload-button"
-            label="重新加载账号信息"
-            :loading="accountStore.bulkKind === 'start'"
-            :disabled="accountStore.bulkRunning || !currentAccountId"
-            @click="accountStore.reloadCurrentAccount()"
-          />
-        </div>
-        <template v-for="row in experienceRows" :key="row.key">
-          <hr v-if="row.key === 'ranch'" class="ov-exp__divider">
-          <div class="ov-exp" :class="{ 'ov-exp--ranch': row.key === 'ranch' }">
-            <div class="ov-exp__labels">
-              <span><span class="ui-area-badge" :class="{ 'ui-area-badge--ranch': row.key === 'ranch' }">{{ row.label }}</span> <span class="ov-data">Lv.{{ row.level }}</span></span>
-              <span v-if="row.key === 'farm'">种植 <span class="ov-data">{{ status?.levelForecast?.plantedLandCount ?? '--' }}/{{ status?.levelForecast?.unlockedLandCount ?? '--' }}</span></span>
-              <span v-else>饲养 <span class="ov-data">{{ ranchOccupancy }}</span></span>
-            </div>
-            <div class="ov-exp__numbers">
-              <span v-if="row.key === 'farm'" :title="showPlantExp ? `预计收获经验：${formatNumber(plantExpValue)}` : '经验数据尚未获取'">种植经验 <span class="ov-data">{{ formatCompactAmount(showPlantExp ? plantExpValue : null) }}</span></span>
-              <span v-else :title="productionExp === null ? '经验数据尚未获取' : `预计收获经验：${formatNumber(productionExp)}`">饲养经验 <span class="ov-data">{{ formatCompactAmount(productionExp) }}</span></span>
+      <section class="ov-card ov-account margin-shell">
+        <span class="margin-content">
+          <div v-if="isOffline" class="ov-account__head">
+            <RefreshButton
+              class="account-reload-button"
+              label="重新加载账号信息"
+              :loading="accountStore.bulkKind === 'start'"
+              :disabled="accountStore.bulkRunning || !currentAccountId"
+              @click="accountStore.reloadCurrentAccount()"
+            />
+          </div>
+          <template v-for="row in experienceRows" :key="row.key">
+            <hr v-if="row.key === 'ranch'" class="ov-exp__divider">
+            <div class="ov-exp" :class="{ 'ov-exp--ranch': row.key === 'ranch' }">
+              <div class="ov-exp__labels">
+                <span><span class="ui-area-badge" :class="{ 'ui-area-badge--ranch': row.key === 'ranch' }">{{ row.label }}</span> <span class="ov-data">Lv.{{ row.level }}</span></span>
+                <span v-if="row.key === 'farm'">种植 <span class="ov-data">{{ status?.levelForecast?.plantedLandCount ?? '--' }}/{{ status?.levelForecast?.unlockedLandCount ?? '--' }}</span></span>
+                <span v-else>饲养 <span class="ov-data">{{ ranchOccupancy }}</span></span>
+              </div>
+              <div class="ov-exp__numbers">
+                <span v-if="row.key === 'farm'" :title="showPlantExp ? `预计收获经验：${formatNumber(plantExpValue)}` : '经验数据尚未获取'">种植经验 <span class="ov-data">{{ formatCompactAmount(showPlantExp ? plantExpValue : null) }}</span></span>
+                <span v-else :title="productionExp === null ? '经验数据尚未获取' : `预计收获经验：${formatNumber(productionExp)}`">饲养经验 <span class="ov-data">{{ formatCompactAmount(productionExp) }}</span></span>
+                <NTooltip>
+                  <template #trigger>
+                    <span class="ov-exp__value" tabindex="0">
+                      <span class="ov-data">{{ formatCompactAmount(row.current) }} / {{ formatCompactAmount(row.needed) }}</span> 经验
+                    </span>
+                  </template>
+                  {{ experienceHint(row) }}
+                </NTooltip>
+              </div>
               <NTooltip>
                 <template #trigger>
-                  <span class="ov-exp__value" tabindex="0">
-                    <span class="ov-data">{{ formatCompactAmount(row.current) }} / {{ formatCompactAmount(row.needed) }}</span> 经验
-                  </span>
+                  <div class="ui-progress-track ui-experience-track" tabindex="0" :aria-label="`${row.label}经验：${experienceHint(row)}`">
+                    <div class="ui-experience-fill" :class="{ 'ov-exp__bar--ranch': row.key === 'ranch' }" :style="{ width: `${getExpPercent({ current: row.current, needed: row.needed })}%` }" />
+                  </div>
                 </template>
                 {{ experienceHint(row) }}
               </NTooltip>
+              <div v-if="row.key === 'ranch'" class="ov-account__summary">
+                <span v-for="facility in facilitySummaries" :key="facility.type">{{ facility.label }} <span class="ov-data">(Lv.{{ facility.level }}) {{ facility.count }}/{{ facility.capacity }}</span></span>
+              </div>
             </div>
-            <NTooltip>
-              <template #trigger>
-                <div class="ui-progress-track ui-experience-track" tabindex="0" :aria-label="`${row.label}经验：${experienceHint(row)}`">
-                  <div class="ui-experience-fill" :class="{ 'ov-exp__bar--ranch': row.key === 'ranch' }" :style="{ width: `${getExpPercent({ current: row.current, needed: row.needed })}%` }" />
-                </div>
-              </template>
-              {{ experienceHint(row) }}
-            </NTooltip>
-            <div v-if="row.key === 'ranch'" class="ov-account__summary">
-              <span v-for="facility in facilitySummaries" :key="facility.type">{{ facility.label }} <span class="ov-data">(Lv.{{ facility.level }}) {{ facility.count }}/{{ facility.capacity }}</span></span>
-            </div>
-          </div>
-        </template>
-      </span></section>
-
-      <section class="ov-card ov-assets">
-        <div class="ov-assets__grid">
-          <div v-for="item in assetTiles" :key="item.key" class="ov-asset margin-shell"><span class="margin-content">
-            <span class="ov-asset__label"><img :src="item.icon" :alt="item.label" :class="{ 'ov-asset__grass': item.key === 'grass' }">{{ item.label }}</span>
-            <span class="ov-asset__figures" :title="item.amount === null ? `${item.label} --` : `${item.label} ${formatNumber(item.amount)}${item.hours ? 'h' : ''}`">
-              <strong class="ov-asset__value ov-data">{{ assetText(item.amount, item.hours) }}</strong>
-              <small v-if="assetGain(item.key, item.amount, item.hours)" class="asset-daily-change ov-data">{{ assetGain(item.key, item.amount, item.hours) }}</small>
-            </span>
-          </span></div>
-        </div>
+          </template>
+        </span>
       </section>
+
+      <OverviewAssets :items="assetTiles" />
     </div>
 
     <!-- 运行日志（页面最下方，整宽展示） -->
-    <section class="dashboard-log-card panel-scroll-layout page-card-surface margin-shell" aria-label="运行日志"><span class="margin-content">
-      <RunLogPanel default-module="farm" :max-logs="200" list-class="min-h-0 flex-1" />
-    </span></section>
+    <section class="dashboard-log-card panel-scroll-layout margin-shell page-card-surface" aria-label="运行日志">
+      <span class="margin-content">
+        <RunLogPanel default-module="farm" :max-logs="200" list-class="min-h-0 flex-1" />
+      </span>
+    </section>
   </div>
 </template>
 
@@ -275,7 +268,10 @@ useIntervalFn(() => {
   flex: 1 1 120px;
   min-height: 0;
   overflow: clip;
-  --inset-top: 0; --inset-right: 0; --inset-bottom: 0; --inset-left: 0;
+  --inset-top: 0;
+  --inset-right: 0;
+  --inset-bottom: 0;
+  --inset-left: 0;
 }
 
 .dashboard-log-card :deep(.run-log-list) {
@@ -287,7 +283,6 @@ useIntervalFn(() => {
   max-block-size: 55%;
   overflow-y: auto;
   overscroll-behavior-y: contain;
-  --ov-asset-columns: 4;
   display: grid;
   grid-template-columns: minmax(min(100%, 340px), 40%) minmax(0, 1fr);
   gap: 8px;
@@ -305,7 +300,10 @@ useIntervalFn(() => {
   min-width: 0;
   flex-direction: column;
   gap: 10px;
-  --inset-top: var(--ov-card-padding); --inset-right: var(--ov-card-padding); --inset-bottom: var(--ov-card-padding); --inset-left: var(--ov-card-padding);
+  --inset-top: var(--ov-card-padding);
+  --inset-right: var(--ov-card-padding);
+  --inset-bottom: var(--ov-card-padding);
+  --inset-left: var(--ov-card-padding);
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-card);
   background: var(--ui-surface);
@@ -363,9 +361,7 @@ useIntervalFn(() => {
 }
 
 .ov-account,
-.ov-account :deep(*),
-.ov-assets,
-.ov-assets :deep(*) {
+.ov-account :deep(*) {
   font-weight: var(--fw-400);
 }
 
@@ -403,116 +399,4 @@ useIntervalFn(() => {
 .ov-exp__bar--ranch {
   background: linear-gradient(90deg, #65c38b, #28a86f);
 }
-
-/* 资产与库存：四列三行 */
-.ov-assets {
-  --inset-top: 0; --inset-right: 0; --inset-bottom: 0; --inset-left: 0;
-  overflow: hidden;
-}
-
-.ov-assets__grid {
-  display: grid;
-  flex: 1;
-  grid-template-columns: repeat(var(--ov-asset-columns), minmax(0, 1fr));
-  grid-auto-rows: 1fr;
-  gap: 1px;
-  overflow: clip;
-}
-
-.ov-asset {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-  --inset-top: var(--ov-card-padding); --inset-right: var(--ov-card-padding); --inset-bottom: var(--ov-card-padding); --inset-left: var(--ov-card-padding);
-}
-
-.ov-asset::before {
-  position: absolute;
-  inset: -1px 0 0 -1px;
-  border-block-start: 1px solid var(--ui-border);
-  border-inline-start: 1px solid var(--ui-border);
-  pointer-events: none;
-  content: '';
-}
-
-@media (width > 900px) {
-  .ov-asset:nth-child(4n + 1) {
-    padding-inline-start: var(--ov-card-padding);
-  }
-
-  .ov-asset:nth-child(4n) {
-    --inset-right: var(--ov-card-padding);
-  }
-
-  .ov-asset:nth-child(-n + 4) {
-    padding-block-start: var(--ov-card-padding);
-  }
-
-  .ov-asset:nth-last-child(-n + 4) {
-    padding-block-end: var(--ov-card-padding);
-  }
-}
-
-@media (width <= 900px) {
-  .ov-asset:nth-child(4n + 1) {
-    padding-inline-start: var(--ov-card-padding);
-  }
-
-  .ov-asset:nth-child(4n) {
-    --inset-right: var(--ov-card-padding);
-  }
-
-  .ov-asset:nth-child(-n + 4) {
-    padding-block-start: var(--ov-card-padding);
-  }
-
-  .ov-asset:nth-last-child(-n + 4) {
-    padding-block-end: var(--ov-card-padding);
-  }
-}
-
-.ov-asset__label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow: hidden;
-  color: var(--ui-muted);
-  font-size: var(--ui-font-size-small-13);
-  white-space: nowrap;
-}
-
-.ov-asset__label img {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  object-fit: contain;
-}
-
-.ov-asset__grass {
-  transform: scale(1.15);
-}
-
-.ov-asset__value {
-  color: var(--ui-ink);
-  font-size: var(--ui-font-size-tiny-12);
-  font-weight: var(--fw-400);
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.ov-asset__figures {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.ov-asset__figures .asset-daily-change {
-  font-size: var(--ui-font-size-tiny-12);
-}
-
 </style>

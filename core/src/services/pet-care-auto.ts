@@ -29,7 +29,9 @@ export async function runPetCareAutomation(canContinue: () => boolean): Promise<
         if (!needsFood()) return;
         if (offer && info.foods.every((food: any) => food.count === 0)) {
             await purchaseMallProduct(offer.id, 1, GIFT_MALL_SLOT, { ...offer.price, rewards: offer.rewards }, GIFT_MALL_SUB_SLOT);
-            log('宠物', `已自动购买「${offer.name}」，消耗 ${DOG_FOOD_GIFT_PRICE} 点券`);
+            log('宠物', `已自动购买「${offer.name}」，消耗 ${DOG_FOOD_GIFT_PRICE} 点券`, {
+                module: 'dog', event: '购买狗粮礼包', result: 'ok', currencyId: COUPON_ID, cost: DOG_FOOD_GIFT_PRICE,
+            });
             info = await getPetInfo();
         }
     }

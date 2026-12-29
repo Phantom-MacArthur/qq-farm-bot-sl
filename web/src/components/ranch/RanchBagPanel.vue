@@ -13,6 +13,7 @@ import BagItemCard from '@/components/ui/BagItemCard.vue'
 import BaseInput from '@/components/ui/BaseInput.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountStore } from '@/stores/account'
 import { useRanchStore } from '@/stores/ranch'
@@ -83,7 +84,7 @@ const sorted = computed(() => [...items.value].sort((a, b) => RANK[categoryOf(a)
   || Number(a.id) - Number(b.id)
   || String(a.uid).localeCompare(String(b.uid))))
 const keyword = ref('')
-const categoryOptions = computed(() => CATEGORIES.map(cat => ({ value: cat.value, label: `${cat.label} (${counts.value[cat.value]})` })))
+const categoryOptions = computed(() => CATEGORIES.map(cat => ({ value: cat.value, label: `${cat.label} ${counts.value[cat.value]}` })))
 const filtered = computed(() => sorted.value.filter(item =>
   (category.value === 'all' || categoryOf(item) === category.value)
   && String(item.name || '').toLowerCase().includes(keyword.value.trim().toLowerCase()),
@@ -157,7 +158,7 @@ function actionsFor(item: any): BagAction[] {
 
 const active = ref<{ item: any, action: BagAction } | null>(null)
 const amountCount = ref(1)
-watch(active, () => { amountCount.value = 1 })
+watch(active, () => { amountCount.value = activeAction.value?.key === 'useCan' ? activeMax.value : 1 })
 watch(currentAccountId, () => {
   batchAction.value = null
   selected.value = []
@@ -175,6 +176,12 @@ const activeMax = computed(() => {
   if (!item)
     return 1
   const owned = Math.min(2147483647, Number(item.count) || 1)
+  if (activeAction.value?.key === 'useCan') {
+    const id = item.can.feed_type === '有机罐头' ? 7004 : 7003
+    const bucket = state.value?.buckets?.find((row: any) => row.id === id)
+    const room = Math.max(0, Number(bucket?.capacity || 0) - Number(bucket?.seconds || 0))
+    return Math.min(owned, Math.floor(room / item.can.speed_up_secs))
+  }
   if (activeAction.value?.key !== 'place')
     return owned
   const pen = destination.value
@@ -270,7 +277,7 @@ watch(category, () => {
             </div>
             <div class="farm-selectbar" role="toolbar" aria-label="所选物品操作">
               <div class="farm-selectbar__info" role="status" aria-live="polite">
-                <span class="ui-text-tiny-12">已选 <b>{{ selected.length }}/{{ eligibleUids.length }}</b></span>
+                <PanelStat label="已选" :value="selected.length" :total="eligibleUids.length" />
                 <span class="farm-selectbar__links">
                   <button type="button" @click="selectAllEligible">全选</button>
                   <button type="button" @click="selected = []">清空</button>
@@ -344,8 +351,11 @@ watch(category, () => {
       <p v-if="activeAction?.key === 'place' && !destination" class="bag-hint">
         {{ activeItem?.husbandryType || '窝和棚' }}已住满，先收获或升级设施。
       </p>
-      <div class="bag-amount-row">
-        <span class="bag-amount-label">数量</span>
+      <p v-if="activeAction?.key === 'useCan' && !activeMax" class="bag-hint">
+        桶内剩余容量不足，暂时无法添加。
+      </p>
+      <div v-else class="bag-amount-row">
+        <span class="bag-amount-label">{{ activeAction?.key === 'useCan' ? '添加数量' : '数量' }}</span>
         <TradeQuantityInput
           class="bag-amount-control"
           :count="amountCount"

@@ -8,7 +8,7 @@ import api from '@/api'
 import AccountModal from '@/components/AccountModal.vue'
 import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
 import { useRoute } from 'vue-router'
-import { getSpaceMenu, isRanchRoute } from '@/router/menu'
+import { getSpaceMenu, routeSpace, settingsLocation } from '@/router/menu'
 import { useAccountStore } from '@/stores/account'
 import { useAppStore } from '@/stores/app'
 import { useAppUpdateStore } from '@/stores/app-update'
@@ -170,11 +170,11 @@ const connectionStatus = computed(() => {
 })
 
 const navItems = computed(() => {
-  const inRanch = isRanchRoute(route)
-  return getSpaceMenu(inRanch)
+  const space = routeSpace(route)
+  return getSpaceMenu(space)
     .map(item => ({
       path: item.path ? `/${item.path}` : '/',
-      to: { name: item.name, query: inRanch && item.meta?.settingsPage ? { space: 'ranch' } : {} },
+      to: item.meta?.settingsPage ? settingsLocation(item.name, space) : { name: item.name },
       label: item.label,
       icon: item.icon,
     }))

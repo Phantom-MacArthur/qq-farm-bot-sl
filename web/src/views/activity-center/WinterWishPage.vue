@@ -49,7 +49,7 @@ const tabs: Array<{ key: TabKey, label: string, icon: string }> = [
   { key: 'wish', label: '雪乡祈愿', icon: '❄' },
   { key: 'shop', label: '兑换商店', icon: '✦' },
   { key: 'share', label: '有福同享', icon: '❤' },
-  { key: 'rules', label: '玩法规则', icon: '?' },
+  { key: 'rules', label: '活动规则', icon: '?' },
 ]
 
 function accountId() {
@@ -752,10 +752,9 @@ watch(currentAccountId, () => {
 
           <!-- 规则 -->
           <template v-else>
-            <section class="page-card-surface wish-panel wish-rules">
-              <div class="wish-ribbon"><span>雪乡围炉活动规则</span></div>
+            <section class="page-card-surface wish-panel">
               <ul class="rule-list">
-                <li v-for="(line, idx) in data.rules || []" :key="idx">{{ line }}</li>
+                <li v-for="(line, idx) in data.rules || []" :key="idx" :class="{ 'rule-heading': line.startsWith('【') }">{{ line }}</li>
               </ul>
               <p v-if="!(data.rules || []).length" class="logs-empty">暂无活动规则文本</p>
             </section>
@@ -1320,14 +1319,23 @@ watch(currentAccountId, () => {
 .logs-actor { font-weight: 800; }
 .logs-score { color: var(--ui-violet); font-weight: 700; }
 .logs-list time { margin-left: auto; color: var(--ui-muted); font-size: var(--ui-font-size-tiny-11); }
-.wish-rules {
-  margin-block: 12px;
+.rule-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ui-ink);
+  font-size: var(--ui-font-size-small-13);
+  line-height: 1.9;
 }
-.wish-rules .wish-ribbon {
-  font-weight: var(--fw-400);
+.rule-list li {
+  white-space: pre-line;
 }
-.rule-list { margin: 0; padding-left: 20px; color: var(--ui-ink); font-size: var(--ui-font-size-small-13); line-height: 1.9; }
-.rule-list li::marker { color: var(--ui-warning); }
+.rule-list .rule-heading:not(:first-child) {
+  padding-block-start: 12px;
+}
+.rule-list .rule-heading {
+  color: var(--ui-primary);
+}
 @media (max-width: 900px) {
   .wish-tabs { gap: 4px; }
   .wish-tab { padding-inline: 4px; }

@@ -109,7 +109,7 @@ function roundProgress(round: number) {
         <div class="pen-detail__content">
           <p class="pen-detail__name">
             <template v-if="animal.slot != null">#{{ animal.slot }} · </template>{{ animal.name }}
-            <span v-if="rounds" class="pen__stage">({{ currentRound }}/{{ rounds.max }})</span>
+            <span v-if="rounds" class="pen__stage">{{ currentRound }}/{{ rounds.max }}</span>
           </p>
           <section v-if="productionCountdown" class="pen-detail__section">
             <div class="pen-detail__section-content">

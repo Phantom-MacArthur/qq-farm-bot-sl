@@ -15,6 +15,7 @@ import LandDetailModal from '@/components/farm/LandDetailModal.vue'
 import BaseSelect from '@/components/ui/BaseSelect.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPresence } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
@@ -1002,7 +1003,7 @@ onUnmounted(() => {
           </div>
           <div class="farm-selectbar" role="toolbar" aria-label="所选土地操作">
             <div class="farm-selectbar__info" aria-live="polite">
-              <span class="ui-text-tiny-12">已选 <b>{{ selectedIds.length }}/{{ selectableLandIds.length }}</b></span>
+              <PanelStat label="已选" :value="selectedIds.length" :total="selectableLandIds.length" />
               <span class="farm-selectbar__links">
                 <button type="button" @click="selectAllLands">全选</button>
                 <button type="button" @click="clearSelectedLands">清空</button>

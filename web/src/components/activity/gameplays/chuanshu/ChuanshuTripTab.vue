@@ -653,9 +653,9 @@ const recallAsk = ref(false)
 
 function placePayload() {
   return {
-    foodId: foodId.value,
+    foodId: props.companion ? '' : foodId.value,
     foodCount: foodCount.value,
-    toyId: toyId.value,
+    toyId: props.companion ? '' : toyId.value,
     dogId: dogId.value,
     companionUid: props.companion?.uid,
     companionTripNumber: props.companion?.tripNumber,
@@ -686,7 +686,7 @@ async function submitPlace(confirmedDogId = '') {
 
     const input = placePayload()
     const food = snapshot.foods.find(row => row.id === input.foodId)
-    if (!foodUsable(food)) {
+    if (!props.companion && !foodUsable(food)) {
       toast.warning('请选择有库存的食物')
       return
     }
@@ -699,7 +699,8 @@ async function submitPlace(confirmedDogId = '') {
       recallAsk.value = true
       return
     }
-    input.foodCount = Math.min(input.foodCount, food.owned, food.placeMax || 1)
+    if (food && !props.companion)
+      input.foodCount = Math.min(input.foodCount, food.owned, food.placeMax || 1)
     if (input.toyId && !snapshot.toys.some(toy => toy.id === input.toyId && Number(toy.count) > 0)) {
       toast.warning('所选玩具库存不足，请重新选择')
       return
@@ -886,7 +887,8 @@ function cancelRecall() {
       <div class="travel-pickers">
         <div v-for="field in travelFields" :key="field.kind" class="travel-picker">
           <span>{{ field.label }}</span>
-          <div class="travel-select">
+          <span v-if="companion && field.kind !== 'dog'" class="travel-fill-message">结伴不带</span>
+          <div v-else class="travel-select">
             <NPopover
               :show="openPicker === field.kind"
               trigger="manual"
@@ -971,11 +973,11 @@ function cancelRecall() {
       </Teleport>
 
       <div class="picker__foot">
-        <span v-if="fillMessage" class="travel-fill-message" role="status">{{ fillMessage }}</span>
-        <span v-else-if="selectedFood" class="travel-fill-message hero__clock">
+        <span v-if="!companion && fillMessage" class="travel-fill-message" role="status">{{ fillMessage }}</span>
+        <span v-else-if="!companion && selectedFood" class="travel-fill-message hero__clock">
           预计时间 <span>{{ countClock(totalMinutes * 60) }}</span>
         </span>
-        <BaseButton variant="outline" size="sm" @click="fillTravelPicks">
+        <BaseButton v-if="!companion" variant="outline" size="sm" @click="fillTravelPicks">
           自动填入
         </BaseButton>
         <BaseButton variant="primary" size="sm" :loading="busy.place" @click="submitPlace()">

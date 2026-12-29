@@ -35,7 +35,7 @@ const router = createRouter({
       path: '/',
       component: () => import('@/layouts/DefaultLayout.vue'),
       children: allMenuRoutes.map(route => ({
-        path: pagePath(route.path, route.name),
+        path: pagePath(route.meta?.settingsPage ? `:settingsSpace(restaurant)?/${route.path}` : route.path, route.name),
         name: route.name,
         component: route.component,
         meta: route.meta,
@@ -49,7 +49,7 @@ const router = createRouter({
       path: `/${space}/${route.path}`,
       redirect: to => ({
         name: route.name,
-        query: { ...to.query, space: space === 'ranch' ? 'ranch' : undefined },
+        query: { ...to.query, space: space === 'farm' ? undefined : space },
         hash: to.hash,
       }),
     }))),
@@ -62,6 +62,10 @@ const router = createRouter({
 })
 
 router.beforeEach((to, from) => {
+  if (to.meta.settingsPage && to.query.space === 'restaurant') {
+    const { space: _space, ...query } = to.query
+    return { name: to.name, params: { ...to.params, settingsSpace: 'restaurant' }, query, hash: to.hash, replace: true }
+  }
   // 同一页面的页签共用已加载的路由组件，内容区各自处理加载状态。
   if (to.name !== from.name)
     NProgress.start()

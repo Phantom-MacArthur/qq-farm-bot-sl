@@ -1,4 +1,4 @@
-import { beginDailyCheck, isDailyComplete, recordDailyMark } from '../daily-completion';
+import { beginDailyCheck, getDailyMark, isDailyComplete, recordDailyMark } from '../daily-completion';
 
 const { getServerTimeSec, log } = require('../../utils/utils');
 const { rpc, inScene, isUnlocked } = require('./transport');
@@ -44,6 +44,7 @@ async function autoBuyRanchCouponGifts(enabled: () => boolean): Promise<number> 
     return inScene(async () => {
         if (!enabled() || isDailyComplete(COUPON_GIFT_ACTION)) return 0;
         const check = beginDailyCheck(COUPON_GIFT_ACTION);
+        if (!check) return 0; // 账号或游戏日期尚未确认时，无法可靠记录购买结果。
         const catalog = await readRanchMallGoods(RANCH_LIMITED_MALL_SLOT);
         const now = getServerTimeSec();
         const gifts = catalog.filter(isCouponGift).map(good => ({ good, limit: getPurchaseLimit(good.purchase_limit) }));
@@ -56,7 +57,10 @@ async function autoBuyRanchCouponGifts(enabled: () => boolean): Promise<number> 
         const finishCatalog = () => {
             if (dailyLimitReached && outstanding === 0) recordDailyMark(check, 'completed');
         };
-        const availableGifts = gifts.filter(({ good, limit }) => getOffer(good, limit, now));
+        const availableGifts = gifts.filter(({ good, limit }) => {
+            const offer = getOffer(good, limit, now);
+            return offer && getDailyMark(COUPON_GIFT_ACTION, offer.id)?.status !== 'pending_confirmation';
+        });
         if (!availableGifts.length || !enabled()) {
             finishCatalog();
             return 0;
@@ -84,10 +88,16 @@ async function autoBuyRanchCouponGifts(enabled: () => boolean): Promise<number> 
                 }));
                 const reply = await rpc('buyCan', { goods_id: offer.id, count: offer.count }, true);
                 if (!reply.success || quantity(reply.goods_id) !== offer.id || signature(reply.reward_items) !== signature(expected)) {
-                    throw error('RANCH_RESULT_UNKNOWN', '牧场点券礼包购买结果未确认，本次购买已结束');
+                    throw error('RANCH_RESULT_UNKNOWN', '牧场点券礼包购买结果未确认，请核对商城');
                 }
                 receiptLimit = reply.purchase_limit ? getPurchaseLimit(reply.purchase_limit) : { type: limit.type, remaining: 0 };
                 return true;
+            }).catch((cause: any) => {
+                // 按商品隔离未知结果，保留同日其他礼包的购买机会。
+                if (cause.outcomeUnknown || cause.code === 'RANCH_RESULT_UNKNOWN') {
+                    recordDailyMark(check, 'pending_confirmation', { item: offer.id, count: String(offer.count) });
+                }
+                throw cause;
             });
             if (!confirmed) break;
 
@@ -97,7 +107,7 @@ async function autoBuyRanchCouponGifts(enabled: () => boolean): Promise<number> 
             }
             wallet.total = (BigInt(wallet.total) - offer.cost).toString();
             bought += offer.count;
-            log('牧场', label, { module: 'ranch', event: '点券限时礼包自动购买', result: 'ok' });
+            log('牧场', label + '，消耗 ' + offer.cost + ' 点券', { module: 'ranch', event: '点券限时礼包自动购买', result: 'ok' });
         }
         finishCatalog();
         return bought;

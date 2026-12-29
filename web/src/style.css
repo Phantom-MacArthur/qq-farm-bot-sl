@@ -923,9 +923,19 @@ body {
    统一使用 border-top + sibling 选择器，避免伪元素定位与滚动条预留区互相干扰。
    适用场景：<ul>/<ol> 里的 <li>，或任意容器内连续 <div>/<section> 等子元素序列。
    通用列表记录统一使用下方的 12px 留白规范。 */
-/* 规范：分割线长度必须等于内容区完整宽度。
+/* UI 设计规范 · 固定标题栏与内容区独立滚动
+   需要固定标题栏的页面沿用图鉴布局。页面根节点使用 fixed-content-page，
+   卡片使用 panel-scroll-layout，标题栏 panel-titlebar 与正文 panel-scroll-body 为兄弟节点。
+   标题栏和需要固定的筛选区不参与滚动，只有正文设置 overflow-y: auto。
+   中间容器使用纵向 flex 和 min-height: 0，让正文收缩并在自身边界内裁剪。
+   禁止用整页滚动叠加 sticky、负边距或背景遮罩模拟固定标题栏，
+   避免标题抖动或滚动内容从标题圆角、间隙透出。 */
+/* UI 设计规范 · 分割线与组件间距
+   卡片、弹窗和列表的分割线两端必须与外层边框相连，间距为 0px。
+   横线贯通左右边框，竖线贯通上下边框。禁止用负 margin 补偿缩进。
+   其他组件之间及内容与边框、分割线之间统一留出 12px。
+   组件间距使用 gap，内容留白使用内层 padding，绘制分割线的外层保持通栏。
    使用 panel-list 的列表保持 margin: 0、padding: 0，分割线由行元素的 border-top 提供。
-   内容留白设在行内，不在列表外叠加水平内距来缩短分割线。
    panel-titlebar 只设置标题栏内距，panel-scroll-body 本身不添加内距。 */
 .list-divider > li + li,
 .has-divider > * + *,

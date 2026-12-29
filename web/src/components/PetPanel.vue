@@ -15,6 +15,7 @@ import TradeQuantityInput from '@/components/commerce/TradeQuantityInput.vue'
 import PageTabs from '@/components/PageTabs.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import OfflineState from '@/components/ui/OfflineState.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
 import { useAccountPresence, usePanelUnavailable } from '@/composables/useReconnectRefresh'
 import { useAccountStore } from '@/stores/account'
@@ -77,7 +78,6 @@ const durationPercent = computed(() => Math.min(100, Math.round((protectDuration
 const pendingGiftCount = computed(() => Math.max(0, Number(snapshot.value?.pendingGiftCount || 0)))
 const ownedCount = computed(() => dogs.value.filter(dog => dog.owned).length)
 // 离线时读不到宠物信息，已获得数不沿用旧快照
-const rosterCount = computed(() => `${isConnected.value ? ownedCount.value : 0}/${dogs.value.length || PET_TOTAL}`)
 const orderedDogs = computed(() => [
   ...dogs.value.filter(dog => dog.active),
   ...dogs.value.filter(dog => !dog.active),
@@ -451,10 +451,10 @@ watch([snapshot, activePetTab, panelUnavailable, presence], ([petSnapshot, tab, 
 
     <div class="pet-toolbar panel-titlebar shrink-0 margin-shell"><span class="margin-content">
       <h3 v-if="activePetTab === 'details'" id="pet-roster-title" class="pet-roster__title">
-        全部宠物<small>({{ rosterCount }})</small>
+        <PanelStat label="全部宠物" :value="isConnected ? ownedCount : 0" :total="dogs.length || PET_TOTAL" />
       </h3>
       <p v-else class="protect-log-summary protect-log-summary--toolbar">
-        共 {{ protectLogsTotal }} 条记录
+        <PanelStat label="守护记录" :value="protectLogsTotal" />
       </p>
       <div class="pet-toolbar__actions">
         <NButton
@@ -948,12 +948,6 @@ p {
   font-size: var(--ui-font-size-medium-14);
   font-weight: var(--fw-400);
   white-space: nowrap;
-}
-
-.pet-roster__title small {
-  color: var(--ui-subtle);
-  font-size: var(--ui-font-size-tiny-12);
-  font-weight: var(--fw-400);
 }
 
 .pet-list {

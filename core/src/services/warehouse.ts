@@ -302,16 +302,12 @@ function isFertilizerRelatedItemId(itemId: number): boolean {
     return interactionType === 'fertilizer' || interactionType === 'fertilizerpro';
 }
 
-function collectFertilizerUsePayload(items: any[]): Array<{ id: number; count: number }> {
-    const merged: Map<number, number> = new Map();
-    for (const it of (items || [])) {
-        const id: number = toNum(it && it.id);
-        const count: number = Math.max(0, toNum(it && it.count));
-        if (id <= 0 || count <= 0) continue;
-        if (!isFertilizerRelatedItemId(id)) continue;
-        merged.set(id, (merged.get(id) || 0) + count);
-    }
-    return Array.from(merged.entries()).map(([id, count]) => ({ id, count }));
+function fertilizerItems(items: any[], gifts: boolean) {
+    return items.filter(item => {
+        const id = toNum(item?.id);
+        return !isItemLocked(item) && toNum(item?.count) > 0 && isFertilizerRelatedItemId(id)
+            && (id === 100003 || id === 100004) === gifts;
+    });
 }
 
 function getContainerHoursFromBagItems(items: any[]): { normal: number; organic: number } {
@@ -353,22 +349,35 @@ function isFertilizerContainerFullError(err: any): boolean {
         || msg.includes('有机化肥容器已满');
 }
 
-async function autoOpenFertilizerGiftPacks(): Promise<number> {
+async function autoOpenFertilizerGiftPacks(enabled: () => boolean): Promise<number> {
     try {
-        const bagReply: any = await getBag();
-        const bagItems: any[] = getBagItems(bagReply);
-        const payloads: Array<{ id: number; count: number }> = collectFertilizerUsePayload(bagItems);
-        if (payloads.length <= 0) {
-            return 0;
-        }
-        const containerHours: { normal: number; organic: number } = getContainerHoursFromBagItems(bagItems);
-
-        let opened: number = 0;
+        let bagItems = getBagItems(await getBag());
+        let opened = 0;
         const details: string[] = [];
-        // 按条目 BatchUse，避免数量大时逐个 Use 造成请求风暴
-        for (const row of payloads) {
-            const itemId: number = Number(row.id) || 0;
-            const rawCount: number = Math.max(1, Number(row.count) || 0);
+        const applyItem = async (item: any, count: number) => {
+            if (!enabled()) return false;
+            const itemId = toNum(item.id);
+            const name = getItemById(itemId)?.name || '物品#' + itemId;
+            try {
+                await batchUseItems([{ itemId, count, uid: item.uid || 0 }]);
+                opened += count;
+                details.push(name + 'x' + count);
+                return true;
+            } catch (e: any) {
+                if (!isFertilizerContainerFullError(e))
+                    logWarn('仓库', '自动填充化肥失败：' + name + '，' + e.message, { module: 'warehouse', event: '开启化肥礼包', result: 'error' });
+                return false;
+            }
+        };
+        // 礼包开出的散装化肥需要再次使用，先刷新库存以免重复消耗或超出容器容量。
+        for (const gift of fertilizerItems(bagItems, true))
+            await applyItem(gift, toNum(gift.count));
+        if (opened && enabled()) bagItems = getBagItems(await getBag());
+        const containerHours = getContainerHoursFromBagItems(bagItems);
+        for (const item of fertilizerItems(bagItems, false)) {
+            if (!enabled()) break;
+            const itemId = toNum(item.id);
+            const rawCount = toNum(item.count);
             const { type, perItemHours } = getFertilizerItemTypeAndHours(itemId);
             let useCount: number = rawCount;
 
@@ -385,21 +394,9 @@ async function autoOpenFertilizerGiftPacks(): Promise<number> {
                     if (useCount <= 0) continue;
                 }
             }
-            const itemInfo: any = getItemById(itemId);
-            const itemName: string = itemInfo && itemInfo.name ? String(itemInfo.name) : `物品#${itemId}`;
-            let used: number = 0;
-            try {
-                await batchUseItems([{ itemId, count: useCount, uid: 0 }]);
-                used = useCount;
-            } catch {
-                // BatchUse 失败时直接跳过该条目
-                used = 0;
-            }
-            if (used > 0) {
-                opened += used;
-                details.push(`${itemName}x${used}`);
-                if (type === 'normal' && perItemHours > 0) containerHours.normal += used * perItemHours;
-                if (type === 'organic' && perItemHours > 0) containerHours.organic += used * perItemHours;
+            if (await applyItem(item, useCount)) {
+                if (type === 'normal') containerHours.normal += useCount * perItemHours;
+                if (type === 'organic') containerHours.organic += useCount * perItemHours;
             }
             await sleep(100);
         }
@@ -428,8 +425,8 @@ async function autoOpenFertilizerGiftPacks(): Promise<number> {
     }
 }
 
-async function openFertilizerGiftPacksSilently(): Promise<number> {
-    return autoOpenFertilizerGiftPacks();
+async function openFertilizerGiftPacksSilently(enabled: () => boolean = () => true): Promise<number> {
+    return autoOpenFertilizerGiftPacks(enabled);
 }
 
 async function openCharitySettlementGiftPacksSilently(): Promise<number> {

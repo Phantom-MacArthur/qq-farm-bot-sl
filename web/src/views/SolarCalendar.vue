@@ -13,6 +13,7 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import api, { getApiErrorMessage } from '@/api'
 import CommerceItemImage from '@/components/commerce/CommerceItemImage.vue'
 import PageTabs from '@/components/PageTabs.vue'
+import PanelStat from '@/components/ui/PanelStat.vue'
 import { usePathTab } from '@/router/usePathTab'
 import OfflineState from '@/components/ui/OfflineState.vue'
 import RefreshButton from '@/components/ui/RefreshButton.vue'
@@ -166,7 +167,7 @@ async function request(action = '', input: any = {}) {
     if (revision !== sequence)
       return
     if (!response.data?.ok)
-      throw new Error(getApiErrorMessage(response.data, '节令日历请求失败'))
+      throw new Error(getApiErrorMessage(response.data, '节令请求失败'))
     const result = response.data.data
     if (action) {
       questionId.value = 0
@@ -187,7 +188,7 @@ async function request(action = '', input: any = {}) {
   }
   catch (cause) {
     if (revision === sequence) {
-      error.value = getApiErrorMessage(cause, '节令日历请求失败')
+      error.value = getApiErrorMessage(cause, '节令请求失败')
       if (action) {
         if (!isOffline.value)
           toast.error(error.value)
@@ -269,7 +270,7 @@ onUnmounted(() => sequence++)
     <EmptyState v-if="!currentAccountId" title="请先选择账号" description="节令进度按当前账号读取" icon="i-carbon-calendar" />
     <div v-else-if="!showOffline && !calendarData" class="solar-empty panel-scroll-body">
       <span :class="busy ? 'ui-loading-ring' : 'i-carbon-calendar'" />
-      <strong>{{ error || (busy ? '正在读取节令日历' : '暂未获取到节令日历') }}</strong>
+      <strong>{{ error || (busy ? '正在读取节令' : '暂未获取到节令') }}</strong>
       <RefreshButton
         class="solar-refresh"
         :loading="manualRefreshing"
@@ -284,7 +285,7 @@ onUnmounted(() => sequence++)
           <span>{{ seasonTabs.find(entry => entry.id === seasonId)?.name }}已点亮</span>
         </div>
         <div v-else-if="season" class="season-bar__progress">
-          <span>{{ season.name }}已点亮</span>
+          <PanelStat :label="`${season.name}已点亮`" :value="season.litCount" :total="season.totalCount" />
           <span class="season-marks" role="group" aria-label="各节令领取状态">
             <span
               v-for="(mark, index) in seasonMarks"
@@ -296,7 +297,6 @@ onUnmounted(() => sequence++)
               :title="mark.label"
             />
           </span>
-          <span class="season-bar__count">{{ season.litCount }}/{{ season.totalCount }}</span>
         </div>
         <RefreshButton
           class="solar-refresh"
@@ -460,10 +460,6 @@ onUnmounted(() => sequence++)
   gap: 12px;
   font-size: var(--ui-font-size-small-13);
   font-weight: var(--fw-400);
-}
-.season-bar__count {
-  color: var(--ui-primary);
-  font-variant-numeric: tabular-nums;
 }
 .season-marks {
   display: flex;

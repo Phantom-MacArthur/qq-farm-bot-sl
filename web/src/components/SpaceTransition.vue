@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { SPACE_TRANSITION_STYLE, spaceTransition } from '@/components/space-transition'
 
+const inRestaurant = computed(() => spaceTransition.value?.target === 'restaurant')
 const inRanch = computed(() => spaceTransition.value?.target === 'ranch')
 </script>
 
@@ -15,8 +16,8 @@ const inRanch = computed(() => spaceTransition.value?.target === 'ranch')
       :style="SPACE_TRANSITION_STYLE"
     >
       <div class="space-transition__destination" role="status" aria-live="polite">
-        <span class="space-transition__icon" :class="inRanch ? 'i-fa-solid-paw' : 'i-fa-solid-seedling'" aria-hidden="true" />
-        <span>{{ inRanch ? '牧场' : '农场' }}</span>
+        <span class="space-transition__icon" :class="inRestaurant ? 'i-carbon-restaurant' : inRanch ? 'i-fa-solid-paw' : 'i-fa-solid-seedling'" aria-hidden="true" />
+        <span>{{ inRestaurant ? '餐厅' : inRanch ? '牧场' : '农场' }}</span>
       </div>
     </div>
   </Teleport>
